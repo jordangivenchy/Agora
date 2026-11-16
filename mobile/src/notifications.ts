@@ -118,7 +118,7 @@ export function notifText(n: NotifRow, now: Date = new Date()): string {
     }
     case "room_starting_soon": return `Starting soon: ${motion}`;
     case "room_invite": return `${actorLabel(n, "A friend")} invited you to ${q(n.room_motion, "their room")}`;
-    case "debate_replay_ready": return `Replay of ${motion} is ready`;
+    case "debate_replay_ready": return `Recorded and ready to watch: ${motion}`;
     case "discussion_opened": return `${actorLabel(n)} started the discussion on ${motion}`;
     case "community_post": return `${actorLabel(n)} posted in ${n.community_name ?? "a community you joined"}: ${q(n.post_title, "a new thread")}`;
     case "community_debate": return `New discussion in ${n.community_name ?? "your community"}: ${motion}`;

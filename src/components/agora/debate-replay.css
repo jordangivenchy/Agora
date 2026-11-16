@@ -238,10 +238,12 @@
   flex-direction: column;
   min-height: 0;
 }
+/* The search drops under the tabs when the two don't fit side by side. */
 .dr-panel-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   padding: 12px 14px;
   border-bottom: 0.5px solid #2c2c34;
 }
@@ -257,10 +259,12 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: 1 1 150px;
+  min-width: 0;
   padding: 5px 9px;
   border-radius: 8px;
   border: 0.5px solid #2c2c34;
-  background: rgba(255, 255, 255, 0.04);
+  background: #111115;
   color: #c9c9d4;
 }
 .dr-search input {
@@ -269,7 +273,8 @@
   outline: 0;
   color: #e5e5ec;
   font-size: 12px;
-  width: 130px;
+  width: 100%;
+  min-width: 0;
   font-family: inherit;
 }
 .dr-transcript {
@@ -288,9 +293,10 @@
   transition: background 0.15s ease;
 }
 .dr-line.seekable { cursor: pointer; }
-.dr-line.seekable:hover { background: rgba(255, 255, 255, 0.04); }
+/* A line you can jump to says so with its time, not a fill behind it. */
+.dr-line.seekable:hover .dr-line-time { color: #e5e5ec; }
+/* What's playing: the edge only, nothing filled in behind it. */
 .dr-line.current {
-  background: #17171c;
   border-left-color: #3b6cf6;
 }
 .dr-line-name {

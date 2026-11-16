@@ -15,9 +15,11 @@
    navbar Messages button goes to the /messages page. Messages are
    friends-only, enforced by RLS. */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon } from "@/components/icons";
+import { progressOnClick } from "@/lib/progress";
 import { createClient } from "@/lib/supabase-browser";
 import UserAvatar from "../UserAvatar";
 import useEscapeClose from "@/lib/useEscapeClose";
@@ -75,10 +77,8 @@ export default function MessagesDock() {
   const [search, setSearch] = useState("");
   const [peer, setPeer] = useState<Peer | null>(null);
   const peerRef = useRef<Peer | null>(null);
-  peerRef.current = peer;
   const [group, setGroup] = useState<GroupRow | null>(null);
   const groupRef = useRef<GroupRow | null>(null);
-  groupRef.current = group;
   const [newGroup, setNewGroup] = useState(false);
   const [groupSeed, setGroupSeed] = useState<string[] | undefined>(undefined);
   const wideRef = useRef(false);
@@ -92,17 +92,21 @@ export default function MessagesDock() {
   const pathname = usePathname();
   const onMessagesRoute = pathname === "/messages" || !!pathname?.startsWith("/messages/");
   const onMessagesRouteRef = useRef(onMessagesRoute);
-  onMessagesRouteRef.current = onMessagesRoute;
-  useEffect(() => {
-    if (onMessagesRoute && open) {
-      setOpen(false);
-      setClosing(false);
-      setPeer(null);
-      peerRef.current = null;
-      setGroup(null);
-      groupRef.current = null;
-    }
-  }, [onMessagesRoute, open]);
+  /* The refs mirror the state for the realtime and window-event handlers
+     below (the click handlers also set them eagerly, ahead of the
+     re-render). */
+  useLayoutEffect(() => {
+    peerRef.current = peer;
+    groupRef.current = group;
+    onMessagesRouteRef.current = onMessagesRoute;
+  }, [peer, group, onMessagesRoute]);
+  /* Arriving on /messages puts the dock away before it paints there. */
+  if (onMessagesRoute && open) {
+    setOpen(false);
+    setClosing(false);
+    setPeer(null);
+    setGroup(null);
+  }
 
   /* Close plays the panel's exit animation, then unmounts. */
   const closeDock = useCallback(() => {
@@ -158,33 +162,39 @@ export default function MessagesDock() {
     return () => subscription.unsubscribe();
   }, [supabase]);
 
-  const loadThreads = useCallback(async () => {
-    const { data } = await supabase.rpc("get_dm_threads");
-    const ts = (data ?? []) as Thread[];
-    setThreads(ts);
-    return ts;
-  }, [supabase]);
+  const loadThreads = useCallback(
+    () =>
+      supabase.rpc("get_dm_threads").then(({ data }) => {
+        const ts = (data ?? []) as Thread[];
+        setThreads(ts);
+        return ts;
+      }),
+    [supabase]
+  );
 
   /* Groups list beside DMs and open in the dock like any thread. The
      open one refreshes with its row (rename, members) and drops out when
      it's gone (left elsewhere, removed, last member out). */
-  const loadGroups = useCallback(async () => {
-    const { data } = await supabase.rpc("get_group_threads");
-    const gs = (data ?? []) as GroupRow[];
-    setGroups(gs);
-    const cur = groupRef.current;
-    if (cur) {
-      const fresh = gs.find((g) => g.chat_id === cur.chat_id);
-      if (!fresh) {
-        groupRef.current = null;
-        setGroup(null);
-      } else if (fresh.name !== cur.name || fresh.member_count !== cur.member_count) {
-        groupRef.current = fresh;
-        setGroup(fresh);
-      }
-    }
-    return gs;
-  }, [supabase]);
+  const loadGroups = useCallback(
+    () =>
+      supabase.rpc("get_group_threads").then(({ data }) => {
+        const gs = (data ?? []) as GroupRow[];
+        setGroups(gs);
+        const cur = groupRef.current;
+        if (cur) {
+          const fresh = gs.find((g) => g.chat_id === cur.chat_id);
+          if (!fresh) {
+            groupRef.current = null;
+            setGroup(null);
+          } else if (fresh.name !== cur.name || fresh.member_count !== cur.member_count) {
+            groupRef.current = fresh;
+            setGroup(fresh);
+          }
+        }
+        return gs;
+      }),
+    [supabase]
+  );
   const loadAll = useCallback(() => {
     void loadThreads();
     void loadGroups();
@@ -625,14 +635,15 @@ export default function MessagesDock() {
           >
             <Icon name="users" size={15} />
           </button>
-          <a
+          <Link
             href="/messages"
+            onClick={progressOnClick}
             aria-label="Open full messages page"
             title="Open full page"
             style={{ ...dmIconBtn, textDecoration: "none" }}
           >
             <Icon name="arrow-up-right" size={14} />
-          </a>
+          </Link>
           <button onClick={closeDock} style={dmIconBtn} aria-label="Close messages">
             <Icon name="x" size={14} />
           </button>

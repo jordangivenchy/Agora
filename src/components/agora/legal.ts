@@ -3,15 +3,18 @@
    the same words. This folder is the one both builds read.
 
    A DRAFT FOR A LAWYER TO MARK UP, written to say plainly what the
-   product actually does (checked against the code on 2026-10-07): it is
+   product actually does (checked against the code on 2026-10-07, and
+   on 2026-11-14 for recordings that delete themselves after 30 days and
+   the fact checks on them, which look claims up on Wikipedia — only
+   search terms go there, nothing about a person): it is
    not legal advice and nobody qualified has reviewed it.
 
    `version` is what a person agrees to (user_agreements.version). Bump
    it whenever a change matters and everyone is asked to agree again. */
 
 export const LEGAL = {
-  version: "2026-10-07",
-  effective: "October 7, 2026",
+  version: "2026-11-14",
+  effective: "November 14, 2026",
   /** The youngest a person may be to use AgoraSphere. */
   minAge: 18,
   /** Nothing drawn from fewer people than this goes into the totals we may share. */
@@ -59,7 +62,7 @@ const contact = () => LEGAL.contact || TBC;
 export function termsSummary(): string[] {
   return [
     `You are ${LEGAL.minAge} or older.`,
-    "Rooms are recorded and transcribed, and kept as replays that people can watch and clip.",
+    "Rooms are recorded and transcribed. For 30 days people can watch, clip and fact-check them, then they are deleted.",
     "No harassment, threats, hate or illegal content. We remove it, and the people who post it.",
     "What you post and say stays yours. You let us show it on AgoraSphere.",
     "We may share or sell totals about what is said in public rooms that can't be traced to anyone. We never sell anything about you personally, and you can leave your words out.",
@@ -95,15 +98,17 @@ export function termsSections(): LegalSection[] {
       id: "rooms",
       title: "3. Rooms, recordings and transcripts",
       body: [
-        "A public room can be watched live by anyone on AgoraSphere, and afterwards as a replay. A room limited to an invite code, friends, followers or a community can be watched, live and afterwards, by the people who are able to enter it.",
+        "A public room can be watched live by anyone on AgoraSphere, and afterwards as a recording. A room limited to an invite code, friends, followers or a community can be watched, live and afterwards, by the people who are able to enter it.",
         {
           list: [
             "Rooms are recorded unless the host has turned recording off or has run out of recording space. A recording takes in the stage: everyone who speaks, appears on camera or shares a screen there.",
             "Recordings are transcribed automatically. The transcript shows who said each line. It is made by software and contains mistakes.",
-            "People who can watch a replay can share it and cut clips from it with the tools we provide.",
+            "Claims of fact made in a recording are checked by an AI model against Wikipedia, and each verdict is shown, with the speaker's name, while the recording plays. A fact check can be wrong (section 7).",
+            "People who can watch a recording can share it and cut clips from it with the tools we provide.",
+            "A recording is deleted 30 days after the room ends, and its transcript, fact checks and clips with it. The room's page, its chat and its comments stay.",
           ],
         },
-        "By speaking, appearing on camera or sharing your screen in a room, you agree to being recorded, transcribed, replayed and clipped in these ways. If you don't want that, stay in the audience.",
+        "By speaking, appearing on camera or sharing your screen in a room, you agree to being recorded, transcribed, fact-checked, played back and clipped in these ways. If you don't want that, stay in the audience.",
       ],
     },
     {
@@ -239,10 +244,10 @@ export function privacySections(): LegalSection[] {
       body: [
         {
           list: [
-            "Run AgoraSphere: show your profile, posts and rooms to the people allowed to see them, and deliver calls, replays, messages and notifications.",
+            "Run AgoraSphere: show your profile, posts and rooms to the people allowed to see them, and deliver calls, recordings, messages and notifications.",
             "Keep it safe: act on reports, enforce the rules, and stop spam and abuse.",
             "Check that you are old enough, and follow the privacy rules of the place you live.",
-            "Make recordings, transcripts and clips of rooms.",
+            "Make recordings, transcripts and clips of rooms, and check the claims of fact made in them.",
             "Improve it: see what works and fix what doesn't.",
             `Work out anonymous totals about what is said in public rooms, which we may publish, share or sell (the Terms, section 6). A total may be split by age group, or by country or state. Totals carry no names, usernames, voices, pictures or quotes, and nothing drawn from fewer than ${LEGAL.totalsFloor} people. To make them, an AI model sorts what a speaker argued in a public room into a side and kinds of argument; none of their words are kept with it, and what it made of your rooms is in your download.`,
             "When Agora's assistant is switched on: analysis of how you argue, recommendations and coaching, each with its own switch in Settings.",
@@ -255,7 +260,7 @@ export function privacySections(): LegalSection[] {
       id: "who-sees-it",
       title: "3. Who sees it",
       body: [
-        "Other people on AgoraSphere see what you make public: your profile, your posts and comments, what you say in rooms, and the replays, transcripts and clips of those rooms. Messages are seen by the people you send them to.",
+        "Other people on AgoraSphere see what you make public: your profile, your posts and comments, what you say in rooms, and the recordings, transcripts, fact checks and clips of those rooms while they are kept. Messages are seen by the people you send them to.",
         "These companies handle information for us so that AgoraSphere can run, and may only use it for that:",
         {
           list: [
@@ -263,7 +268,7 @@ export function privacySections(): LegalSection[] {
             "Vercel: the website.",
             "LiveKit: live audio and video, and recording.",
             "Cloudflare: storage of recordings.",
-            "Google: sign-in with Google, and the AI model that writes transcripts and sorts what was argued for the anonymous totals.",
+            "Google: sign-in with Google, and the AI model that writes transcripts, checks the claims of fact made in recordings, and sorts what was argued for the anonymous totals.",
             "Discord: sign-in with Discord, and your beta key if you get it there.",
             "Anthropic: a second AI model for Agora's assistant, when that is switched on.",
             "Resend: email.",
@@ -296,7 +301,7 @@ export function privacySections(): LegalSection[] {
       title: "5. How long we keep it",
       body: [
         "We keep your account until you delete it. When you do, your profile, sign-in details, follows, blocks and settings are removed; discussions you took part in are kept for the other people in them, shown as from a deleted account.",
-        "Recordings, transcripts and clips are kept for as long as the room's replay is. The notes that tell a transcript who was speaking are deleted after 35 days. Backups and server logs are kept for a limited time.",
+        "Recordings are deleted 30 days after the room ends, and with them their transcripts, fact checks and clips. The notes that tell a transcript who was speaking are deleted after 35 days. Backups and server logs are kept for a limited time.",
       ],
     },
     {

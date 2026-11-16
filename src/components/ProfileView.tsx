@@ -194,6 +194,8 @@ export default function ProfileView({
 
   const [tab, setTab] = useState<Tab>("debates");
   const [debates, setDebates] = useState<DebateRow[] | null>(initial?.debates ?? null);
+  /* When the rooms were read: "upcoming" is judged against that moment. */
+  const [debatesAt, setDebatesAt] = useState(() => Date.now());
   const [posts, setPosts] = useState<PostRow[] | null>(null);
   const [listMode, setListMode] = useState<null | "followers" | "following">(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -233,11 +235,14 @@ export default function ProfileView({
     return () => document.removeEventListener("mousedown", onDown);
   }, [menuOpen]);
 
-  const loadProfile = useCallback(async () => {
-    const p = await fetchProfile(supabase, rawUsername);
-    if (!p) setNotFound(true);
-    else setProfile(p);
-  }, [rawUsername, supabase]);
+  const loadProfile = useCallback(
+    () =>
+      fetchProfile(supabase, rawUsername).then((p) => {
+        if (!p) setNotFound(true);
+        else setProfile(p);
+      }),
+    [rawUsername, supabase]
+  );
 
   /* Seeded by the route: nothing to fetch on mount. (The username only
      changes with a remount — the route keys on it.) */
@@ -275,7 +280,10 @@ export default function ProfileView({
     if (!uid) return;
     (async () => {
       if (debatesSeeded.current) debatesSeeded.current = false;
-      else setDebates(await fetchDebates(supabase, uid));
+      else {
+        setDebates(await fetchDebates(supabase, uid));
+        setDebatesAt(Date.now());
+      }
 
       /* Community posts via the feed RPC: scores + repost embeds come
          along, and private-board posts are filtered server-side. */
@@ -479,9 +487,6 @@ export default function ProfileView({
     fontWeight: 600,
   };
 
-  const isUpcoming = (d: DebateRow) =>
-    d.status !== "live" && d.status !== "ended" &&
-    !!d.scheduled_start && new Date(d.scheduled_start).getTime() > Date.now();
   /* The Discussions grid shows only recorded discussions — ended rooms
      with a replay to open. Live rooms are excluded even though egress
      stamps recording_url at broadcast start (the live-now chip surfaces
@@ -496,9 +501,11 @@ export default function ProfileView({
   const upcoming = useMemo(
     () =>
       debates
-        ?.filter(isUpcoming)
+        ?.filter((d) =>
+          d.status !== "live" && d.status !== "ended" &&
+          !!d.scheduled_start && new Date(d.scheduled_start).getTime() > debatesAt)
         .sort((a, b) => new Date(a.scheduled_start!).getTime() - new Date(b.scheduled_start!).getTime()) ?? null,
-    [debates]
+    [debates, debatesAt]
   );
 
   /* "Notify me" bells on scheduled rows — same RPCs as the homepage
@@ -579,9 +586,9 @@ export default function ProfileView({
         <p style={{ color: "#8b8b94", fontFamily: "'DM Sans', sans-serif" }}>
           No one by that name here.
         </p>
-        <a href="/" style={{ color: "#9cc4f0", fontFamily: "'DM Sans', sans-serif", fontSize: 14 }}>
+        <Link href="/" onClick={progressOnClick} style={{ color: "#9cc4f0", fontFamily: "'DM Sans', sans-serif", fontSize: 14 }}>
           ← Back to the Agora
-        </a>
+        </Link>
       </div>
     );
   }

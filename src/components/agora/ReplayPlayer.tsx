@@ -58,6 +58,11 @@ export interface ReplayPlayerProps {
   /** Play only this window of the VOD (clip playback): starts there,
       pauses at the end, and the seek bar maps just the range. */
   range?: { start: number; end: number } | null;
+  /** Where the recording opens, in video seconds, unless the viewer has
+      already moved past it (the first speech: lib/recordingStart). Once
+      per source; the whole recording stays on the seek bar. Not with a
+      range, which opens at its own start. */
+  startAt?: number | null;
   /** Enable the ✂ control: viewers mark [start, end] at the current
       position and the range is saved to the clips table for this room. */
   clipRoomId?: string | null;
@@ -66,11 +71,16 @@ export interface ReplayPlayerProps {
       key); the page owns the state and the layout. */
   theater?: boolean;
   onTheaterChange?: (next: boolean) => void;
+  /** Moments marked on the seek bar (the fact checks), in video seconds. */
+  marks?: Array<{ at: number; color: string; label: string }>;
+  /** Drawn over the picture, under the controls, in full screen too (the
+      fact check for the moment playing). Hidden while clipping. */
+  overlay?: React.ReactNode;
   style?: React.CSSProperties;
 }
 
 const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
-  function ReplayPlayer({ src, poster, onTimeUpdate, onSeeking, errorFallback, onError, range, clipRoomId, theater = false, onTheaterChange, style }, fwdRef) {
+  function ReplayPlayer({ src, poster, onTimeUpdate, onSeeking, errorFallback, onError, range, startAt, clipRoomId, theater = false, onTheaterChange, marks, overlay, style }, fwdRef) {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const wrapRef = useRef<HTMLDivElement | null>(null);
     const barRef = useRef<HTMLDivElement | null>(null);
@@ -99,6 +109,19 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
     const rStart = range ? Math.max(0, range.start) : 0;
     const rEnd = range && range.end > range.start ? range.end : null;
     const eDur = rEnd !== null ? rEnd - rStart : dur;
+
+    /* A recording opens at its first speech (startAt), once per source,
+       as soon as both the video and the moment are known — whichever
+       comes second. A viewer already past it is left where they are. */
+    const openAt = !range && typeof startAt === "number" && startAt > 0 ? startAt : null;
+    const openedRef = useRef<string | null>(null);
+    const openAtStart = useCallback(() => {
+      const v = videoRef.current;
+      if (!v || openAt === null || !src || v.readyState < 1 || openedRef.current === src) return;
+      openedRef.current = src;
+      if (v.currentTime < openAt) v.currentTime = Math.min(openAt, Math.max(0, (v.duration || openAt) - 1));
+    }, [openAt, src]);
+    useEffect(() => { openAtStart(); }, [openAtStart]);
 
     /* ✂ opens the Twitch-style editor over the video: the last ~30s are
        pre-selected and the viewer trims with drag handles while the
@@ -313,11 +336,15 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
             setDur(v.duration);
             // clip playback opens at the range's start
             if (rStart > 0 && v.currentTime < rStart) v.currentTime = rStart;
+            // a recording opens where someone first speaks
+            openAtStart();
           }}
           onSeeking={onSeeking}
           onVolumeChange={(e) => { setMuted(e.currentTarget.muted); setVol(e.currentTarget.volume); }}
           style={{ display: "block", width: "100%", height: fs ? "100%" : undefined, aspectRatio: fs ? undefined : "16 / 9", objectFit: "contain" }}
         />
+
+        {overlay && editorAt === null && overlay}
 
         {/* Big center play affordance while paused */}
         {!playing && editorAt === null && (
@@ -360,6 +387,18 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
           >
             <div style={{ position: "relative", height: 4, borderRadius: 2, background: "rgba(255,255,255,0.22)" }}>
               <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${pct}%`, borderRadius: 2, background: GOLD }} />
+              {eDur > 0 && marks?.map((m, i) => {
+                const at = ((m.at - rStart) / eDur) * 100;
+                if (at < 0 || at > 100) return null;
+                return (
+                  <span
+                    key={i}
+                    title={m.label}
+                    aria-hidden
+                    style={{ position: "absolute", left: `${at}%`, top: -2, width: 3, height: 8, marginLeft: -1.5, borderRadius: 1.5, background: m.color, boxShadow: "0 0 0 1px rgba(0,0,0,0.55)", pointerEvents: "none" }}
+                  />
+                );
+              })}
               <div style={{
                 position: "absolute", left: `${pct}%`, top: "50%", transform: "translate(-50%, -50%)",
                 width: 12, height: 12, borderRadius: "50%", background: GOLD,

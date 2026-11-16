@@ -22,13 +22,12 @@ export default function MicPrompt({
   onDone?: (state: MicState) => void;
 }) {
   const [state, setState] = useState<MicState>(getMicState());
-  const [snoozed, setSnoozed] = useState(false);
+  /* Read once as the card mounts (it opens in a panel, after the page has
+     hydrated; on a server it reads as not snoozed). */
+  const [snoozed, setSnoozed] = useState(isMicSnoozed);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    setSnoozed(isMicSnoozed());
-    return subscribeMic(setState);
-  }, []);
+  useEffect(() => subscribeMic(setState), []);
 
   if (state === "granted" || state === "unsupported") return null;
   if (placement === "corner" && (snoozed || state === "unknown")) return null;

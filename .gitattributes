@@ -1,0 +1,5 @@
+# Text files are stored and checked out with LF on every OS. Git for
+# Windows checks out CRLF by default, and tests that read source files
+# with a regex (src/lib/totals/kinds.test.ts) fail on such a checkout.
+# Binary files (images, icons) are detected and left alone.
+* text=auto eol=lf

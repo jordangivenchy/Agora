@@ -11,7 +11,7 @@
    is fetched. Posts open at /posts/<id> through the shell's router
    (pushState + popstate, which page.tsx re-parses). */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createClient } from "@/lib/supabase-browser";
 import { Icon } from "@/components/icons";
 import useEscapeClose from "@/lib/useEscapeClose";
@@ -48,6 +48,21 @@ const FILTERS: { id: Filter; label: string }[] = [
 ];
 const FILTER_KEY = "agora:feed-filter";
 const PAGE = 30;
+
+/* The filter this browser saved, read through useSyncExternalStore: the
+   server renders the default and the page re-renders with the stored one
+   once hydrated, instead of an effect copying it in. Picks in this tab are
+   held in state, so nothing needs to subscribe. */
+const noSubscription = () => () => {};
+function readSavedFilter(): Filter | null {
+  try {
+    const saved = localStorage.getItem(FILTER_KEY);
+    return saved && FILTERS.some((f) => f.id === saved) ? (saved as Filter) : null;
+  } catch {
+    return null; // private mode
+  }
+}
+const noSavedFilter = () => null;
 
 type RoomPayload = RoomCardRoom & {
   speakers: number;
@@ -113,11 +128,16 @@ export default function FeedPage({ open = true, onClose }: Props) {
   const { openUserMenu } = useUserMenu();
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [followingCount, setFollowingCount] = useState<number | null>(null);
-  const [filter, setFilter] = useState<Filter>("all");
+  /* Persisted filter choice: a pick here, else what this browser saved. */
+  const [picked, setPicked] = useState<Filter | null>(null);
+  const saved = useSyncExternalStore(noSubscription, readSavedFilter, noSavedFilter);
+  const filter: Filter = picked ?? saved ?? "all";
   const [items, setItems] = useState<FeedItem[] | null>(null);
   /* The day and the run of the past discussions in the feed (their rows carry neither). */
   const roomTimes = useRoomTimes((items ?? []).filter((i) => i.kind === "replay").map((i) => i.payload.id));
-  const [loading, setLoading] = useState(false);
+  /* The filter whose first page is on screen; any other is still loading. */
+  const [shownFilter, setShownFilter] = useState<Filter | null>(null);
+  const loading = !!userId && shownFilter !== filter;
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,15 +147,9 @@ export default function FeedPage({ open = true, onClose }: Props) {
 
   useEscapeClose(open, close);
 
-  /* Persisted filter choice. */
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(FILTER_KEY);
-      if (saved && FILTERS.some((f) => f.id === saved)) setFilter(saved as Filter);
-    } catch { /* private mode */ }
-  }, []);
   const pickFilter = (f: Filter) => {
-    setFilter(f);
+    setPicked(f);
+    setError(null);
     try { localStorage.setItem(FILTER_KEY, f); } catch { /* private mode */ }
   };
 
@@ -156,32 +170,34 @@ export default function FeedPage({ open = true, onClose }: Props) {
     return () => { cancelled = true; };
   }, [open, supabase]);
 
-  const load = useCallback(async (before: string | null) => {
+  /* One page of the feed. Loading is read off which filter's page is on
+     screen (shownFilter), and "more" is flagged by its button. */
+  const load = useCallback((before: string | null) => {
     const seq = ++loadSeq.current;
-    if (before) setLoadingMore(true); else setLoading(true);
-    setError(null);
-    const { data, error: err } = await supabase.rpc("get_home_feed", {
+    return supabase.rpc("get_home_feed", {
       p_filter: filter, p_limit: PAGE, p_before: before,
+    }).then(({ data, error: err }) => {
+      if (seq !== loadSeq.current) return;
+      setShownFilter(filter);
+      setLoadingMore(false);
+      if (err) {
+        setError(err.message.includes("does not exist")
+          ? "The feed isn't set up on this database yet (migration 20260849 pending)."
+          : "Couldn't load your feed — try again.");
+        if (!before) setItems([]);
+        return;
+      }
+      setError(null);
+      const rows = (data ?? []) as FeedItem[];
+      setItems((prev) => {
+        if (!before || !prev) return rows;
+        const seen = new Set(prev.map((i) => i.item_id));
+        return [...prev, ...rows.filter((r) => !seen.has(r.item_id))];
+      });
+      /* Rooms only ride on the first page; "more" means a full page of
+         dated items came back. */
+      setHasMore(rows.filter((r) => r.kind !== "live" && r.kind !== "scheduled").length >= PAGE * 0.8);
     });
-    if (seq !== loadSeq.current) return;
-    setLoading(false);
-    setLoadingMore(false);
-    if (err) {
-      setError(err.message.includes("does not exist")
-        ? "The feed isn't set up on this database yet (migration 20260849 pending)."
-        : "Couldn't load your feed — try again.");
-      if (!before) setItems([]);
-      return;
-    }
-    const rows = (data ?? []) as FeedItem[];
-    setItems((prev) => {
-      if (!before || !prev) return rows;
-      const seen = new Set(prev.map((i) => i.item_id));
-      return [...prev, ...rows.filter((r) => !seen.has(r.item_id))];
-    });
-    /* Rooms only ride on the first page; "more" means a full page of
-       dated items came back. */
-    setHasMore(rows.filter((r) => r.kind !== "live" && r.kind !== "scheduled").length >= PAGE * 0.8);
   }, [supabase, filter]);
 
   useEffect(() => {
@@ -533,7 +549,7 @@ export default function FeedPage({ open = true, onClose }: Props) {
                   const dated = stream
                     .filter((i) => i.kind === "post" || i.kind === "repost" || i.kind === "comment")
                     .map((i) => i.created_at).sort();
-                  if (dated[0]) load(dated[0]);
+                  if (dated[0]) { setLoadingMore(true); load(dated[0]); }
                 }}
                 disabled={loadingMore}
                 className="block w-full cursor-pointer text-[12px] py-2.5 rounded-xl"

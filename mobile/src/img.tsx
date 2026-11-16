@@ -7,16 +7,22 @@
 
    `recyclingKey` matters in lists: it blanks the view when the row is
    reused, so a tile never shows the last row's picture for a frame. */
-import { Image, type ImageContentFit, type ImageSource } from "expo-image";
+import { Image, type ImageContentFit, type ImageContentPosition, type ImageSource } from "expo-image";
 import type { StyleProp, ImageStyle } from "react-native";
 
 /** The fade is short: long enough to not snap, short enough to not wait. */
 const TRANSITION_MS = 140;
 
-export function Img({ uri, style, contentFit = "cover", priority = "normal", recyclingKey, accessibilityLabel, onError }: {
+/** Where a news or room picture is cropped: centred across, a little above
+    the middle down, where faces sit — the site's `center 30%`. */
+export const FOCUS: ImageContentPosition = { top: "30%", left: "50%" };
+
+export function Img({ uri, style, contentFit = "cover", contentPosition, priority = "normal", recyclingKey, accessibilityLabel, onError }: {
   uri: string | null | undefined;
   style?: StyleProp<ImageStyle>;
   contentFit?: ImageContentFit;
+  /** Which part of a cropped picture stays in view (centre by default). */
+  contentPosition?: ImageContentPosition;
   /** "high" for what someone is looking at now (a hero, a picture they opened). */
   priority?: "low" | "normal" | "high";
   /** In a list: the row's id, so a recycled tile clears first. */
@@ -31,6 +37,7 @@ export function Img({ uri, style, contentFit = "cover", priority = "normal", rec
       source={source}
       style={style}
       contentFit={contentFit}
+      contentPosition={contentPosition}
       transition={TRANSITION_MS}
       cachePolicy="memory-disk"
       priority={priority}

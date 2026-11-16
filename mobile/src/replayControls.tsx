@@ -36,7 +36,7 @@ function clock(sec: number): string {
   return h > 0 ? `${h}:${m.toString().padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
-export function ReplayControls({ player, viewRef, currentTime, onSeek, onFullscreen, fullscreen, safeArea }: {
+export function ReplayControls({ player, viewRef, currentTime, onSeek, onFullscreen, fullscreen, safeArea, marks }: {
   player: VideoPlayer;
   viewRef: RefObject<VideoView | null>;
   /** Seconds, from the screen's own timeUpdate listener. */
@@ -51,6 +51,8 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onFullscr
   /** Full screen only: the phone's own edges, to keep the bottom row and
       the seek bar clear of them in either orientation. */
   safeArea?: { top: number; bottom: number; left: number; right: number };
+  /** Moments marked on the seek bar (the fact checks), in video seconds. */
+  marks?: Array<{ at: number; color: string }>;
 }) {
   const { isPlaying } = useEvent(player, "playingChange", { isPlaying: player.playing });
   const { status } = useEvent(player, "statusChange", { status: player.status });
@@ -169,6 +171,11 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onFullscr
             >
               <View style={{ height: 3, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.28)" }}>
                 <View style={{ width: `${pct * 100}%`, height: 3, borderRadius: 2, backgroundColor: colors.yellow }} />
+                {duration > 0 && marks?.map((m, i) =>
+                  m.at >= 0 && m.at <= duration ? (
+                    <View key={i} pointerEvents="none" style={{ position: "absolute", left: (m.at / duration) * barW - 1.5, top: -2.5, width: 3, height: 8, borderRadius: 1.5, backgroundColor: m.color }} />
+                  ) : null
+                )}
               </View>
               <View style={{ position: "absolute", left: pct * barW - 6, width: 12, height: 12, borderRadius: 6, backgroundColor: colors.yellow }} />
             </View>

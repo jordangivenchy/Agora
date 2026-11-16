@@ -388,10 +388,12 @@ function AgoraRoom({ roomId }: { roomId: string }) {
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, []);
+  /* The remembered layout, read once hydrated (the server renders the
+     default) and set just after this pass. */
   useEffect(() => {
     try {
       const saved = localStorage.getItem("agora:call-layout");
-      if (saved === "gallery" || saved === "multi" || saved === "stage") setLayout(saved);
+      if (saved === "gallery" || saved === "multi" || saved === "stage") queueMicrotask(() => setLayout(saved));
     } catch {
       /* private mode — default stands */
     }
@@ -415,13 +417,15 @@ function AgoraRoom({ roomId }: { roomId: string }) {
        amphitheater, which phones don't render) — so phones live there,
        and so does anyone on the simple stage: with no scene, the
        audience view is an empty backdrop and the vantage toggle that
-       would leave it is hidden with the scene. */
-    setView("speaker");
+       would leave it is hidden with the scene. Set just after this pass. */
     const onlyForTall = tallCameras && !phone && !simpleStage.on && !ownStream;
-    setLayout((l) => {
-      if (l !== "stage") return l;
-      if (onlyForTall) tookFromStage.current = true;
-      return "gallery";
+    queueMicrotask(() => {
+      setView("speaker");
+      setLayout((l) => {
+        if (l !== "stage") return l;
+        if (onlyForTall) tookFromStage.current = true;
+        return "gallery";
+      });
     });
   }, [phone, simpleStage.on, ownStream, tallCameras]);
   const pickLayout = useCallback((l: "stage" | "gallery" | "multi") => {
@@ -460,17 +464,19 @@ function AgoraRoom({ roomId }: { roomId: string }) {
   }, [duel]);
   /* Duel rooms land everyone in the two-pane view. setLayout directly
      (not pickLayout) so the viewer's saved layout preference for normal
-     rooms is left alone. */
-  useEffect(() => {
-    if (!duel) return;
-    setView("speaker");
-    setLayout("gallery");
-  }, [duel]);
+     rooms is left alone. Settled during render as the room turns out to
+     be a duel. */
+  const [duelSeen, setDuelSeen] = useState(false);
+  if (duel !== duelSeen) {
+    setDuelSeen(duel);
+    if (duel) {
+      setView("speaker");
+      setLayout("gallery");
+    }
+  }
   /* Unpinning the near-fullscreen screen share in a duel snaps back to
      the two-pane gallery instead of stranding the pair in multi view. */
-  useEffect(() => {
-    if (duel && layout === "multi" && !layoutPin) setLayout("gallery");
-  }, [duel, layout, layoutPin]);
+  if (duel && layout === "multi" && !layoutPin) setLayout("gallery");
   /* The DOM stage holds back until the camera glide lands on the current
      vantage — fading panes in mid-flight read as riding the camera. */
   const [viewSettled, setViewSettled] = useState(false);
@@ -498,9 +504,12 @@ function AgoraRoom({ roomId }: { roomId: string }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   /* Audience overflow: watch the composited HLS stream instead of WebRTC. */
   const [invite, setInvite] = useState<PendingInvite | null>(null);
-  useEffect(() => {
+  /* A new vantage is unsettled until the glide lands on it. */
+  const [settlingFor, setSettlingFor] = useState(view);
+  if (view !== settlingFor) {
+    setSettlingFor(view);
     setViewSettled(false);
-  }, [view]);
+  }
   const [inviteBusy, setInviteBusy] = useState(false);
   const [handBusy, setHandBusy] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -522,58 +531,62 @@ function AgoraRoom({ roomId }: { roomId: string }) {
   /* Community-hosted rooms carry the community's name in the topbar. */
   const [communityName, setCommunityName] = useState<string | null>(null);
 
-  const fetchAll = useCallback(async () => {
-    try {
-      const [{ data: roomData, error: roomErr }, { data: partData }] = await Promise.all([
+  const fetchAll = useCallback(
+    () =>
+      Promise.all([
         supabase.from("debate_rooms").select("*").eq("id", roomId).maybeSingle(),
         supabase
           .from("debate_participants")
           .select("*, user:users(username, display_name, avatar_url)")
           .eq("room_id", roomId)
           .is("left_at", null),
-      ]);
-      if (roomErr) {
-        logRoomEvent(roomId, "room_fetch_fail", roomErr.message);
-        /* A failed request is not a missing room. This refetch runs on
-           every participant heartbeat, and a phone's radio drops requests
-           whenever the page is disturbed (a permission prompt, a tap that
-           wakes the connection) — treating that as "unreadable" sent
-           people through the gate and out of the room. Keep what we have;
-           the next change or the 30s tick tries again. */
-        console.warn("agora room fetch failed", roomErr.message);
-        return;
-      }
-      if (!roomData) {
-        /* Don't redirect yet: an empty row can mean "denied into a
-           followers/friends room", which deserves the gate screen. The
-           get_room_gate effect resolves gone-vs-denied. */
-        setRoomUnreadable(true);
-        return;
-      }
-      setRoomUnreadable(false);
-      setRoom(roomData);
-      setFirstStatus((prev) => prev ?? roomData.status);
-      if (partData) setParticipants(partData as StageParticipant[]);
-      /* The room is known: it can mount and its call can start now. A
-         community room's name is a label in the top bar, not a reason to
-         hold everything else back another round trip. */
-      setLoaded(true);
-      if (roomData.community_id) {
-        const { data: comm } = await supabase
-          .from("communities")
-          .select("name")
-          .eq("id", roomData.community_id)
-          .maybeSingle();
-        setCommunityName(comm?.name ?? null);
-      } else {
-        setCommunityName(null);
-      }
-    } catch (e) {
-      console.error("agora load failed", e);
-    } finally {
-      setLoaded(true);
-    }
-  }, [roomId, router, supabase]);
+      ])
+        .then(async ([{ data: roomData, error: roomErr }, { data: partData }]) => {
+          if (roomErr) {
+            logRoomEvent(roomId, "room_fetch_fail", roomErr.message);
+            /* A failed request is not a missing room. This refetch runs on
+               every participant heartbeat, and a phone's radio drops requests
+               whenever the page is disturbed (a permission prompt, a tap that
+               wakes the connection) — treating that as "unreadable" sent
+               people through the gate and out of the room. Keep what we have;
+               the next change or the 30s tick tries again. */
+            console.warn("agora room fetch failed", roomErr.message);
+            return;
+          }
+          if (!roomData) {
+            /* Don't redirect yet: an empty row can mean "denied into a
+               followers/friends room", which deserves the gate screen. The
+               get_room_gate effect resolves gone-vs-denied. */
+            setRoomUnreadable(true);
+            return;
+          }
+          setRoomUnreadable(false);
+          setRoom(roomData);
+          setFirstStatus((prev) => prev ?? roomData.status);
+          if (partData) setParticipants(partData as StageParticipant[]);
+          /* The room is known: it can mount and its call can start now. A
+             community room's name is a label in the top bar, not a reason to
+             hold everything else back another round trip. */
+          setLoaded(true);
+          if (roomData.community_id) {
+            const { data: comm } = await supabase
+              .from("communities")
+              .select("name")
+              .eq("id", roomData.community_id)
+              .maybeSingle();
+            setCommunityName(comm?.name ?? null);
+          } else {
+            setCommunityName(null);
+          }
+        })
+        .catch((e) => {
+          console.error("agora load failed", e);
+        })
+        .finally(() => {
+          setLoaded(true);
+        }),
+    [roomId, router, supabase]
+  );
 
   useEffect(() => {
     (async () => {
@@ -666,12 +679,13 @@ function AgoraRoom({ roomId }: { roomId: string }) {
     };
   }, [userId, roomId, supabase]);
 
-  /* Elapsed ticker */
+  /* Elapsed ticker: the first tick lands just after this pass. */
   useEffect(() => {
     if (!room) return;
     const from = room.started_at ?? room.created_at;
-    setElapsed(fmtElapsed(from));
-    const t = setInterval(() => setElapsed(fmtElapsed(from)), 1000);
+    const tick = () => setElapsed(fmtElapsed(from));
+    queueMicrotask(tick);
+    const t = setInterval(tick, 1000);
     return () => clearInterval(t);
   }, [room]);
 
@@ -754,10 +768,12 @@ function AgoraRoom({ roomId }: { roomId: string }) {
   /* ── Scheduled-debate door ─────────────────────────────────────────
      A scheduled room opens 30 minutes before its start time. Until then
      only the host may enter (to set up); everyone else waits outside. */
+  const scheduledStart = room?.scheduled_start;
+  const roomStatus = room?.status;
   const opensAtMs = useMemo(() => {
-    if (!room?.scheduled_start || room.status === "live" || room.status === "ended") return null;
-    return new Date(room.scheduled_start).getTime() - 30 * 60 * 1000;
-  }, [room?.scheduled_start, room?.status]);
+    if (!scheduledStart || roomStatus === "live" || roomStatus === "ended") return null;
+    return new Date(scheduledStart).getTime() - 30 * 60 * 1000;
+  }, [scheduledStart, roomStatus]);
   const [nowTs, setNowTs] = useState(() => Date.now());
   useEffect(() => {
     if (opensAtMs === null || Date.now() >= opensAtMs) return;
@@ -852,9 +868,9 @@ function AgoraRoom({ roomId }: { roomId: string }) {
           : view === "speaker",
     external: broadcastCreds,
   });
-  useEffect(() => {
-    setLiveTileCount(call.videoTiles.length);
-  }, [call.videoTiles.length]);
+  /* Carried into the next pass (the call reads it before it reports the
+     tiles), settled during render rather than a frame later. */
+  if (call.videoTiles.length !== liveTileCount) setLiveTileCount(call.videoTiles.length);
   /* Which connection to the call is this page's (stable; read on leaving). */
   const callSid = call.sid;
 
@@ -960,10 +976,12 @@ function AgoraRoom({ roomId }: { roomId: string }) {
     return () => clearInterval(t);
   }, [avDebugOn, call]);
 
-  useEffect(() => {
-    if (!broadcast) return;
-    setView("speaker");
-  }, [broadcast]);
+  /* A broadcast is filmed from the speaker vantage (set as it starts). */
+  const [broadcastSeen, setBroadcastSeen] = useState(false);
+  if (broadcast !== broadcastSeen) {
+    setBroadcastSeen(broadcast);
+    if (broadcast) setView("speaker");
+  }
 
   /* ── Default recording: every live debate streams to HLS/R2 so the
         replay always exists and overflow viewers can watch. The host's
@@ -1018,8 +1036,8 @@ function AgoraRoom({ roomId }: { roomId: string }) {
     return () => clearInterval(every);
   }, [hostRecording, recordingRoomId]);
 
-  /* The recording's backdrop, a still of the stage (agora.css), loaded
-     before filming starts so a replay never opens on black — at most 3 s. */
+  /* The recording's backdrop, the starry sky (agora.css), loaded before
+     filming starts so a replay never opens on bare black — at most 3 s. */
   const [backdropReady, setBackdropReady] = useState(false);
   useEffect(() => {
     if (!broadcast) return;
@@ -1032,7 +1050,7 @@ function AgoraRoom({ roomId }: { roomId: string }) {
     const img = new Image();
     img.onload = ready;
     img.onerror = ready;
-    img.src = "/recording-stage.jpg";
+    img.src = "/recording-sky.png";
     const cap = window.setTimeout(ready, 3000);
     return () => {
       done = true;

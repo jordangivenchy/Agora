@@ -103,7 +103,7 @@ export async function POST(request: NextRequest) {
           ...extra,
         });
       } else {
-        payloads.set(r.user_id, { title: "Your replay is ready", body: `${motion} — watch it back.`, url, ...extra });
+        payloads.set(r.user_id, { title: "Your recorded discussion is ready", body: `${motion} — watch it back.`, url, ...extra });
       }
     }
 

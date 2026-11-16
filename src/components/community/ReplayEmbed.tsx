@@ -13,11 +13,13 @@ import ReplayPlayer from "@/components/agora/ReplayPlayer";
 
 export default function ReplayEmbed({ postId }: { postId: string }) {
   const [supabase] = useState(() => createClient());
-  const [rec, setRec] = useState<{ roomId: string; url: string } | null>(null);
+  /* The recording found for a post, kept with that post's id: another
+     post shows nothing until its own lookup answers. */
+  const [found, setFound] = useState<{ postId: string; roomId: string; url: string } | null>(null);
+  const rec = found?.postId === postId ? found : null;
 
   useEffect(() => {
     let alive = true;
-    setRec(null);
     supabase
       .from("debate_rooms")
       .select("id, recording_url, status")
@@ -25,7 +27,7 @@ export default function ReplayEmbed({ postId }: { postId: string }) {
       .maybeSingle()
       .then(({ data }) => {
         if (alive && data?.recording_url && data.status === "ended") {
-          setRec({ roomId: data.id, url: data.recording_url });
+          setFound({ postId, roomId: data.id, url: data.recording_url });
         }
       });
     return () => { alive = false; };

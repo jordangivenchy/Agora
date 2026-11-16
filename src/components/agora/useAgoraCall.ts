@@ -15,7 +15,7 @@
    Publish rights follow the stage model: when a listener is promoted (or a
    speaker demoted) the hook reconnects with a re-scoped token. */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { logRoomEvent, noteRoomAction } from "@/lib/roomDiag";
 import {
   ConnectionState,
@@ -179,7 +179,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
   const [reactions, setReactions] = useState<Reaction[]>([]);
   const [videoTiles, setVideoTiles] = useState<VideoTile[]>([]);
   const hqRef = useRef(highQuality);
-  hqRef.current = highQuality;
+  const roomRef = useRef<Room | null>(null);
 
   /* Switching views retunes already-subscribed video layers. */
   useEffect(() => {
@@ -193,7 +193,6 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     });
   }, [highQuality, canPublish]);
 
-  const roomRef = useRef<Room | null>(null);
   /* Who else the call knows of that the seats don't: people listening
      without an account. And which connection is ours, kept after it ends,
      so leaving can say which one left (components/agora/roomPresence). */
@@ -202,11 +201,16 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
 
   const unlockRef = useRef<() => void>(() => {});
   /* One guest identity per mount, so reconnects don't multiply "viewers". */
-  const guestIdRef = useRef(`guest-${Math.random().toString(36).slice(2, 10)}`);
+  const [guestId] = useState(() => `guest-${Math.random().toString(36).slice(2, 10)}`);
   /* Display name only — read through a ref so it settling (Guest → real
      username as data loads) never tears down and rebuilds the call. */
   const usernameRef = useRef(username);
-  usernameRef.current = username;
+  /* The connection's own callbacks read these; written after each
+     commit, never during render. */
+  useLayoutEffect(() => {
+    hqRef.current = highQuality;
+    usernameRef.current = username;
+  }, [highQuality, username]);
 
   const pushReaction = useCallback((emoji: string, who: string) => {
     const id = reactionSeq++;
@@ -286,7 +290,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
   useEffect(() => {
     if (!ready || !roomId) return;
 
-    const identity = userId ?? guestIdRef.current;
+    const identity = userId ?? guestId;
     /* Cost controls: dynacast stops the publisher encoding simulcast
        layers nobody is subscribed to; capture capped at 720p; audience
        subscribers cap themselves at the medium layer below — together
@@ -538,7 +542,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     };
     // `external` is stable for the life of a broadcast page load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, roomId, userId, canPublish, pushReaction, refreshTiles, external?.token, connectNonce]);
+  }, [ready, roomId, userId, guestId, canPublish, pushReaction, refreshTiles, external?.token, connectNonce]);
 
   /* Back on screen (unlocked, foregrounded, restored from the back-forward
      cache): if the call died while we were away, reconnect. */
@@ -662,24 +666,27 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     }
   }, [mediaBusy, screenOn, refreshTiles]);
 
-  const refreshCameras = useCallback(async () => {
-    try {
-      const [cams, audio, outs] = await Promise.all([
+  const refreshCameras = useCallback(
+    () =>
+      Promise.all([
         Room.getLocalDevices("videoinput", false),
         Room.getLocalDevices("audioinput", false),
         Room.getLocalDevices("audiooutput", false),
-      ]);
-      setCameras(cams);
-      setMics(audio);
-      setSpeakers(outs);
-      const room = roomRef.current;
-      setActiveCameraId(room?.getActiveDevice("videoinput") ?? null);
-      setActiveMicId(room?.getActiveDevice("audioinput") ?? null);
-      setActiveSpeakerId(room?.getActiveDevice("audiooutput") ?? null);
-    } catch {
-      /* no-op */
-    }
-  }, []);
+      ])
+        .then(([cams, audio, outs]) => {
+          setCameras(cams);
+          setMics(audio);
+          setSpeakers(outs);
+          const room = roomRef.current;
+          setActiveCameraId(room?.getActiveDevice("videoinput") ?? null);
+          setActiveMicId(room?.getActiveDevice("audioinput") ?? null);
+          setActiveSpeakerId(room?.getActiveDevice("audiooutput") ?? null);
+        })
+        .catch(() => {
+          /* no-op */
+        }),
+    []
+  );
 
   useEffect(() => {
     refreshCameras();

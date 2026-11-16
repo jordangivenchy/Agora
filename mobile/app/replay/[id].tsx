@@ -24,9 +24,15 @@ import { supabase } from "../../src/supabase";
 import { useSession } from "../../src/session";
 import { createComment, fetchAvatars, fetchCommunities, timeAgo, type CommentRow, type Community } from "../../src/communities";
 import {
-  bumpReplayView, ensureDiscussion, fetchDiscussion, fetchDiscussionPlacement, fetchLikes, fetchMoreReplays, fetchReplay, fetchTimeline, fmtClock, fmtDurationLong, publishDiscussion, toggleLike,
+  bumpReplayView, ensureDiscussion, fetchDiscussion, fetchDiscussionPlacement, fetchFactChecks, fetchLikes, fetchMoreReplays, fetchReplay, fetchTimeline, fmtClock, fmtDurationLong, publishDiscussion, toggleLike,
   type MoreReplay, type ReplayRoom, type TranscriptLine,
 } from "../../src/replay";
+import { FACT_CHECK_NOTE, FactCheckCard, FactCheckRow, InlineCheck, MarkedLine } from "../../src/factChecks";
+import { checksByLine } from "../../../src/lib/factCheck/inline";
+import { VERDICT_COLOR, currentCheck, type FactCheck } from "../../../src/lib/factCheck/verdicts";
+import { sampleFactChecks } from "../../../src/lib/factCheck/sample";
+import { firstSpeechAt } from "../../../src/lib/recordingStart";
+import { deletedNote, expiryLabel } from "../../../src/lib/recordingExpiry";
 import { roomLink } from "../../src/roomData";
 import { fmtAgo, fmtViews } from "../../src/duration";
 import { ReplayCard } from "../../src/replayCard";
@@ -39,7 +45,7 @@ import { ClipEditorSheet } from "../../src/clipEditor";
 import { ClipTile } from "../../src/clipTile";
 import { ReplayControls } from "../../src/replayControls";
 import { fetchClips, type ClipTileData } from "../../src/clips";
-import { videoTime, type TimelineSpan } from "../../../src/components/agora/hlsTimeline";
+import { timelineEnd, videoTime, type TimelineSpan } from "../../../src/components/agora/hlsTimeline";
 import { showToast } from "../../src/toast";
 import { colors, fonts } from "../../src/theme";
 import { FloatingBack } from "../../src/floatingBack";
@@ -70,13 +76,21 @@ function Btn({ icon, label, on, disabled, onPress }: { icon: React.ComponentProp
 }
 
 export default function ReplayScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, sample } = useLocalSearchParams<{ id: string; sample?: string }>();
+  /* ?sample=factchecks in a dev build: sample checks on this recording's
+     moments, to look at the fact-check UI (src/lib/factCheck/sample). */
+  const sampleChecks = __DEV__ && sample === "factchecks";
   const insets = useSafeAreaInsets();
   const { width, height: screenH } = useWindowDimensions();
   const { session } = useSession();
   const uid = session?.user.id ?? null;
   const [room, setRoom] = useState<ReplayRoom | null | undefined>(undefined);
   const [lines, setLines] = useState<TranscriptLine[]>([]);
+  /* What was checked in the recording: over the picture as each moment
+     plays, marked on the seek bar, listed with why and the sources. */
+  const [checks, setChecks] = useState<FactCheck[]>([]);
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
+  const [checksOpen, setChecksOpen] = useState(false);
   const [comments, setComments] = useState<CommentRow[]>([]);
   const [avatars, setAvatars] = useState<Map<string, string | null>>(new Map());
   const [likes, setLikes] = useState<{ count: number; liked: boolean } | null>(null);
@@ -109,16 +123,20 @@ export default function ReplayScreen() {
     setAvatars(await fetchAvatars(supabase, cs.map((c) => c.author_id)));
   }, []);
   const load = useCallback(async () => {
-    const r = await fetchReplay(supabase, id).catch(() => ({ room: null, lines: [] as TranscriptLine[] }));
+    const [r, fc] = await Promise.all([
+      fetchReplay(supabase, id).catch(() => ({ room: null, lines: [] as TranscriptLine[] })),
+      fetchFactChecks(supabase, id).catch(() => [] as FactCheck[]),
+    ]);
     setRoom(r.room);
     setLines(r.lines);
+    setChecks(sampleChecks ? sampleFactChecks(r.lines, r.room) : fc);
     const postId = r.room?.discussion_post_id ?? null;
     await loadComments(postId);
     if (postId) {
       const where = await fetchDiscussionPlacement(supabase, postId).catch(() => null);
       if (where) setRoom((cur) => (cur ? { ...cur, discussion_listed: where.listed, discussion_community: where.community } : cur));
     }
-  }, [id, loadComments]);
+  }, [id, loadComments, sampleChecks]);
   /* Back from the full thread, the discussion shows what was added there. */
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
@@ -182,6 +200,23 @@ export default function ReplayScreen() {
   /* ── The transcript, following playback ── */
   const startedAtMs = startedAt ? Date.parse(startedAt) : NaN;
   const videoOffset = useCallback((sec: number) => videoTime(timeline, startedAtMs, sec), [timeline, startedAtMs]);
+  /* Open where someone first speaks (src/lib/recordingStart), once the
+     playlist's clock and the player are both ready — without the clock an
+     offset is only roughly video time. Once per recording; the quiet
+     start is still there to scrub back to. */
+  const openAt = useMemo(() => (timeline.length ? firstSpeechAt(lines, videoOffset) : null), [timeline, lines, videoOffset]);
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (openAt === null || !recordingUrl || status !== "readyToPlay" || opened.current === recordingUrl) return;
+    opened.current = recordingUrl;
+    if (player.currentTime < openAt) player.currentTime = openAt;
+  }, [openAt, recordingUrl, status, player]);
+  /* A line timed past the end of the video has nothing to play (an early
+     transcript stretched its times past the audio). */
+  const videoEnd = timelineEnd(timeline);
+  const playable = useCallback((sec: number) => videoEnd === null || videoOffset(sec) < videoEnd - 0.5, [videoEnd, videoOffset]);
+  /* Each fact check under the transcript line it was said in. */
+  const checksOnLine = useMemo(() => checksByLine(lines, checks), [lines, checks]);
   const seekable = lines.some((l) => l.offset_seconds !== null);
   const currentId = useMemo(() => {
     if (!seekable || !recorded) return null;
@@ -207,11 +242,56 @@ export default function ReplayScreen() {
     if (!pos || !boxH) return;
     boxRef.current?.scrollTo({ y: Math.max(0, pos.y - boxH / 2 + pos.h / 2), animated: true });
   }, [currentId, userScrolled, query, boxH]);
+  /* A drag through the transcript stops it following playback; it follows
+     again after a few quiet seconds while the video plays, so it never
+     stays behind the speech. */
+  const followTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrolledByHand = useCallback(() => {
+    setUserScrolled(true);
+    if (followTimer.current) clearTimeout(followTimer.current);
+    const rest = () => {
+      if (player.playing) setUserScrolled(false);
+      else followTimer.current = setTimeout(rest, 4000);
+    };
+    followTimer.current = setTimeout(rest, 6000);
+  }, [player]);
+  useEffect(() => () => { if (followTimer.current) clearTimeout(followTimer.current); }, []);
   const seekTo = (sec: number) => {
     player.currentTime = Math.max(0, videoOffset(sec) - 1);
     player.play();
     setUserScrolled(false);
   };
+
+  /* ── Fact checks, following playback the same way ── */
+  const liveCheck = useMemo(() => (recorded ? currentCheck(checks, currentTime, videoOffset) : null), [checks, currentTime, videoOffset, recorded]);
+  const shownCheck = liveCheck && !dismissed.has(liveCheck.id) && !playerError ? liveCheck : null;
+  const marks = useMemo(() => checks.map((c) => ({ at: videoOffset(c.offset_seconds), color: VERDICT_COLOR[c.verdict] })), [checks, videoOffset]);
+  const nameFor = (uid: string | null): string => {
+    if (!uid) return "A speaker";
+    const p = room?.speakers.find((s) => s.id === uid) ?? (room?.host?.id === uid ? room.host : null);
+    if (p) return nameOf(p);
+    const l = lines.find((x) => x.user_id === uid);
+    return l ? nameOf(l) : "A speaker";
+  };
+  /* The card opens the list where it is: out of full screen, the list
+     open, the page scrolled to it. */
+  const pageRef = useRef<ScrollView>(null);
+  const checksY = useRef(0);
+  const openChecks = () => {
+    setFullscreen(false);
+    setChecksOpen(true);
+    setTimeout(() => pageRef.current?.scrollTo({ y: Math.max(0, checksY.current - 80), animated: true }), 120);
+  };
+  const checkBox = useRef<ScrollView>(null);
+  const checkPos = useRef(new Map<string, { y: number; h: number }>());
+  const [checkBoxH, setCheckBoxH] = useState(0);
+  const liveId = liveCheck?.id ?? null;
+  useEffect(() => {
+    if (!liveId || !checksOpen) return;
+    const pos = checkPos.current.get(liveId);
+    if (!pos || !checkBoxH) return;
+    checkBox.current?.scrollTo({ y: Math.max(0, pos.y - checkBoxH / 2 + pos.h / 2), animated: true });
+  }, [liveId, checksOpen, checkBoxH]);
 
   const like = async () => {
     if (!roomId || likeBusy) return;
@@ -265,6 +345,8 @@ export default function ReplayScreen() {
   /* The count read with the room, until this watch's bump brings the new total. */
   const shownViews = views ?? room?.replay_views ?? null;
   const hasTranscript = lines.length > 0;
+  const deleted = !recorded && !!room?.recording_deleted_at;
+  const expiry = recorded ? expiryLabel(room?.recording_expires_at) : null;
   /* The transcript waits behind its row, as on YouTube, unless there's no video — then it is the page. */
   const showTranscript = transcriptOpen ?? (!recorded && hasTranscript);
   const people = room ? (room.speakers.length ? room.speakers : host ? [{ ...host, role: "host" as const, side: null }] : []) : [];
@@ -278,6 +360,7 @@ export default function ReplayScreen() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Stack.Screen options={{ headerShown: false }} />
       <Animated.ScrollView
+        ref={pageRef}
         contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}
         keyboardShouldPersistTaps="handled"
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
@@ -292,7 +375,13 @@ export default function ReplayScreen() {
                 <VideoView ref={viewRef} player={player} style={{ width, height: videoH }} nativeControls={false} fullscreenOptions={{ enable: false }} allowsPictureInPicture contentFit="contain" />
               )}
               {!playerError && !fullscreen && (
-                <ReplayControls player={player} viewRef={viewRef} currentTime={currentTime} onSeek={() => setUserScrolled(false)} onFullscreen={() => setFullscreen(true)} />
+                <ReplayControls player={player} viewRef={viewRef} currentTime={currentTime} onSeek={() => setUserScrolled(false)} onFullscreen={() => setFullscreen(true)} marks={marks} />
+              )}
+              {shownCheck && !fullscreen && (
+                /* Clear of the back button, which sits on the video's corner. */
+                <View pointerEvents="box-none" style={{ position: "absolute", top: 6, left: 56, right: 8 }}>
+                  <FactCheckCard key={shownCheck.id} check={shownCheck} speaker={nameFor(shownCheck.speaker_id)} onOpen={openChecks} onClose={() => setDismissed((d) => new Set(d).add(shownCheck.id))} />
+                </View>
               )}
               {playerError && (
                 <View style={[StyleSheet.absoluteFill, { backgroundColor: "#050507", alignItems: "center", justifyContent: "center", padding: 20 }]}>
@@ -309,9 +398,9 @@ export default function ReplayScreen() {
               ) : (
                 <>
                   {host && <Avatar url={host.avatar_url} name={host.username} size={56} />}
-                  <Text style={{ color: "#e5e5ec", fontFamily: fonts.semi, fontSize: 16 }}>This discussion wasn't recorded</Text>
+                  <Text style={{ color: "#e5e5ec", fontFamily: fonts.semi, fontSize: 16 }}>{deleted ? "The recording has been deleted" : "This discussion wasn't recorded"}</Text>
                   <Text style={{ color: "#8b8b94", fontFamily: fonts.body, fontSize: 13, lineHeight: 18, textAlign: "center" }}>
-                    {hasTranscript ? "The host didn't stream it, but the stage transcript is here — and the discussion is open." : "The host didn't stream it, and no transcript was captured. The discussion is still open."}
+                    {deleted ? deletedNote(room.recording_deleted_at) : hasTranscript ? "The host didn't stream it, but the stage transcript is here — and the discussion is open." : "The host didn't stream it, and no transcript was captured. The discussion is still open."}
                   </Text>
                 </>
               )}
@@ -332,7 +421,7 @@ export default function ReplayScreen() {
               )}
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: recorded ? "#9a9aa6" : "#6b6b78" }} />
-                <Text style={metaText}>{recorded ? "Past discussion" : "Ended · no recording"}</Text>
+                <Text style={metaText}>{recorded ? "Past discussion" : deleted ? "Recording deleted" : "Ended · no recording"}</Text>
               </View>
               {topic && (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, borderColor: topic.color, backgroundColor: "#15151b" }}>
@@ -344,6 +433,12 @@ export default function ReplayScreen() {
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                   {recorded && <Ionicons name="videocam-outline" size={13} color="#9a9aa6" />}
                   <Text style={metaText}>{recorded ? `Recorded · ${durationLabel}` : `Lasted ${durationLabel}`}</Text>
+                </View>
+              )}
+              {expiry && (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }} accessibilityLabel={`${expiry}. Recordings are deleted 30 days after the discussion ends.`}>
+                  <Ionicons name="hourglass-outline" size={12} color="#9a9aa6" />
+                  <Text style={metaText}>{expiry}</Text>
                 </View>
               )}
               {!!room.viewer_count && <Text style={metaText}>{room.viewer_count} watched live</Text>}
@@ -376,7 +471,46 @@ export default function ReplayScreen() {
               {recorded && <Btn icon="cut-outline" label="Clip this moment" onPress={() => { player.pause(); setEditor({ at: player.currentTime }); }} />}
             </View>
 
-            <View style={{ marginTop: 18, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: "#2c2c34", backgroundColor: "#121217", overflow: "hidden" }}>
+            {checks.length > 0 && (
+              <View onLayout={(e) => { checksY.current = e.nativeEvent.layout.y; }} style={{ marginTop: 18, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: "#2c2c34", backgroundColor: "#121217", overflow: "hidden" }}>
+                <Pressable
+                  onPress={() => setChecksOpen(!checksOpen)}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: checksOpen }}
+                  accessibilityLabel={checksOpen ? "Hide the fact checks" : "Show the fact checks"}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: checksOpen ? StyleSheet.hairlineWidth : 0, borderColor: "#2c2c34" }}
+                >
+                  <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    {label(`Fact checks · ${checks.length}`)}
+                    {/* One dot a verdict, in the order they come. */}
+                    <View style={{ flexDirection: "row", gap: 3 }}>
+                      {checks.slice(0, 12).map((c) => <View key={c.id} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: VERDICT_COLOR[c.verdict] }} />)}
+                    </View>
+                  </View>
+                  <Ionicons name={checksOpen ? "chevron-up" : "chevron-down"} size={16} color="#9a9aa6" />
+                </Pressable>
+                {checksOpen && (
+                  <>
+                    <ScrollView ref={checkBox} style={{ maxHeight: boxMax }} nestedScrollEnabled onLayout={(e) => setCheckBoxH(e.nativeEvent.layout.height)} contentContainerStyle={{ paddingVertical: 2 }}>
+                      {checks.map((c) => (
+                        <FactCheckRow
+                          key={c.id}
+                          check={c}
+                          speaker={nameFor(c.speaker_id)}
+                          time={fmtClock(videoOffset(c.offset_seconds))}
+                          current={c.id === liveId}
+                          onSeek={recorded && !playerError && playable(c.offset_seconds) ? () => seekTo(c.offset_seconds) : undefined}
+                          onLayout={(y, h) => checkPos.current.set(c.id, { y, h })}
+                        />
+                      ))}
+                    </ScrollView>
+                    <Text style={{ color: "#7f7f89", fontFamily: fonts.body, fontSize: 11.5, lineHeight: 16, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#2c2c34" }}>{FACT_CHECK_NOTE}</Text>
+                  </>
+                )}
+              </View>
+            )}
+
+            <View style={{ marginTop: checks.length > 0 ? 12 : 18, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: "#2c2c34", backgroundColor: "#121217", overflow: "hidden" }}>
               <Pressable
                 onPress={() => setTranscriptOpen(!showTranscript)}
                 disabled={!hasTranscript}
@@ -407,12 +541,14 @@ export default function ReplayScreen() {
                   style={{ maxHeight: boxMax }}
                   nestedScrollEnabled
                   onLayout={(e) => setBoxH(e.nativeEvent.layout.height)}
-                  onScrollBeginDrag={() => setUserScrolled(true)}
+                  onScrollBeginDrag={scrolledByHand}
                   contentContainerStyle={{ paddingVertical: 4 }}
                 >
                   {filtered.map((l) => {
-                    const canSeek = recorded && l.offset_seconds !== null && !playerError;
+                    const afterEnd = recorded && l.offset_seconds !== null && !playable(l.offset_seconds);
+                    const canSeek = recorded && l.offset_seconds !== null && !playerError && !afterEnd;
                     const current = l.id === currentId;
+                    const lineChecks = checksOnLine.get(l.id) ?? [];
                     return (
                       <Pressable
                         key={l.id}
@@ -421,7 +557,7 @@ export default function ReplayScreen() {
                         disabled={!canSeek}
                         accessibilityRole={canSeek ? "button" : undefined}
                         accessibilityHint={canSeek ? "Jumps to this moment" : undefined}
-                        style={({ pressed }) => ({ flexDirection: "row", gap: 10, paddingVertical: 8, paddingHorizontal: 12, borderLeftWidth: 2, borderLeftColor: current ? "#3b6cf6" : "transparent", backgroundColor: current ? "#17171c" : pressed ? "#18181f" : "transparent" })}
+                        style={({ pressed }) => ({ flexDirection: "row", gap: 10, paddingVertical: 8, paddingHorizontal: 12, borderLeftWidth: 2, borderLeftColor: current ? "#3b6cf6" : "transparent", backgroundColor: pressed ? "#18181f" : "transparent" })}
                       >
                         <Avatar url={l.avatar_url} name={l.username} size={24} />
                         <View style={{ flex: 1, minWidth: 0 }}>
@@ -430,10 +566,15 @@ export default function ReplayScreen() {
                             {/* A line with no one behind it (a polished line's "Speaker") isn't looked up by name. */}
                             <VerifiedMark id={l.user_id} username={l.user_id ? l.username : null} size={12} />
                           </View>
-                          <Marked text={l.content} query={query} style={{ color: "#e5e5ec", fontFamily: fonts.body, fontSize: 13.5, lineHeight: 20 }} />
+                          {query.trim() ? (
+                            <Marked text={l.content} query={query} style={{ color: "#e5e5ec", fontFamily: fonts.body, fontSize: 13.5, lineHeight: 20 }} />
+                          ) : (
+                            <MarkedLine text={l.content} checks={lineChecks} style={{ color: "#e5e5ec", fontFamily: fonts.body, fontSize: 13.5, lineHeight: 20 }} />
+                          )}
+                          {lineChecks.map((c) => <InlineCheck key={c.id} check={c} />)}
                         </View>
                         <Text style={{ color: "#7f7f89", fontFamily: fonts.body, fontSize: 11, paddingTop: 2, fontVariant: ["tabular-nums"] }}>
-                          {l.offset_seconds !== null ? fmtClock(videoOffset(l.offset_seconds)) : l.created_at ? new Date(l.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}
+                          {afterEnd ? "–" : l.offset_seconds !== null ? fmtClock(videoOffset(l.offset_seconds)) : l.created_at ? new Date(l.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}
                         </Text>
                       </Pressable>
                     );
@@ -578,7 +719,12 @@ export default function ReplayScreen() {
       <Modal visible={fullscreen} animationType="fade" statusBarTranslucent supportedOrientations={["portrait", "landscape"]} onRequestClose={() => setFullscreen(false)}>
         <View style={{ flex: 1, backgroundColor: "#000" }}>
           <VideoView ref={fsRef} player={player} style={{ flex: 1 }} nativeControls={false} fullscreenOptions={{ enable: false }} allowsPictureInPicture contentFit="contain" />
-          <ReplayControls player={player} viewRef={fsRef} currentTime={currentTime} onSeek={() => setUserScrolled(false)} onFullscreen={() => setFullscreen(false)} fullscreen safeArea={insets} />
+          <ReplayControls player={player} viewRef={fsRef} currentTime={currentTime} onSeek={() => setUserScrolled(false)} onFullscreen={() => setFullscreen(false)} fullscreen safeArea={insets} marks={marks} />
+          {shownCheck && (
+            <View pointerEvents="box-none" style={{ position: "absolute", top: insets.top + 10, left: insets.left + 12, right: insets.right + 12 }}>
+              <FactCheckCard key={shownCheck.id} check={shownCheck} speaker={nameFor(shownCheck.speaker_id)} onOpen={openChecks} onClose={() => setDismissed((d) => new Set(d).add(shownCheck.id))} wide />
+            </View>
+          )}
         </View>
       </Modal>
       <FloatingBack top={insets.top - 8} />

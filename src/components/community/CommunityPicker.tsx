@@ -74,8 +74,13 @@ export default function CommunityPicker({
   }, [open]);
 
   useEffect(() => {
-    if (open) { setQ(""); setHi(0); requestAnimationFrame(() => searchRef.current?.focus()); }
+    if (open) requestAnimationFrame(() => searchRef.current?.focus());
   }, [open]);
+  /* Every opening starts with an empty search at the top of the list. */
+  const toggle = () => {
+    if (!open) { setQ(""); setHi(0); }
+    setOpen((o) => !o);
+  };
 
   const selected = communities.find((c) => c.id === value) ?? null;
   const searchable = communities.length > 6;
@@ -105,7 +110,7 @@ export default function CommunityPicker({
     <div ref={wrapRef} className="relative self-start" style={{ zIndex: open ? 60 : undefined }}>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={toggle}
         aria-haspopup="listbox"
         aria-expanded={open}
         className="cursor-pointer flex items-center gap-2 text-[13px] rounded-lg"

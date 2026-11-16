@@ -1,7 +1,8 @@
 /* Clips, the site's rows (app/(chrome)/clips/[id]/page.tsx,
    components/clips/ClipTile.tsx, components/agora/ClipEditor.tsx): a
-   window of a room's recording, or an uploaded file; the most watched
-   across the Agora; one view per clip per launch. */
+   window of a room's recording, deleted with it; the most watched across
+   the Agora; one view per clip per launch. (video_url is still read for
+   old rows, but no clip has a file of its own any more.) */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export interface ClipHost { id: string; username: string; display_name: string | null; avatar_url: string | null; verified: boolean }

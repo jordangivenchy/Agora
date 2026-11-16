@@ -12,7 +12,7 @@
    shell for the site-wide entry points (?create=community, the link at
    the foot of the discussion modal). */
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { createClient } from "@/lib/supabase-browser";
 import useEscapeClose from "@/lib/useEscapeClose";
@@ -94,9 +94,18 @@ const label: CSSProperties = {
 };
 const hintStyle: CSSProperties = { fontSize: 11.5, color: "rgba(238,238,245,0.5)", marginTop: 5 };
 
-export default function CreateCommunityModal({ open, onClose, onCreated, onCreateDiscussion, switchPhase }: Props) {
+/* The sheet mounts each time the modal opens, so every opening is a fresh
+   form — nothing to reset by hand. Portaled to <body>: mounted inside the
+   Communities panel (a fixed layer with its own stacking context) the
+   overlay could never rise above the phone tab bar, whatever its z-index. */
+export default function CreateCommunityModal(props: Props) {
+  if (!props.open || typeof document === "undefined") return null;
+  return <CreateCommunitySheet {...props} />;
+}
+
+function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPhase }: Props) {
   const [supabase] = useState(() => createClient());
-  useEscapeClose(open, onClose);
+  useEscapeClose(true, onClose);
 
   const [step, setStep] = useState(0);
   /* Set once the board exists: the modal turns into the invite pane. */
@@ -110,8 +119,11 @@ export default function CreateCommunityModal({ open, onClose, onCreated, onCreat
   const [color, setColor] = useState(COLORS[0]);
   const [avatar, setAvatar] = useState<File | null>(null);
   const [banner, setBanner] = useState<File | null>(null);
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [bannerUrl, setBannerUrl] = useState<string | null>(null);
+  /* Object URLs for the previews, revoked when they change. */
+  const avatarUrl = useMemo(() => (avatar ? URL.createObjectURL(avatar) : null), [avatar]);
+  const bannerUrl = useMemo(() => (banner ? URL.createObjectURL(banner) : null), [banner]);
+  useEffect(() => () => { if (avatarUrl) URL.revokeObjectURL(avatarUrl); }, [avatarUrl]);
+  useEffect(() => () => { if (bannerUrl) URL.revokeObjectURL(bannerUrl); }, [bannerUrl]);
   const [isPrivate, setIsPrivate] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [rules, setRules] = useState("");
@@ -128,12 +140,8 @@ export default function CreateCommunityModal({ open, onClose, onCreated, onCreat
   const avatarInput = useRef<HTMLInputElement>(null);
   const bannerInput = useRef<HTMLInputElement>(null);
 
-  /* Fresh every time it opens; focus the name. */
+  /* Who is creating, and whether they may; focus the name. */
   useEffect(() => {
-    if (!open) return;
-    setStep(0); setName(""); setKind(COMMUNITY_KINDS[0].key); setDescription("");
-    setColor(COLORS[0]); setAvatar(null); setBanner(null); setIsPrivate(false);
-    setPrompt(""); setRules(""); setBusy(false); setError(null); setGate(null); setResent(false); setCreated(null);
     sessionUser(supabase).then(({ data }) => {
       setUserId(data.user?.id ?? null);
       setUserEmail(data.user?.email ?? null);
@@ -144,21 +152,7 @@ export default function CreateCommunityModal({ open, onClose, onCreated, onCreat
     });
     const t = setTimeout(() => nameRef.current?.focus(), 60);
     return () => clearTimeout(t);
-  }, [open, supabase]);
-
-  /* Object URLs for the previews, revoked when they change. */
-  useEffect(() => {
-    if (!avatar) { setAvatarUrl(null); return; }
-    const u = URL.createObjectURL(avatar);
-    setAvatarUrl(u);
-    return () => URL.revokeObjectURL(u);
-  }, [avatar]);
-  useEffect(() => {
-    if (!banner) { setBannerUrl(null); return; }
-    const u = URL.createObjectURL(banner);
-    setBannerUrl(u);
-    return () => URL.revokeObjectURL(u);
-  }, [banner]);
+  }, [supabase]);
 
   const trimmed = name.trim();
   const nameIssue = cleanTextError(trimmed, CLEAN_NAME);
@@ -209,11 +203,6 @@ export default function CreateCommunityModal({ open, onClose, onCreated, onCreat
       setBusy(false);
     }
   }, [canCreate, busy, userId, avatar, banner, supabase, trimmed, kind, color, description, rules, isPrivate, prompt, onCreated, onClose]);
-
-  /* Portaled to <body>: mounted inside the Communities panel (a fixed
-     layer with its own stacking context) the overlay could never rise
-     above the phone tab bar, whatever its z-index. */
-  if (!open || typeof document === "undefined") return null;
 
   const kindMeta = COMMUNITY_KINDS.find((k) => k.key === kind) ?? COMMUNITY_KINDS[0];
   const initial = (trimmed || "?").charAt(0).toUpperCase();

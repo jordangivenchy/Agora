@@ -8,8 +8,9 @@
    can write a title and text around it instead of the bare link going
    up on its own. Under the clip, Twitch-style: a
    grid of other clips — the same discussion's first, then the most
-   viewed. Uploaded-file clips (video_url set) play the file directly
-   and skip the transmux download for a plain file save. */
+   viewed. A clip is only ever a window of its recording: no file of its
+   own is kept (20261114_recording_retention.sql), and it goes when the
+   recording does. */
 
 import { use, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -22,7 +23,6 @@ import { enterRoomOnClick } from "@/lib/enterRoom";
 import { TOPICS } from "@/types/database";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { downloadClip } from "@/lib/clipDownload";
-import { exportClipVertical } from "@/lib/clipExportClient";
 import { openPostComposer } from "@/components/community/GlobalPostComposer";
 import ClipTile, { formatClipDuration, formatViews, type ClipTileData } from "@/components/clips/ClipTile";
 import { sessionUser } from "@/lib/session";
@@ -33,7 +33,6 @@ interface ClipRow {
   id: string;
   title: string;
   duration_seconds: number | null;
-  video_url: string | null;
   start_seconds: number | null;
   end_seconds: number | null;
   room_id: string | null;
@@ -58,7 +57,7 @@ type HostCard = {
 };
 
 const CLIP_SELECT =
-  "id, title, duration_seconds, video_url, start_seconds, end_seconds, room_id, uploader_id, view_count, created_at, " +
+  "id, title, duration_seconds, start_seconds, end_seconds, room_id, uploader_id, view_count, created_at, " +
   "uploader:users!clips_uploader_id_fkey(username, display_name, avatar_url), " +
   "room:debate_rooms(id, motion, recording_url, status, topic_key, host:users!debate_rooms_host_id_fkey(id, username, display_name, avatar_url, verified))";
 
@@ -77,10 +76,6 @@ export default function ClipPage({ params }: { params: Promise<{ id: string }> }
   const [gone, setGone] = useState(false);
   const [copied, setCopied] = useState(false);
   const [dlState, setDlState] = useState<"idle" | "busy" | "err">("idle");
-  /* The upright cut, rendered on the server: vertical, the words burned
-     on, the motion across the top — what the apps that only take
-     portrait want. Rendered once per clip and kept. */
-  const [vertState, setVertState] = useState<"idle" | "busy" | "err">("idle");
   const [dlPct, setDlPct] = useState(0);
   const [more, setMore] = useState<MoreRow[]>([]);
   const [viewerId, setViewerId] = useState<string | null>(null);
@@ -189,10 +184,10 @@ export default function ClipPage({ params }: { params: Promise<{ id: string }> }
   }, [clip, supabase]);
 
   const range = useMemo(() => {
-    if (!clip || clip.video_url || clip.start_seconds === null || clip.end_seconds === null) return null;
+    if (!clip || clip.start_seconds === null || clip.end_seconds === null) return null;
     return { start: clip.start_seconds, end: clip.end_seconds };
   }, [clip]);
-  const src = clip ? (clip.video_url ?? clip.room?.recording_url ?? null) : null;
+  const src = clip?.room?.recording_url ?? null;
 
   const copyLink = useCallback(() => {
     navigator.clipboard.writeText(window.location.origin + `/clips/${id}`).then(() => {
@@ -201,25 +196,17 @@ export default function ClipPage({ params }: { params: Promise<{ id: string }> }
     }).catch(() => {});
   }, [id]);
 
+  /* Made in the browser from the recording's own segments: nothing is
+     rendered or kept on our side. */
   const download = useCallback(async () => {
-    if (!clip || !src || dlState === "busy") return;
+    if (!clip || !src || !range || dlState === "busy") return;
     setDlState("busy");
     setDlPct(0);
     try {
-      if (clip.video_url) {
-        /* Uploaded file: plain save. */
-        const a = document.createElement("a");
-        a.href = clip.video_url;
-        a.download = `${clip.title || "clip"}.mp4`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      } else if (range) {
-        await downloadClip({
-          src, start: range.start, end: range.end, title: clip.title,
-          onProgress: setDlPct,
-        });
-      }
+      await downloadClip({
+        src, start: range.start, end: range.end, title: clip.title,
+        onProgress: setDlPct,
+      });
       setDlState("idle");
     } catch (e) {
       console.warn("clip download failed", e);
@@ -228,24 +215,10 @@ export default function ClipPage({ params }: { params: Promise<{ id: string }> }
     }
   }, [clip, src, range, dlState]);
 
-
-  const forVertical = useCallback(async () => {
-    if (!clip || vertState === "busy") return;
-    setVertState("busy");
-    try {
-      await exportClipVertical(clip.id, clip.title);
-      setVertState("idle");
-    } catch (e) {
-      console.warn("vertical export failed", e);
-      setVertState("err");
-      setTimeout(() => setVertState("idle"), 4000);
-    }
-  }, [clip, vertState]);
-
   if (gone) {
     return (
       <main style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, background: "#0a0a0e", color: "#c0c0c8", fontFamily: "'DM Sans', sans-serif" }}>
-        <p style={{ margin: 0 }}>This clip doesn&apos;t exist, or its room is private.</p>
+        <p style={{ margin: 0 }}>This clip isn&apos;t here anymore, or its room is private.</p>
         <button onClick={() => navigateTo(router, "/")} style={pill("#2f7fe0", "#fff")}>Back to the Agora</button>
       </main>
     );
@@ -324,10 +297,6 @@ export default function ClipPage({ params }: { params: Promise<{ id: string }> }
             <button onClick={download} disabled={dlState === "busy" || !src} style={{ ...pill("#26262e", "#eeeef5"), opacity: dlState === "busy" ? 0.7 : 1 }}>
               <Icon name="download" size={13} style={{ marginRight: 6 }} />
               {dlState === "busy" ? `Preparing… ${Math.round(dlPct * 100)}%` : dlState === "err" ? "Download failed — retry" : "Download"}
-            </button>
-            <button onClick={forVertical} disabled={vertState === "busy" || !src} style={{ ...pill("#ffb700", "#1a0e00"), opacity: vertState === "busy" ? 0.7 : 1 }}>
-              <Icon name="crop" size={13} style={{ marginRight: 6 }} />
-              {vertState === "busy" ? "Rendering…" : vertState === "err" ? "Couldn't render — retry" : "For TikTok"}
             </button>
             <button
             onClick={() => clip && openPostComposer({ clip: { id: clip.id, title: clip.title || "Clip", duration: formatClipDuration(clip.duration_seconds) } })}

@@ -278,7 +278,7 @@ export default function NewsPage({ open = true, onClose, onStartDebate: startDeb
       <div className="shell-page-inner" style={{ maxWidth: 1800, margin: 0, padding: "20px 24px 40px", boxSizing: "border-box" }}>
         <div className="page-head news-head">
           <h1 className="page-title">News</h1>
-          <span className="text-[12px] news-sub" style={{ color: "#8b8b94" }}>Today's headlines, turned into topics</span>
+          <span className="text-[12px] news-sub" style={{ color: "#8b8b94" }}>Today&apos;s headlines, turned into topics</span>
           <span className="text-[12px] ml-auto whitespace-nowrap news-date" style={{ color: "#8b8b94" }}>
             {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
           </span>
@@ -293,12 +293,12 @@ export default function NewsPage({ open = true, onClose, onStartDebate: startDeb
                 className="text-[10px] font-medium px-2.5 py-0.5 rounded-full"
                 style={{ background: "#ffb700", color: "#1a0e00", letterSpacing: 1 }}
               >
-                <Icon name="sun" size={11} /> TODAY'S MOTION · {today}
+                <Icon name="sun" size={11} /> TODAY&apos;S MOTION · {today}
               </span>
               <span className="text-[11px]" style={{ color: "#8b8b94" }}>resets in {resetCountdown()}</span>
             </div>
             <p className="m-0 mb-2.5" style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: 21, color: "#f7f3e8" }}>
-              "{daily?.motion}"
+              &quot;{daily?.motion}&quot;
             </p>
             <div className="flex items-center gap-3 mb-3 flex-wrap">
               <div style={{ flex: 1, maxWidth: 300 }}>
@@ -481,7 +481,7 @@ export default function NewsPage({ open = true, onClose, onStartDebate: startDeb
                     <p className="m-0 text-[13px]" style={{ color: "#f5f5f0" }}>{n.headline}</p>
                     <p className="m-0 text-[10px]" style={{ color: "#8b8b94" }}>
                       {n.topicLabel} · {n.when} · suggested motion:{" "}
-                      <span style={{ color: "#c9b06a" }}>"{n.suggestedMotion}"</span>
+                      <span style={{ color: "#c9b06a" }}>&quot;{n.suggestedMotion}&quot;</span>
                     </p>
                   </div>
                   <button onClick={() => onStartDebate(n.suggestedMotion, n.topicKey)} style={discussBtn}>

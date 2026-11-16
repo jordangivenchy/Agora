@@ -28,6 +28,7 @@ import NotificationsPanel, { type PushState } from "@/components/notifications/N
 import NotificationToasts, { type Toast } from "@/components/notifications/NotificationToasts";
 import { sessionUser } from "@/lib/session";
 import { goTo } from "@/lib/softNav";
+import { useIsClient } from "@/lib/media";
 
 interface Props {
   container?: HTMLElement | null;
@@ -62,37 +63,42 @@ export default function NotificationsBell({ container }: Props) {
 
   const unread = items.filter((n) => !n.read_at).length;
 
-  const load = useCallback(async (): Promise<NotifRow[]> => {
-    const { data: auth } = await sessionUser(supabase);
-    const uid = auth?.user?.id ?? null;
-    setUserId(uid);
-    if (!uid) return [];
-    const { data } = await supabase.rpc("get_notifications", { p_limit: 30, p_before: null });
-    const rows = (data ?? []) as NotifRow[];
-    setItems(rows);
-    for (const r of rows) seen.current.set(r.id, r.created_at);
-    const actorIds = [...new Set(rows.filter((n) => n.type === "new_follower" && n.actor_id).map((n) => n.actor_id!))];
-    if (actorIds.length) {
-      const { data: follows } = await supabase
-        .from("user_follows")
-        .select("following_id")
-        .eq("follower_id", uid)
-        .in("following_id", actorIds);
-      setFollowedBack(new Set(((follows ?? []) as { following_id: string }[]).map((f) => f.following_id)));
-    }
-    return rows;
-  }, [supabase]);
+  /* Everything after the session check runs once it answers. */
+  const load = useCallback(
+    (): Promise<NotifRow[]> =>
+      sessionUser(supabase).then(async ({ data: auth }) => {
+        const uid = auth?.user?.id ?? null;
+        setUserId(uid);
+        if (!uid) return [];
+        const { data } = await supabase.rpc("get_notifications", { p_limit: 30, p_before: null });
+        const rows = (data ?? []) as NotifRow[];
+        setItems(rows);
+        for (const r of rows) seen.current.set(r.id, r.created_at);
+        const actorIds = [...new Set(rows.filter((n) => n.type === "new_follower" && n.actor_id).map((n) => n.actor_id!))];
+        if (actorIds.length) {
+          const { data: follows } = await supabase
+            .from("user_follows")
+            .select("following_id")
+            .eq("follower_id", uid)
+            .in("following_id", actorIds);
+          setFollowedBack(new Set(((follows ?? []) as { following_id: string }[]).map((f) => f.following_id)));
+        }
+        return rows;
+      }),
+    [supabase]
+  );
 
   useEffect(() => { load(); }, [load]);
 
   /* Web-push: reminders reach closed tabs. State reflects whether THIS
-     browser holds a live subscription. */
-  const [pushState, setPushState] = useState<PushState>("off");
+     browser holds a live subscription; a browser without push reads as
+     unsupported once hydrated. */
+  const [pushStatus, setPushState] = useState<PushState>("off");
+  const isClient = useIsClient();
+  const pushUnsupported = isClient && !("serviceWorker" in navigator && "PushManager" in window);
+  const pushState: PushState = pushUnsupported ? "unsupported" : pushStatus;
   useEffect(() => {
-    if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
-      setPushState("unsupported");
-      return;
-    }
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
     navigator.serviceWorker
       .getRegistration()
       .then((reg) => reg?.pushManager.getSubscription())

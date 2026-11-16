@@ -134,7 +134,7 @@ export async function routeSitePath(full: string): Promise<boolean> {
       if (!b) return false;
       const id = await roomIdFromParam(b);
       if (!id) {
-        showToast("That replay isn't here anymore");
+        showToast("That past discussion isn't here anymore");
         return true;
       }
       router.push({ pathname: "/replay/[id]", params: { id } });

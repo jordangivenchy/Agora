@@ -1492,7 +1492,6 @@ export default function AgoraScene3D({
      scene — the render loop just glides toward the new target. */
   const viewRef = useRef<AgoraView>(view);
   const onViewSettledRef = useRef(onViewSettled);
-  onViewSettledRef.current = onViewSettled;
   /* Which vantage we've announced. Cleared on every view CHANGE (not on
      arrival at another vantage): a quick speaker→audience→speaker round
      trip never finishes arriving at audience, and a latch keyed only on
@@ -1513,10 +1512,7 @@ export default function AgoraScene3D({
   const micMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const micStateRef = useRef({ occupied: false, live: false });
   const queueRef = useRef<SeatedPerson[]>(queue ?? []);
-  queueRef.current = queue ?? [];
   const micHolderRef = useRef<SeatedPerson | null>(micHolder ?? null);
-  micHolderRef.current = micHolder ?? null;
-  micStateRef.current.live = !!micLive;
 
   const applyQueue = () => {
     const group = queueGroupRef.current;
@@ -1592,7 +1588,6 @@ export default function AgoraScene3D({
     }
   };
   const applyQueueRef = useRef(applyQueue);
-  applyQueueRef.current = applyQueue;
 
   /* Content-keyed: identical refetches change nothing. Order matters (it
      IS the queue), so the key is the joined id sequence. */
@@ -1618,15 +1613,23 @@ export default function AgoraScene3D({
   const figureTimeRef = useRef({ value: 0 });
   const crowdPrevRef = useRef<{ seats: Seat3D[]; layout: BowlLayout } | null>(null);
   const audienceRef = useRef(audience);
-  audienceRef.current = audience;
   const backgroundRef = useRef(background);
-  backgroundRef.current = background;
   const movingRef = useRef(moving);
-  useLayoutEffect(() => {
-    movingRef.current = moving;
-  }, [moving]);
   const viewerCountRef = useRef(viewerCount);
-  viewerCountRef.current = viewerCount;
+  /* The render loop and the effects read the latest props through these
+     refs. They are written after every commit — before any effect or
+     frame runs — never during render. */
+  useLayoutEffect(() => {
+    onViewSettledRef.current = onViewSettled;
+    queueRef.current = queue ?? [];
+    micHolderRef.current = micHolder ?? null;
+    micStateRef.current.live = !!micLive;
+    applyQueueRef.current = applyQueue;
+    audienceRef.current = audience;
+    backgroundRef.current = background;
+    movingRef.current = moving;
+    viewerCountRef.current = viewerCount;
+  });
 
   useEffect(() => {
     const host = hostRef.current;

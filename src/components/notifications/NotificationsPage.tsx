@@ -64,18 +64,23 @@ export default function NotificationsPage({ initial }: {
     [supabase]
   );
 
-  const reload = useCallback(async () => {
-    const { data: auth } = await sessionUser(supabase);
-    const uid = auth?.user?.id ?? null;
-    setUserId(uid);
-    if (!uid) { setLoading(false); return; }
-    const rows = await fetchPage(null);
-    setItems(rows);
-    setMore(rows.length === PAGE);
-    setLoading(false);
+  /* Refresh in the browser (the route's first view, if any, shows meanwhile). */
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const { data: auth } = await sessionUser(supabase);
+      if (!alive) return;
+      const uid = auth?.user?.id ?? null;
+      setUserId(uid);
+      if (!uid) { setLoading(false); return; }
+      const rows = await fetchPage(null);
+      if (!alive) return;
+      setItems(rows);
+      setMore(rows.length === PAGE);
+      setLoading(false);
+    })();
+    return () => { alive = false; };
   }, [supabase, fetchPage]);
-
-  useEffect(() => { reload(); }, [reload]);
 
   const loadMore = useCallback(async () => {
     if (busyMore || !more || items.length === 0) return;

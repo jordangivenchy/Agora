@@ -62,17 +62,6 @@ export default function CreateRoomModal({ open, onClose, initialMotion, initialT
   const [topicKey, setTopicKey] = useState("politics-law");
   const [language, setLanguage] = useState("en");
 
-  // Prefill (News → "Start debate"; Topics → "Create a lobby" passes only
-  // the field of study, no motion)
-  useEffect(() => {
-    if (open) {
-      if (initialMotion) setMotion(initialMotion);
-      if (initialTopic) setTopicKey(initialTopic);
-      if (initialSchedule) setScheduleEnabled(true);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialMotion, initialTopic]);
-
   // Team sizes
 
   // Private rooms
@@ -105,11 +94,21 @@ export default function CreateRoomModal({ open, onClose, initialMotion, initialT
   const [joinBusy, setJoinBusy] = useState(false);
   const [joinErr, setJoinErr] = useState<string | null>(null);
 
-  // Reset every field when the modal closes so reopening is always a fresh
-  // form. We intentionally key this off `open` rather than doing it in
-  // onClose so parent-side dismissal (e.g. clicking the backdrop) also resets.
-  useEffect(() => {
-    if (!open && !navigating) {
+  /* Opening prefills (News → "Start debate"; Topics → "Create a lobby"
+     passes only the field of study, no motion). Closing resets every field
+     so reopening is always a fresh form — keyed off `open` rather than
+     onClose, so parent-side dismissal (e.g. clicking the backdrop) also
+     resets; a room being entered keeps its form. Both settle during
+     render, before anything paints. */
+  const formKey = open ? `open|${initialMotion ?? ""}|${initialTopic ?? ""}` : navigating ? "navigating" : "closed";
+  const [formFor, setFormFor] = useState(() => (open ? "" : "closed"));
+  if (formKey !== formFor) {
+    setFormFor(formKey);
+    if (open) {
+      if (initialMotion) setMotion(initialMotion);
+      if (initialTopic) setTopicKey(initialTopic);
+      if (initialSchedule) setScheduleEnabled(true);
+    } else if (!navigating) {
       setMotion("");
       setTopicKey("politics-law");
       setLanguage("en");
@@ -119,10 +118,7 @@ export default function CreateRoomModal({ open, onClose, initialMotion, initialT
       setScheduleEnabled(false);
       setScheduleAt(defaultScheduleValue());
       setThumbFile(null);
-      setThumbPreview((p) => {
-        if (p) URL.revokeObjectURL(p);
-        return null;
-      });
+      setThumbPreview(null);
       setError("");
       setCreatedInvite(null);
       setCopied(false);
@@ -132,7 +128,9 @@ export default function CreateRoomModal({ open, onClose, initialMotion, initialT
       setJoinBusy(false);
       setLoading(false);
     }
-  }, [open, navigating]);
+  }
+  /* The thumbnail preview's object URL goes when the preview does. */
+  useEffect(() => () => { if (thumbPreview) URL.revokeObjectURL(thumbPreview); }, [thumbPreview]);
 
   if (!open && !navigating) return null;
 
@@ -842,10 +840,7 @@ export default function CreateRoomModal({ open, onClose, initialMotion, initialT
                     type="button"
                     onClick={() => {
                       setThumbFile(null);
-                      setThumbPreview((p) => {
-                        if (p) URL.revokeObjectURL(p);
-                        return null;
-                      });
+                      setThumbPreview(null);
                       if (thumbInputRef.current) thumbInputRef.current.value = "";
                     }}
                     className="cursor-pointer shrink-0"
@@ -875,10 +870,7 @@ export default function CreateRoomModal({ open, onClose, initialMotion, initialT
                     }
                     setError("");
                     setThumbFile(file);
-                    setThumbPreview((p) => {
-                      if (p) URL.revokeObjectURL(p);
-                      return URL.createObjectURL(file);
-                    });
+                    setThumbPreview(URL.createObjectURL(file));
                   }}
                 />
               </div>

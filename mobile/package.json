@@ -42,6 +42,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "cross-env": "^10.1.0",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -50,7 +51,7 @@
     "android": "expo run:android",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "start:go": "EXPO_GO=1 expo start --go --port 8081"
+    "start:go": "cross-env EXPO_GO=1 expo start --go --port 8081"
   },
   "private": true,
   "overrides": {

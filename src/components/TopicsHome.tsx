@@ -232,38 +232,41 @@ export default function TopicsHome({ container, onCreateLobby }: Props) {
      its counts whenever the queue changes. */
   const queue = useQueue();
 
-  const load = useCallback(async () => {
-    const [{ data: auth }, topicsRes, roomsRes] = await Promise.all([
-      sessionUser(supabase),
-      supabase.rpc("get_debate_topics"),
-      supabase
-        .from("debate_rooms")
-        .select("id, motion, topic_key, status, format, scheduled_start, created_at, viewer_count, thumbnail_url, host:users!host_id(id, username, display_name, avatar_url), community:communities!community_id(id, name, color), participants:debate_participants(role, stance, left_at, user:users(id, username, display_name, avatar_url))")
-        .in("status", ["live", "created", "scheduled"])
-        /* Queue-matched duels (1/1 seats) are spontaneous pairings, not
-           browsable shows — keep them off the Popular Rooms strip. */
-        .or("pro_size.neq.1,con_size.neq.1")
-        .order("created_at", { ascending: false })
-        .limit(80),
-    ]);
-    setUserId(auth?.user?.id ?? null);
-    if (!topicsRes.error) setTopics((topicsRes.data ?? []) as TopicRow[]);
-    if (!roomsRes.error) {
-      const rows = (roomsRes.data ?? []) as unknown as RoomRow[];
-      setRooms(rows);
-      const scheduledIds = rows.filter((r) => isScheduled(r)).map((r) => r.id);
-      if (scheduledIds.length) {
-        const { data: rem } = await supabase.rpc("get_room_reminders", { p_rooms: scheduledIds });
-        const map: Record<string, { count: number; amSet: boolean }> = {};
-        for (const r of (rem ?? []) as { room_id: string; reminder_count: number; am_set: boolean }[]) {
-          map[r.room_id] = { count: Number(r.reminder_count), amSet: r.am_set };
+  const load = useCallback(
+    () =>
+      Promise.all([
+        sessionUser(supabase),
+        supabase.rpc("get_debate_topics"),
+        supabase
+          .from("debate_rooms")
+          .select("id, motion, topic_key, status, format, scheduled_start, created_at, viewer_count, thumbnail_url, host:users!host_id(id, username, display_name, avatar_url), community:communities!community_id(id, name, color), participants:debate_participants(role, stance, left_at, user:users(id, username, display_name, avatar_url))")
+          .in("status", ["live", "created", "scheduled"])
+          /* Queue-matched duels (1/1 seats) are spontaneous pairings, not
+             browsable shows — keep them off the Popular Rooms strip. */
+          .or("pro_size.neq.1,con_size.neq.1")
+          .order("created_at", { ascending: false })
+          .limit(80),
+      ]).then(async ([{ data: auth }, topicsRes, roomsRes]) => {
+        setUserId(auth?.user?.id ?? null);
+        if (!topicsRes.error) setTopics((topicsRes.data ?? []) as TopicRow[]);
+        if (!roomsRes.error) {
+          const rows = (roomsRes.data ?? []) as unknown as RoomRow[];
+          setRooms(rows);
+          const scheduledIds = rows.filter((r) => isScheduled(r)).map((r) => r.id);
+          if (scheduledIds.length) {
+            const { data: rem } = await supabase.rpc("get_room_reminders", { p_rooms: scheduledIds });
+            const map: Record<string, { count: number; amSet: boolean }> = {};
+            for (const r of (rem ?? []) as { room_id: string; reminder_count: number; am_set: boolean }[]) {
+              map[r.room_id] = { count: Number(r.reminder_count), amSet: r.am_set };
+            }
+            setReminders(map);
+          } else {
+            setReminders({});
+          }
         }
-        setReminders(map);
-      } else {
-        setReminders({});
-      }
-    }
-  }, [supabase]);
+      }),
+    [supabase]
+  );
 
   useEffect(() => {
     const onQueue = () => { void load(); };
@@ -351,7 +354,7 @@ export default function TopicsHome({ container, onCreateLobby }: Props) {
   };
 
   const toggleReminder = async (r: RoomRow) => {
-    if (!userId) { window.location.href = "/login"; return; }
+    if (!userId) { window.location.assign("/login"); return; }
     setBusyId(r.id);
     setError(null);
     const { data, error: err } = await supabase.rpc("toggle_room_reminder", { p_room: r.id });

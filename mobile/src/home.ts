@@ -23,8 +23,11 @@ export interface NewsStory {
 export async function fetchNews(auth: ApiAuth): Promise<NewsStory[]> {
   const res = await apiFetch("/api/news", auth).catch(() => null);
   if (!res || !res.ok) return [];
-  const body = (await res.json().catch(() => null)) as { stories?: NewsStory[] } | null;
-  return Array.isArray(body?.stories) ? body.stories.filter((s) => s && s.headline) : [];
+  const body = (await res.json().catch(() => null)) as { sample?: boolean; stories?: NewsStory[] } | null;
+  /* The placeholder feed (no provider configured) is never shown, as on
+     the site: its stories have no pictures and drew as blank slides. */
+  if (!body || body.sample) return [];
+  return Array.isArray(body.stories) ? body.stories.filter((s) => s && s.headline) : [];
 }
 
 /* ── People and rooms, as the joins return them ── */

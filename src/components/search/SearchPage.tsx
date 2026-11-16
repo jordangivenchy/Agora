@@ -126,6 +126,8 @@ type Suggest = {
   avatar_url: string | null;
   href_hint: string | null;
 };
+/* Shown for a query too short to suggest for (one array, so it never reads as a change). */
+const NO_SUGGESTS: Suggest[] = [];
 const KIND_LABEL: Record<SuggestKind, string> = { person: "Person", community: "Community", debate: "Discussion" };
 
 const card: React.CSSProperties = {
@@ -188,14 +190,24 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
   const [query, setQuery] = useState(rawQuery.trim());
   const [kind, setKind] = useState<SearchKind>("all");
   const [rows, setRows] = useState<Row[] | null>(null);
-  const [loading, setLoading] = useState(false);
+  /* The search the results on screen answer; any other is still loading. */
+  const [doneKey, setDoneKey] = useState<string | null>(null);
+  const loading = !!query && doneKey !== `${kind}:${query}`;
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [status, setStatus] = useState<"ok" | "warming" | "error">("ok");
   const [recent, setRecent] = useState<string[]>([]);
   const [trending, setTrending] = useState<RoomCardRoom[] | null>(null);
-  const [suggests, setSuggests] = useState<Suggest[]>([]);
+  const [suggestList, setSuggests] = useState<Suggest[]>([]);
+  const suggests = query.length >= 2 ? suggestList : NO_SUGGESTS;
   const [active, setActive] = useState(0);
+  /* A new query starts its suggestions at the top; one too short to
+     suggest for clears them. */
+  const applyQuery = useCallback((q: string) => {
+    setQuery(q);
+    setActive(0);
+    if (q.length < 2) setSuggests([]);
+  }, []);
   const [joinBusy, setJoinBusy] = useState<string | null>(null);
   const { following, busy: followBusy, toggle: toggleFollow, setFollowing } = useFollowToggle();
   const seq = useRef(0);
@@ -213,13 +225,16 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
     document.documentElement.classList.toggle("search-sheet-open", shown);
     return () => document.documentElement.classList.remove("search-sheet-open");
   }, [shown]);
+  /* Opening mounts at once and closing starts the leave at once — both
+     settled during render, before anything paints; the enter waits two
+     frames and the unmount waits out the leave. */
+  if (open && !mounted) setMounted(true);
+  if (!open && shown) setShown(false);
   useEffect(() => {
     if (open) {
-      setMounted(true);
       const raf = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
       return () => cancelAnimationFrame(raf);
     }
-    setShown(false);
     const t = setTimeout(() => setMounted(false), ANIM_MS + 20);
     return () => clearTimeout(t);
   }, [open]);
@@ -285,8 +300,8 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
     if (!open) return;
     const t = setTimeout(() => {
       const q = rawQuery.trim();
-      setQuery(q);
-      if (!q) { setRows(null); setHasMore(false); setStatus("ok"); setSuggests([]); }
+      applyQuery(q);
+      if (!q) { setRows(null); setHasMore(false); setStatus("ok"); }
       if (pinned) {
         const desired = pathFor.search(q);
         if (window.location.pathname + window.location.search !== desired) {
@@ -295,7 +310,7 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
       }
     }, DEBOUNCE);
     return () => clearTimeout(t);
-  }, [rawQuery, open, pinned]);
+  }, [rawQuery, open, pinned, applyQuery]);
 
   /* Pre-migration fallback for suggestions (direct table queries). */
   const legacyFetch = useCallback(async (q: string): Promise<Suggest[]> => {
@@ -327,8 +342,7 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
   useEffect(() => {
     if (!open) return;
     const mySeq = ++suggestSeq.current;
-    setActive(0);
-    if (query.length < 2) { setSuggests([]); return; }
+    if (query.length < 2) return;
     (async () => {
       let list: Suggest[] = [];
       if (!legacySuggest.current) {
@@ -348,44 +362,46 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
     })();
   }, [query, open, supabase, legacyFetch]);
 
-  const run = useCallback(async (q: string, k: SearchKind, offset: number) => {
+  /* One page of results. Loading is read off which search the results
+     answer (doneKey), and "more" is flagged by its button. */
+  const run = useCallback((q: string, k: SearchKind, offset: number) => {
     const mySeq = ++seq.current;
-    if (offset > 0) setLoadingMore(true); else setLoading(true);
     const limit = pinned || k !== "all" ? PAGE : INSTANT_LIMIT;
-    const { data, error } = await supabase.rpc("search_all", {
+    return supabase.rpc("search_all", {
       p_q: q, p_kind: k, p_limit: limit, p_offset: offset,
-    });
-    if (mySeq !== seq.current) return;
-    setLoading(false);
-    setLoadingMore(false);
-    if (error) {
-      const m = error.message ?? "";
-      setStatus(/does not exist|not find|schema cache|404/i.test(m) ? "warming" : "error");
-      if (offset === 0) setRows([]);
-      return;
-    }
-    setStatus("ok");
-    const list = (data ?? []) as Row[];
-    /* Seed the follow toggle with the server's state. */
-    const seed: Record<string, boolean> = {};
-    for (const r of list) if (r.kind === "person") seed[r.id] = r.payload.is_following;
-    if (Object.keys(seed).length) setFollowing((m) => ({ ...seed, ...m }));
-    setRows((prev) => {
-      if (offset === 0 || !prev) return list;
-      const seen = new Set(prev.map((r) => r.id));
-      return [...prev, ...list.filter((r) => !seen.has(r.id))];
-    });
-    setHasMore(k !== "all" && list.length >= limit);
-    /* Record the search once results came back for it (not per keystroke). */
-    if (offset === 0 && recordedRef.current !== q) {
-      recordedRef.current = q;
-      setRecent((prev) => {
-        const next = [q, ...prev.filter((p) => p.toLowerCase() !== q.toLowerCase())].slice(0, RECENT_MAX);
-        if (!userId) writeLocalRecent(next);
-        return next;
+    }).then(({ data, error }) => {
+      if (mySeq !== seq.current) return;
+      setDoneKey(`${k}:${q}`);
+      setLoadingMore(false);
+      if (error) {
+        const m = error.message ?? "";
+        setStatus(/does not exist|not find|schema cache|404/i.test(m) ? "warming" : "error");
+        if (offset === 0) setRows([]);
+        return;
+      }
+      setStatus("ok");
+      const list = (data ?? []) as Row[];
+      /* Seed the follow toggle with the server's state. */
+      const seed: Record<string, boolean> = {};
+      for (const r of list) if (r.kind === "person") seed[r.id] = r.payload.is_following;
+      if (Object.keys(seed).length) setFollowing((m) => ({ ...seed, ...m }));
+      setRows((prev) => {
+        if (offset === 0 || !prev) return list;
+        const seen = new Set(prev.map((r) => r.id));
+        return [...prev, ...list.filter((r) => !seen.has(r.id))];
       });
-      if (userId) supabase.from("search_history").insert({ user_id: userId, query: q }).then(() => { /* best effort */ });
-    }
+      setHasMore(k !== "all" && list.length >= limit);
+      /* Record the search once results came back for it (not per keystroke). */
+      if (offset === 0 && recordedRef.current !== q) {
+        recordedRef.current = q;
+        setRecent((prev) => {
+          const next = [q, ...prev.filter((p) => p.toLowerCase() !== q.toLowerCase())].slice(0, RECENT_MAX);
+          if (!userId) writeLocalRecent(next);
+          return next;
+        });
+        if (userId) supabase.from("search_history").insert({ user_id: userId, query: q }).then(() => { /* best effort */ });
+      }
+    });
   }, [supabase, setFollowing, userId, pinned]);
 
   useEffect(() => {
@@ -662,8 +678,8 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
                         className="search-recent-row"
                         role="button"
                         tabIndex={0}
-                        onClick={() => { setNavQuery(q); setQuery(q); }}
-                        onKeyDown={(e) => { if (e.key === "Enter") { setNavQuery(q); setQuery(q); } }}
+                        onClick={() => { setNavQuery(q); applyQuery(q); }}
+                        onKeyDown={(e) => { if (e.key === "Enter") { setNavQuery(q); applyQuery(q); } }}
                       >
                         <span className="search-recent-icon"><Icon name="clock" size={14} /></span>
                         <span className="search-recent-text">{q}</span>
@@ -695,7 +711,7 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
                   {TOPICS.map((cat) => (
                     <button
                       key={cat.key}
-                      onClick={() => { setNavQuery(cat.label); setQuery(cat.label); }}
+                      onClick={() => { setNavQuery(cat.label); applyQuery(cat.label); }}
                       className="cursor-pointer text-[12.5px] rounded-full inline-flex items-center gap-1.5 search-field-chip"
                       style={btnGhost}
                     >
@@ -845,7 +861,7 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
 
                   {hasMore && (
                     <button
-                      onClick={() => run(query, kind, rows.length)}
+                      onClick={() => { setLoadingMore(true); run(query, kind, rows.length); }}
                       disabled={loadingMore}
                       className="block w-full cursor-pointer text-[12px] py-2.5 rounded-xl"
                       style={{ ...btnGhost, opacity: loadingMore ? 0.6 : 1 }}

@@ -173,7 +173,7 @@ function Feed() {
             {replay && <LengthPill room={r} inset={4} />}
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: replay ? "#c0c0c8" : colors.purple, fontFamily: fonts.extra, fontSize: 10, letterSpacing: 0.6 }}>{replay ? "REPLAY" : whenLabel(r.scheduled_start).toUpperCase()}</Text>
+            <Text style={{ color: replay ? "#c0c0c8" : colors.purple, fontFamily: fonts.extra, fontSize: 10, letterSpacing: 0.6 }}>{replay ? "PAST DISCUSSION" : whenLabel(r.scheduled_start).toUpperCase()}</Text>
             <Text numberOfLines={2} style={{ color: colors.text, fontFamily: fonts.title, fontSize: 14, marginTop: 3 }}>{r.motion}</Text>
             {replay ? (
               <>

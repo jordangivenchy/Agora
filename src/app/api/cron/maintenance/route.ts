@@ -4,6 +4,7 @@ import { createAdminClient, hasAdminCredentials } from "@/lib/supabase-admin";
 import { readHlsEnv, writeReplayPlaylist } from "@/lib/recordingEgress";
 import { configuredProviders, generateAnswer } from "@/lib/ai/provider";
 import { runReadings } from "@/lib/totals/readRun";
+import { deleteExpiredRecordings } from "@/lib/recordingRetention";
 
 /* Daily housekeeping (see vercel.json):
      1. sweep ghost seats — participants whose tab died without stamping
@@ -17,11 +18,14 @@ import { runReadings } from "@/lib/totals/readRun";
      5. read a few public rooms for the anonymous totals (lib/totals):
         nothing to do, and no model call, until someone who may be
         counted has spoken in one
+     6. delete recordings whose 30 days are up, with their transcripts,
+        fact checks and clips (lib/recordingRetention)
 
    Auth: same CRON_SECRET bearer scheme as refresh-traits. */
 
-/* The reading (5) waits on a model: give the run room for it. */
-export const maxDuration = 120;
+/* The reading (5) waits on a model and the deleting (6) on the bucket:
+   give the run room for both. */
+export const maxDuration = 180;
 
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
@@ -169,6 +173,16 @@ export async function GET(req: Request) {
       : "no_model";
   } catch (e) {
     report.totalsRead = `error: ${e instanceof Error ? e.message : "unknown"}`;
+  }
+
+  // 6. Recordings whose 30 days are up
+  try {
+    const hls = readHlsEnv();
+    report.recordingsDeleted = hls
+      ? await deleteExpiredRecordings(admin, hls, { limit: 40, budgetMs: 50_000 })
+      : "storage_not_configured";
+  } catch (e) {
+    report.recordingsDeleted = `error: ${e instanceof Error ? e.message : "unknown"}`;
   }
 
   return NextResponse.json({ ok: true, ...report });

@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import AuthShell from "@/components/auth/AuthShell";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import { Icon } from "@/components/icons";
+import { progressOnClick } from "@/lib/progress";
 
 type Mode = "signin" | "signup" | "2fa";
 
@@ -239,7 +241,7 @@ export default function LoginPage() {
     <AuthShell
       footer={<>
         <p className="auth-fine">By continuing, you agree to AgoraSphere&apos;s <a href="/terms" target="_blank" rel="noopener">Terms</a> and acknowledge our <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
-        <a href="/" className="auth-link">Browse discussions without signing in</a>
+        <Link href="/" className="auth-link" onClick={progressOnClick}>Browse discussions without signing in</Link>
       </>}
     >
       {mode !== "2fa" && (

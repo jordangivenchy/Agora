@@ -9,7 +9,7 @@
    of the Feed tab ((tabs)/feed.tsx). */
 import { Redirect } from "expo-router";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSession } from "../../src/session";
@@ -33,7 +33,13 @@ const CREATE_ICON = require("../../assets/tab-create.png");
    the tab you're on), not its own symbols, which are another hand. Each
    item still has its name for a screen reader. */
 const ICON_SIZE = 26;
-const sized = { getImageSource: (name: IconName, _size: number, color: Parameters<typeof Ionicons.getImageSource>[2]) => Ionicons.getImageSource(name, ICON_SIZE, color) };
+/* The web build's bar is expo-router's own, made of text (it draws no
+   icons), and a browser can't draw the icon font into an image — asking
+   it to threw on every tab. There it gets nothing to draw. */
+const sized = {
+  getImageSource: (name: IconName, _size: number, color: Parameters<typeof Ionicons.getImageSource>[2]) =>
+    Platform.OS === "web" ? Promise.resolve(null) : Ionicons.getImageSource(name, ICON_SIZE, color),
+};
 const icon = (name: IconName) => <NativeTabs.Trigger.VectorIcon family={sized} name={name} />;
 /* A tab answers the finger like everything else (the + has its own: the menu rising). */
 const FELT = { tabPress: tap };

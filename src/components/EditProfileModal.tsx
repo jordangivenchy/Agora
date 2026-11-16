@@ -40,13 +40,32 @@ const MAX_BANNER_WIDTH = 1600;
 const COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 const NEW_ACCOUNT_GRACE_MS = 60 * 60 * 1000;
 
-export default function EditProfileModal({
-  open, userId, initialUsername, initialDisplayName, initialAvatarUrl, initialBio,
+/* Username cooldown: locked when the last change was under 7 days before
+   `now`, unless the account itself is under an hour old (onboarding grace,
+   mirrors the RPC). */
+function cooldownEnd(usernameChangedAt: string | null, accountCreatedAt: string | null, now: number): Date | null {
+  if (!usernameChangedAt) return null;
+  const changed = new Date(usernameChangedAt).getTime();
+  const created = accountCreatedAt ? new Date(accountCreatedAt).getTime() : 0;
+  if (now - created < NEW_ACCOUNT_GRACE_MS) return null;
+  const until = changed + COOLDOWN_MS;
+  return until > now ? new Date(until) : null;
+}
+
+/* The form mounts each time the modal opens, so every opening starts from
+   the profile as it is now — nothing to reset by hand. */
+export default function EditProfileModal(props: Props) {
+  if (!props.open || typeof document === "undefined") return null;
+  return <EditProfileForm {...props} />;
+}
+
+function EditProfileForm({
+  userId, initialUsername, initialDisplayName, initialAvatarUrl, initialBio,
   usernameChangedAt, accountCreatedAt,
   onClose, onSaved,
 }: Props) {
   const supabase = createClient();
-  useEscapeClose(open, onClose);
+  useEscapeClose(true, onClose);
 
   const [username, setUsername] = useState(initialUsername || "");
   const [displayName, setDisplayName] = useState(initialDisplayName || "");
@@ -59,40 +78,30 @@ export default function EditProfileModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [availability, setAvailability] =
-    useState<"idle" | "checking" | "ok" | "taken" | "invalid">("idle");
-  const availabilityTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bannerInputRef = useRef<HTMLInputElement | null>(null);
   // Object URL of the freshly picked image awaiting crop.
   const [cropSrc, setCropSrc] = useState<string | null>(null);
 
-  // Username cooldown: locked when last change was < 7 days ago, unless the
-  // account itself is under an hour old (onboarding grace, mirrors the RPC).
-  const cooldownUntil = (() => {
-    if (!usernameChangedAt) return null;
-    const changed = new Date(usernameChangedAt).getTime();
-    const created = accountCreatedAt ? new Date(accountCreatedAt).getTime() : 0;
-    if (Date.now() - created < NEW_ACCOUNT_GRACE_MS) return null;
-    const until = changed + COOLDOWN_MS;
-    return until > Date.now() ? new Date(until) : null;
-  })();
+  // Read once, as the modal opens.
+  const [cooldownUntil] = useState(() => cooldownEnd(usernameChangedAt, accountCreatedAt, Date.now()));
   const usernameLocked = !!cooldownUntil;
 
-  // Reset when re-opened
-  useEffect(() => {
-    if (!open) return;
-    setUsername(initialUsername || "");
-    setDisplayName(initialDisplayName || "");
-    setBio(initialBio || "");
-    setAvatarUrl(initialAvatarUrl || "");
-    setError(null);
-    setAvailability("idle");
-  }, [open, initialUsername, initialDisplayName, initialAvatarUrl, initialBio]);
+  /* Availability: unchanged and malformed names are known here; the rest
+     is the server's answer for the name it was asked about (an answer for
+     an older spelling reads as still checking). */
+  const trimmedName = normalizeUsername(username);
+  const unchanged = trimmedName === initialUsername.toLowerCase();
+  const malformed = !unchanged && !USERNAME_REGEX.test(trimmedName);
+  const [checked, setChecked] = useState<{ name: string; result: "ok" | "taken" | "invalid" } | null>(null);
+  const availability: "idle" | "checking" | "ok" | "taken" | "invalid" =
+    usernameLocked || unchanged ? "idle"
+    : malformed ? "invalid"
+    : checked?.name === trimmedName ? checked.result
+    : "checking";
 
   // Self-load banner + social links (props stay untouched for existing call sites).
   useEffect(() => {
-    if (!open) return;
     let cancelled = false;
     (async () => {
       const { data } = await supabase
@@ -106,38 +115,19 @@ export default function EditProfileModal({
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, userId]);
+  }, [userId]);
 
-  // Debounced availability check
+  // Debounced availability check: asks only about names worth asking about.
   useEffect(() => {
-    if (!open || usernameLocked) return;
-    if (availabilityTimer.current) clearTimeout(availabilityTimer.current);
-
-    const trimmed = normalizeUsername(username);
-    if (trimmed === initialUsername.toLowerCase()) {
-      setAvailability("idle");
-      return;
-    }
-    if (!USERNAME_REGEX.test(trimmed)) {
-      setAvailability("invalid");
-      return;
-    }
-    setAvailability("checking");
-    availabilityTimer.current = setTimeout(async () => {
+    if (usernameLocked || unchanged || malformed) return;
+    const timer = setTimeout(async () => {
       const { data, error: rpcErr } = await supabase.rpc("check_username_available", {
-        p_username: trimmed,
+        p_username: trimmedName,
       });
-      if (rpcErr) {
-        setAvailability("invalid");
-        return;
-      }
-      setAvailability(data ? "ok" : "taken");
+      setChecked({ name: trimmedName, result: rpcErr ? "invalid" : data ? "ok" : "taken" });
     }, AVAILABILITY_DEBOUNCE_MS);
-
-    return () => {
-      if (availabilityTimer.current) clearTimeout(availabilityTimer.current);
-    };
-  }, [username, open, initialUsername, usernameLocked, supabase]);
+    return () => clearTimeout(timer);
+  }, [trimmedName, unchanged, malformed, usernameLocked, supabase]);
 
   function handleAvatarPick(file: File) {
     setError(null);
@@ -285,8 +275,6 @@ export default function EditProfileModal({
     }
     onClose();
   }
-
-  if (!open || typeof document === "undefined") return null;
 
   const canSave =
     !saving && !uploading && !bannerUploading &&

@@ -137,7 +137,7 @@ export function notifText(n: NotifRow, now: Date = new Date()): string {
     case "room_invite":
       return `${actorLabel(n, "A friend")} invited you to ${q(n.room_motion, "their room")}`;
     case "debate_replay_ready":
-      return `Replay of ${motion} is ready`;
+      return `Recorded and ready to watch: ${motion}`;
     case "discussion_opened":
       return `${actorLabel(n)} started the discussion on ${motion}`;
     case "community_post":
@@ -199,7 +199,7 @@ export function notifAlert(n: NotifRow, now: Date = new Date()): { title: string
     case "room_invite":
       return { title: `${actorLabel(n, "A friend")} invited you to a room`, body: q(n.room_motion, "Their room") };
     case "debate_replay_ready":
-      return { title: "Your replay is ready", body: `${motion} — watch it back.` };
+      return { title: "Your recorded discussion is ready", body: `${motion} — watch it back.` };
     case "discussion_opened":
       return { title: `${who} started the discussion`, body: `On ${motion}` };
     case "community_post":
@@ -318,7 +318,7 @@ export const PREF_GROUPS: PrefGroup[] = [
       { type: "room_live", label: "Reminders you set", sub: "When a discussion you asked about goes live" },
       { type: "room_starting_soon", label: "Starting soon", sub: "30 minutes before a discussion you set a reminder for" },
       { type: "room_invite", label: "Room invites", sub: "When a friend invites you to a room" },
-      { type: "debate_replay_ready", label: "Replay ready", sub: "When a discussion you hosted or spoke in is recorded" },
+      { type: "debate_replay_ready", label: "Recording ready", sub: "When a discussion you hosted or spoke in is recorded" },
       { type: "discussion_opened", label: "Discussion opened", sub: "When someone starts the thread on your conversation" },
       { type: "community_debate", label: "Community discussions", sub: "When a discussion starts in a community you joined" },
     ],

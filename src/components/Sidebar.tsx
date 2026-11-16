@@ -55,26 +55,29 @@ export default function Sidebar({ activeView, onChangeView, onOpenDashboard }: P
   const [loaded, setLoaded] = useState(false);
   const [meId, setMeId] = useState<string | null>(null);
 
-  const loadFriends = useCallback(async () => {
-    // Single getUser() call — onAuthStateChange (below) fires INITIAL_SESSION
-    // once cookies hydrate and re-runs loadFriends, so polling here would just
-    // pile up extra auth-lock contention on mount.
-    const { data: u } = await sessionUser(supabase);
-    const uid = u.user?.id ?? null;
-    setMeId(uid);
-    if (!uid) {
-      setFriends([]);
-      setLoaded(true);
-      return;
-    }
-    const { data, error } = await supabase.rpc("get_friends");
-    if (error) {
-      console.warn("[Sidebar] get_friends failed:", error);
-    } else {
-      setFriends((data as Friend[]) || []);
-    }
-    setLoaded(true);
-  }, [supabase]);
+  const loadFriends = useCallback(
+    () =>
+      // Single getUser() call — onAuthStateChange (below) fires INITIAL_SESSION
+      // once cookies hydrate and re-runs loadFriends, so polling here would just
+      // pile up extra auth-lock contention on mount.
+      sessionUser(supabase).then(async ({ data: u }) => {
+        const uid = u.user?.id ?? null;
+        setMeId(uid);
+        if (!uid) {
+          setFriends([]);
+          setLoaded(true);
+          return;
+        }
+        const { data, error } = await supabase.rpc("get_friends");
+        if (error) {
+          console.warn("[Sidebar] get_friends failed:", error);
+        } else {
+          setFriends((data as Friend[]) || []);
+        }
+        setLoaded(true);
+      }),
+    [supabase]
+  );
 
   useEffect(() => {
     loadFriends();
