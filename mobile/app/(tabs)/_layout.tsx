@@ -1,72 +1,42 @@
-/* The door, then the phone shell: Apple's own tab bar under the screens,
-   the mini-player above it while a call is on, and the Create menu.
+/* The door, then the phone shell: the app's own tab bar under the
+   screens (src/tabBar.tsx: drawn the way YouTube's is, to Material 3's
+   navigation bar), the call's bar above it while a call is on, and the
+   Create menu.
 
-   The bar is the system's (NativeTabs), so on iOS 26 it is the Liquid
-   Glass capsule, and its selection lifts into a lens under a press and
-   follows a finger along it. It holds five things on a phone: Home,
-   Feed, the yellow +, Communities and News. Explore opens from Home's
-   "Popular rooms" line (src/board.tsx), and Trending is the other half
-   of the Feed tab ((tabs)/feed.tsx). */
+   Five things on a phone: Home, Feed, the yellow +, Communities and
+   News. Explore opens from Home's "Popular rooms" line (src/board.tsx),
+   and Trending is the other half of the Feed tab ((tabs)/feed.tsx). */
 import { Redirect } from "expo-router";
-import { NativeTabs } from "expo-router/unstable-native-tabs";
+import { Tabs } from "expo-router/js-tabs";
 import { View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSession } from "../../src/session";
 import { useTermsGate } from "../../src/terms";
 import { MiniPlayer } from "../../src/miniPlayer";
+import { useQueueLift } from "../../src/replayDock";
 import { QueueDock } from "../../src/queue";
-import { tabBarTop } from "../../src/tabBar";
+import { AppTabBar, tabBarTop, type TabBarProps } from "../../src/tabBar";
 import { CreateMenuHost, useCreate } from "../../src/create";
-import type { IconName } from "../../src/topics";
 import { colors } from "../../src/theme";
-import { tap } from "../../src/haptics";
 import { Spinner } from "../../src/ui";
-
-/* The + keeps the brand's solid yellow and its ink: an image drawn as
-   it is, never tinted (assets/tab-create.png). */
-const CREATE_ICON = require("../../assets/tab-create.png");
-
-/* The bar is Apple's; what is in it is ours. Icons only, as the bar
-   the app used to draw had it — no words under them. The icons are the
-   app's own set, handed to the system as shapes it tints (yellow for
-   the tab you're on), not its own symbols, which are another hand. Each
-   item still has its name for a screen reader. */
-const ICON_SIZE = 26;
-const sized = { getImageSource: (name: IconName, _size: number, color: Parameters<typeof Ionicons.getImageSource>[2]) => Ionicons.getImageSource(name, ICON_SIZE, color) };
-const icon = (name: IconName) => <NativeTabs.Trigger.VectorIcon family={sized} name={name} />;
-/* A tab answers the finger like everything else (the + has its own: the menu rising). */
-const FELT = { tabPress: tap };
 
 function AppTabs({ onCreate }: { onCreate: () => void }) {
   return (
-    /* Every screen pads its own foot past the bar, as it did under the
-       bar the app used to draw, so the system's inset is turned off:
-       both would leave a gap the height of a second bar. */
-    <NativeTabs tintColor={colors.yellow}>
-      <NativeTabs.Trigger name="index" accessibilityLabel="Home" disableAutomaticContentInsets listeners={FELT}>
-        <NativeTabs.Trigger.Icon src={icon("home-outline")} renderingMode="template" />
-        <NativeTabs.Trigger.Label hidden />
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="feed" accessibilityLabel="Feed" disableAutomaticContentInsets listeners={FELT}>
-        <NativeTabs.Trigger.Icon src={icon("sparkles-outline")} renderingMode="template" />
-        <NativeTabs.Trigger.Label hidden />
-      </NativeTabs.Trigger>
-      {/* A button in the bar: it can't be selected, and its press opens
-          the Create menu, just above it (src/createMenu.tsx). */}
-      <NativeTabs.Trigger name="create" disabled accessibilityLabel="Create" listeners={{ tabPress: onCreate }}>
-        <NativeTabs.Trigger.Icon src={CREATE_ICON} renderingMode="original" />
-        <NativeTabs.Trigger.Label hidden />
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="communities" accessibilityLabel="Communities" disableAutomaticContentInsets listeners={FELT}>
-        <NativeTabs.Trigger.Icon src={icon("people-outline")} renderingMode="template" />
-        <NativeTabs.Trigger.Label hidden />
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="news" accessibilityLabel="News" disableAutomaticContentInsets listeners={FELT}>
-        <NativeTabs.Trigger.Icon src={icon("newspaper-outline")} renderingMode="template" />
-        <NativeTabs.Trigger.Label hidden />
-      </NativeTabs.Trigger>
-    </NativeTabs>
+    <Tabs
+      /* A tab you've left stops rendering until you come back to it, so a
+         realtime row (a message, a room going live) doesn't re-render all
+         five in the middle of whatever is moving. The bar floats over the
+         screens (it is glass), and every screen pads its own foot past it. */
+      screenOptions={{ headerShown: false, freezeOnBlur: true, sceneStyle: { backgroundColor: colors.bg } }}
+      tabBar={(props) => <AppTabBar state={props.state} navigation={props.navigation as unknown as TabBarProps["navigation"]} onCreate={onCreate} />}
+    >
+      <Tabs.Screen name="index" />
+      <Tabs.Screen name="feed" />
+      {/* The + is a button in the bar, not a place (create.tsx sends anything that lands there Home). */}
+      <Tabs.Screen name="create" />
+      <Tabs.Screen name="communities" />
+      <Tabs.Screen name="news" />
+    </Tabs>
   );
 }
 
@@ -81,13 +51,21 @@ export default function TabsLayout() {
   /* A signed-in person agrees to the terms in force once (src/terms.ts). */
   if (terms === "ask") return <Redirect href="/agree" />;
   const aboveBar = tabBarTop(insets.bottom);
+  return <TabsShell onCreate={openMenu} aboveBar={aboveBar} />;
+}
+
+/* Above the bar: the call's bar. A replay's small video floats over all
+   of it from the root (src/replayDock.tsx); the queue's pill moves up
+   out of its way when it sits in the bottom right. */
+function TabsShell({ onCreate, aboveBar }: { onCreate: () => void; aboveBar: number }) {
+  const queueLift = useQueueLift();
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <AppTabs onCreate={openMenu} />
-      <View style={{ position: "absolute", left: 0, right: 0, bottom: aboveBar }}>
+      <AppTabs onCreate={onCreate} />
+      <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: aboveBar }}>
         <MiniPlayer />
       </View>
-      <QueueDock bottom={aboveBar} />
+      <QueueDock bottom={aboveBar + queueLift} />
       {/* Over the bar it rises from, and over everything else here. */}
       <CreateMenuHost />
     </View>

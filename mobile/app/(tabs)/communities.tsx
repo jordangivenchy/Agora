@@ -17,7 +17,6 @@ import { fetchCommunityRooms, type CommunityRoom } from "../../src/communityAdmi
 import { ApplySheet } from "../../src/communitySheets";
 import { ReminderBell, useReminders } from "../../src/reminders";
 import { showToast } from "../../src/toast";
-import { useCreate } from "../../src/create";
 import { colors, fonts } from "../../src/theme";
 import { Note } from "../../src/ui";
 import { lazyTab } from "../../src/tabBar";
@@ -36,7 +35,6 @@ function Communities() {
   const [query, setQuery] = useState("");
   const [rooms, setRooms] = useState<CommunityRoom[]>([]);
   const [applyFor, setApplyFor] = useState<Community | null>(null);
-  const { openCommunity } = useCreate();
 
   const load = useCallback(async () => {
     try {
@@ -147,9 +145,7 @@ function Communities() {
                 <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 22, letterSpacing: -0.3 }}>Communities</Text>
                 <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12.5, marginTop: 4 }}>Communities for your school, team, or topic</Text>
               </View>
-              <Pressable onPress={() => openCommunity()} accessibilityLabel="New community" style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? "#ffc22e" : colors.yellow, alignItems: "center", justifyContent: "center" })}>
-                <Ionicons name="add" size={26} color={colors.ink} />
-              </Pressable>
+              {/* No + here: a new community starts from the tab bar's +, in the Create menu (Jordan, 2026-12-06). */}
             </View>
             <View style={{ marginTop: 14, marginBottom: 12 }}>
               <SortChips value={sort} options={SORTS} onChange={setSort} />

@@ -23,6 +23,12 @@ import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "ex
    API behind it, and crash. */
 export const glassAvailable: boolean = Platform.OS === "ios" && isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 
+/* Black laid into every piece of glass unless it says otherwise: the
+   floating buttons and bars read as smoked black over the dark app,
+   not as clear (Jordan, 2026-12-06: "black tinted liquid glass buttons"
+   and the tab bar the same, (tabs)/_layout.tsx). */
+export const GLASS_BLACK = "rgba(0,0,0,0.5)";
+
 export interface GlassProps extends ViewProps {
   /** The solid colour this surface has where there is no glass. */
   fallback: string;
@@ -32,7 +38,7 @@ export interface GlassProps extends ViewProps {
   /** "clear" is for over a picture or video and wants a dimming layer
       under the words; "regular" (the default) carries its own. */
   clear?: boolean;
-  /** A colour laid into the glass — used sparingly. */
+  /** A colour laid into the glass: black (GLASS_BLACK) unless given. */
   tint?: string;
   /** Responds to a press with the material's own bounce. */
   interactive?: boolean;
@@ -53,7 +59,7 @@ export interface GlassProps extends ViewProps {
   children?: ReactNode;
 }
 
-export function Glass({ fallback, fallbackStyle, clear = false, tint, interactive = false, scheme = "dark", present, presentSeconds = 0.2, style, children, ...rest }: GlassProps) {
+export function Glass({ fallback, fallbackStyle, clear = false, tint = GLASS_BLACK, interactive = false, scheme = "dark", present, presentSeconds = 0.2, style, children, ...rest }: GlassProps) {
   if (!glassAvailable) {
     return (
       <View style={[style, { backgroundColor: fallback }, fallbackStyle]} {...rest}>

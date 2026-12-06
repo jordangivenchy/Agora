@@ -15,10 +15,10 @@ import { useEvent, useEventListener } from "expo";
 import { Animated, Image, Modal, Platform, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { Pressable } from "../../src/pressable";
 import { Img } from "../../src/img";
-import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { Stack, router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { VideoView, useVideoPlayer } from "expo-video";
+import { VideoView } from "expo-video";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { supabase } from "../../src/supabase";
 import { useSession } from "../../src/session";
@@ -43,6 +43,9 @@ import { videoTime, type TimelineSpan } from "../../../src/components/agora/hlsT
 import { showToast } from "../../src/toast";
 import { colors, fonts } from "../../src/theme";
 import { FloatingBack } from "../../src/floatingBack";
+import { usePullToLeave } from "../../src/pullToLeave";
+import { useReplayDock } from "../../src/replayDock";
+import { Glass } from "../../src/glass";
 
 const nameOf = (p: { display_name?: string | null; username: string }) => p.display_name?.trim() || p.username;
 
@@ -124,10 +127,37 @@ export default function ReplayScreen() {
 
   const recordingUrl = room?.recording_url ?? null;
   const recorded = !!recordingUrl;
-  const player = useVideoPlayer(recordingUrl, (p) => { p.loop = false; p.timeUpdateEventInterval = 0.5; });
+  /* The player is the app's (src/replayDock.tsx): this page claims it for
+     its room as it opens, and however the page is left (the down arrow,
+     a pull down from the top, the phone's Back) the video goes on in the
+     small window in the corner, as YouTube's does. Only its × stops it. */
+  const dock = useReplayDock();
+  const { player, claim, current } = dock;
+  const owns = recorded && dock.now?.id === id;
+  /* Opened again from the bar: the same watch going on, not a new view. */
+  const [resumed] = useState(() => current()?.id === id);
   const viewRef = useRef<VideoView>(null);
   const fsRef = useRef<VideoView>(null);
-  useEffect(() => { if (recordingUrl) player.play(); }, [recordingUrl, player]);
+  const hostName = room?.host ? nameOf(room.host) : null;
+  const title = room?.motion || "Discussion";
+  const item = useMemo(() => (recordingUrl ? { id, url: recordingUrl, title, host: hostName } : null), [id, recordingUrl, title, hostName]);
+  /* Where this page had got to, to take it up again if another replay
+     had the player in between. */
+  const lastAt = useRef(0);
+  const leaving = useRef(false);
+  const [claimed, setClaimed] = useState(false);
+  useFocusEffect(useCallback(() => {
+    if (!item || leaving.current) return;
+    if (!claimed) { setClaimed(true); claim(item); return; }
+    /* Back on this page: take it up again where it was, unless another
+       replay is still playing in the bar. */
+    const cur = current();
+    if (!cur || cur.id === id) claim(item, lastAt.current);
+  }, [item, claimed, claim, current, id]));
+  const navigation = useNavigation();
+  useEffect(() => navigation.addListener("beforeRemove", () => { leaving.current = true; }), [navigation]);
+  /* Another replay has the player (it is in the bar): this one waits behind a play button. */
+  const elsewhere = recorded && claimed && !!dock.now && dock.now.id !== id;
   /* Full screen turns with the phone; everywhere else the app is portrait
      (app/_layout.tsx), so closing it puts that back. */
   useEffect(() => {
@@ -139,12 +169,14 @@ export default function ReplayScreen() {
      transcript follows again, as the site's onSeeking resets it. */
   const lastTime = useRef(0);
   useEventListener(player, "timeUpdate", ({ currentTime: t }) => {
+    if (current()?.id !== id) return;
+    lastAt.current = t;
     if (Math.abs(t - lastTime.current) > 2.5) setUserScrolled(false);
     lastTime.current = t;
     setCurrentTime(t);
   });
   const { status } = useEvent(player, "statusChange", { status: player.status });
-  const playerError = recorded && status === "error";
+  const playerError = owns && status === "error";
 
   const roomId = room?.id ?? null;
   const ended = room?.status === "ended";
@@ -156,10 +188,10 @@ export default function ReplayScreen() {
   }, [roomId, ended, uid]);
   const bumped = useRef(false);
   useEffect(() => {
-    if (!roomId || !recorded || !ended || bumped.current) return;
+    if (!roomId || !recorded || !ended || bumped.current || resumed) return;
     bumped.current = true;
     void bumpReplayView(supabase, roomId).then((v) => { if (v !== null) setViews(v); });
-  }, [roomId, recorded, ended]);
+  }, [roomId, recorded, ended, resumed]);
   const startedAt = room?.recording_started_at ?? null;
   useEffect(() => {
     if (!recordingUrl || !startedAt) { setTimeline([]); return; }
@@ -208,9 +240,11 @@ export default function ReplayScreen() {
     boxRef.current?.scrollTo({ y: Math.max(0, pos.y - boxH / 2 + pos.h / 2), animated: true });
   }, [currentId, userScrolled, query, boxH]);
   const seekTo = (sec: number) => {
-    player.currentTime = Math.max(0, videoOffset(sec) - 1);
-    player.play();
+    const at = Math.max(0, videoOffset(sec) - 1);
     setUserScrolled(false);
+    if (!owns) { if (item) claim(item, at); return; }
+    player.currentTime = at;
+    player.play();
   };
 
   const like = async () => {
@@ -255,6 +289,9 @@ export default function ReplayScreen() {
   /* The solid title bar takes over once the video has scrolled away, as the community and profile pages do. */
   const BAR = insets.top + 44;
   const scrollY = useRef(new Animated.Value(0)).current;
+  /* Pulled down from the top and let go, the page goes down and its
+     video carries on in the corner. */
+  const pull = usePullToLeave("/");
   const barOpacity = scrollY.interpolate({ inputRange: [insets.top + videoH - BAR - 24, insets.top + videoH - BAR], outputRange: [0, 1], extrapolate: "clamp" });
   const host = room?.host ?? null;
   const topic = TOPICS.find((t) => t.key === room?.topic_key) ?? null;
@@ -265,8 +302,8 @@ export default function ReplayScreen() {
   /* The count read with the room, until this watch's bump brings the new total. */
   const shownViews = views ?? room?.replay_views ?? null;
   const hasTranscript = lines.length > 0;
-  /* The transcript waits behind its row, as on YouTube, unless there's no video — then it is the page. */
-  const showTranscript = transcriptOpen ?? (!recorded && hasTranscript);
+  /* The transcript waits behind its row, as on YouTube, until it is opened. */
+  const showTranscript = transcriptOpen ?? false;
   const people = room ? (room.speakers.length ? room.speakers : host ? [{ ...host, role: "host" as const, side: null }] : []) : [];
   const count = room?.discussion_comment_count ?? 0;
   const canHost = !!uid && !!room && room.host?.id === uid;
@@ -280,18 +317,26 @@ export default function ReplayScreen() {
       <Animated.ScrollView
         contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}
         keyboardShouldPersistTaps="handled"
-        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true, listener: pull.onScroll })}
+        onScrollEndDrag={pull.onScrollEndDrag}
         scrollEventThrottle={16}
       >
         <View style={{ paddingTop: insets.top, backgroundColor: "#000" }}>
           {recorded ? (
             <View>
-              {fullscreen ? (
+              {fullscreen || !owns ? (
                 <View style={{ width, height: videoH, backgroundColor: "#000" }} />
               ) : (
                 <VideoView ref={viewRef} player={player} style={{ width, height: videoH }} nativeControls={false} fullscreenOptions={{ enable: false }} allowsPictureInPicture contentFit="contain" />
               )}
-              {!playerError && !fullscreen && (
+              {elsewhere && (
+                <Pressable onPress={() => { if (item) claim(item, lastAt.current); }} accessibilityLabel="Play this replay here" style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
+                  <Glass fallback="#0e0e11" fallbackStyle={{ borderWidth: 1, borderColor: "#2a2a33" }} interactive style={{ width: 58, height: 58, borderRadius: 29, alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                    <Ionicons name="play" size={26} color="#fff" style={{ marginLeft: 3 }} />
+                  </Glass>
+                </Pressable>
+              )}
+              {owns && !playerError && !fullscreen && (
                 <ReplayControls player={player} viewRef={viewRef} currentTime={currentTime} onSeek={() => setUserScrolled(false)} onFullscreen={() => setFullscreen(true)} />
               )}
               {playerError && (
@@ -373,7 +418,7 @@ export default function ReplayScreen() {
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14, paddingTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#26262e" }}>
               {likes && <Btn icon={likes.liked ? "thumbs-up" : "thumbs-up-outline"} label={likes.count > 0 ? String(likes.count) : "Like"} on={likes.liked} disabled={likeBusy} onPress={() => void like()} />}
               <Btn icon="share-outline" label="Share" onPress={share} />
-              {recorded && <Btn icon="cut-outline" label="Clip this moment" onPress={() => { player.pause(); setEditor({ at: player.currentTime }); }} />}
+              {owns && <Btn icon="cut-outline" label="Clip this moment" onPress={() => { player.pause(); setEditor({ at: player.currentTime }); }} />}
             </View>
 
             <View style={{ marginTop: 18, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: "#2c2c34", backgroundColor: "#121217", overflow: "hidden" }}>
@@ -581,7 +626,9 @@ export default function ReplayScreen() {
           <ReplayControls player={player} viewRef={fsRef} currentTime={currentTime} onSeek={() => setUserScrolled(false)} onFullscreen={() => setFullscreen(false)} fullscreen safeArea={insets} />
         </View>
       </Modal>
-      <FloatingBack top={insets.top - 8} />
+      {/* A down arrow, not a back one: the page goes down into the small
+          video, as the pull does. Level with the player's corner tools. */}
+      <FloatingBack top={insets.top + 6} icon="chevron-down" label={recorded ? "Shrink the video into the corner" : "Back"} />
     </View>
   );
 }

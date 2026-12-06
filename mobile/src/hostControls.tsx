@@ -15,8 +15,9 @@ import { supabase } from "./supabase";
 import { useSession } from "./session";
 import { Avatar } from "./avatar";
 import { host as seatHost } from "./seats";
-import { pickImage } from "./postImages";
+import { pickImage, type PickedImage } from "./postImages";
 import { uploadRoomThumbnail } from "./roomThumbnail";
+import { ThumbCropModal } from "./thumbCrop";
 import { advanceQueue, egress, endDiscussion, muteAllSpeakers, removeFromRoom, sendInvite, setAutoAdvance, setSeatMuted, type RoomDetail } from "./roomData";
 import { ROLE_LABEL, deriveStageRole, isHostRole, onStage, seatName, seatUser, sortRequests, type Seat, type StageRole } from "./stageModel";
 import { colors, fonts } from "./theme";
@@ -106,16 +107,26 @@ export function HostControlsSheet({ open, onClose, room, seats, meId, myRole, on
     setTimeout(() => router.push({ pathname: "/u/[username]", params: { username: u.username! } }), 320);
   };
 
-  /* The thumbnail: square art for the room's card, the host's own folder. */
+  /* The thumbnail: the 16:9 picture on the room's card, the host's own folder. */
   const [thumbUrl, setThumbUrl] = useState<string | null>(room.thumbnail_url);
   const [thumbBusy, setThumbBusy] = useState(false);
   const [thumbError, setThumbError] = useState<string | null>(null);
   useEffect(() => { setThumbUrl(room.thumbnail_url); }, [room.thumbnail_url]);
+  /* A picked picture is fitted to the card's 16:9 first (thumbCrop.tsx), then goes up. */
+  const [fitting, setFitting] = useState<PickedImage | null>(null);
   const changeThumbnail = async () => {
     setThumbError(null);
     try {
       const img = await pickImage();
-      if (!img) return;
+      if (img) setFitting(img);
+    } catch (e) {
+      setThumbError(e instanceof Error && e.message ? e.message : "Couldn't pick a picture.");
+    }
+  };
+  const uploadThumbnail = async (img: PickedImage) => {
+    setFitting(null);
+    setThumbError(null);
+    try {
       setThumbBusy(true);
       const url = await uploadRoomThumbnail(room.host_id, room.id, img);
       setThumbUrl(`${url}?t=${Date.now()}`);
@@ -158,6 +169,7 @@ export function HostControlsSheet({ open, onClose, room, seats, meId, myRole, on
   const off = busy !== null;
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
+      <ThumbCropModal image={fitting} onCancel={() => setFitting(null)} onDone={(cut) => void uploadThumbnail(cut)} />
       <Pressable onPress={onClose} style={{ flex: 1 }} accessibilityLabel="Close" />
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={{ height: Math.round(height * 0.66), backgroundColor: "#0b0b0d", borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderBottomWidth: 0, borderColor: "#26262e" }}>
@@ -227,11 +239,11 @@ export function HostControlsSheet({ open, onClose, room, seats, meId, myRole, on
                   <View style={{ borderTopWidth: 1, borderColor: "#1f1f26", marginTop: 4 }}>
                     <Head t="Thumbnail" />
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                      {thumbUrl ? <Image source={{ uri: thumbUrl }} style={{ width: 48, height: 48, borderRadius: 8, borderWidth: 1, borderColor: "#2a2a33" }} /> : <View style={{ width: 48, height: 48, borderRadius: 8, borderWidth: 1, borderStyle: "dashed", borderColor: "#3a3a44" }} />}
+                      {thumbUrl ? <Image source={{ uri: thumbUrl }} style={{ width: 64, height: 36, borderRadius: 6, borderWidth: 1, borderColor: "#2a2a33" }} /> : <View style={{ width: 64, height: 36, borderRadius: 6, borderWidth: 1, borderStyle: "dashed", borderColor: "#3a3a44" }} />}
                       <Act label={thumbBusy ? "Uploading…" : thumbUrl ? "Change" : "Add image"} disabled={thumbBusy} onPress={() => void changeThumbnail()} />
                     </View>
                     {thumbError && <Text style={{ color: "#fca5a5", fontFamily: fonts.body, fontSize: 11, marginTop: 5 }}>{thumbError}</Text>}
-                    <Hint t="Square art shown on room cards. Center-cropped to 512px — 5MB max." />
+                    <Hint t="The picture on your room's card. You fit it to the card after picking it." />
                   </View>
                 )}
                 {isPrimaryHost && hlsConfigured && (

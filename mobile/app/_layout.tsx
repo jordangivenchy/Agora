@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { DarkTheme, Stack, ThemeProvider, type Theme } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SessionProvider, useSession } from "../src/session";
@@ -10,6 +10,7 @@ import { UserMenuProvider } from "../src/userMenu";
 import { PostActionsProvider } from "../src/postActions";
 import { ToastHost } from "../src/toast";
 import { LightboxHost } from "../src/lightbox";
+import { DockRules, ReplayDockProvider, ReplayMini } from "../src/replayDock";
 import { BootSplash } from "../src/boot";
 import { loadReduceMotion, setReduceMotion } from "../src/motion";
 import { loadHaptics } from "../src/haptics";
@@ -60,6 +61,19 @@ function Boot({ fontsReady, screenIn }: { fontsReady: boolean; screenIn: boolean
   return <BootSplash ready={fontsReady && ready} screenIn={screenIn} />;
 }
 
+/* A replay's small video, floating over every page and the tabs, and
+   what the app's own pages do to it (src/replayDock.tsx). */
+function PageDock() {
+  return (
+    <>
+      <DockRules />
+      <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+        <ReplayMini />
+      </View>
+    </>
+  );
+}
+
 export default function RootLayout() {
   const fontsReady = useAppFonts();
   /* The app is a portrait app; only a replay's full screen turns, and it
@@ -74,6 +88,7 @@ export default function RootLayout() {
           <CreateProvider>
             <UserMenuProvider>
               <PostActionsProvider>
+              <ReplayDockProvider>
               <View style={{ flex: 1, backgroundColor: "#000" }}>
                 <StatusBar style="light" />
                 {fontsReady && (
@@ -103,7 +118,8 @@ export default function RootLayout() {
                     <Stack.Screen name="friends" options={{ title: "Friends", headerBackTitle: "Back" }} />
                     <Stack.Screen name="settings/index" options={{ title: "Settings", headerBackTitle: "Back" }} />
                     <Stack.Screen name="settings/[section]" options={{ title: "Settings", headerBackTitle: "Back" }} />
-                    <Stack.Screen name="edit-profile" options={{ title: "Edit profile", headerBackTitle: "Back" }} />
+                    {/* Edit profile comes up as a sheet over the page it was opened from (it draws its own scrim and sheet). */}
+                    <Stack.Screen name="edit-profile" options={{ headerShown: false, presentation: "transparentModal", animation: "none", gestureEnabled: false, contentStyle: { backgroundColor: "transparent" } }} />
                     <Stack.Screen name="mod" options={{ title: "Moderation", headerBackTitle: "Back" }} />
                     {/* Explore and Trending open from the top of Home: Apple's tab
                         bar holds five things, and these two gave up their places.
@@ -116,8 +132,13 @@ export default function RootLayout() {
                     <Stack.Screen name="messages/[username]" options={{ headerShown: false }} />
                     <Stack.Screen name="messages/g/[id]" options={{ headerShown: false }} />
                     <Stack.Screen name="clips/index" options={{ title: "Clips", headerBackTitle: "Back" }} />
-                    <Stack.Screen name="clips/[id]" options={{ headerShown: false }} />
-                    <Stack.Screen name="replay/[id]" options={{ headerShown: false }} />
+                    {/* No swipe back where there is a video to scrub: on iOS 26
+                        it starts anywhere, the seek bar included, and dragging
+                        from the beginning of a video left the page. These come
+                        up from the bottom instead, and go back down with the
+                        round Back or a pull down from the top (pullToLeave.ts). */}
+                    <Stack.Screen name="clips/[id]" options={{ headerShown: false, gestureEnabled: false, animation: "slide_from_bottom" }} />
+                    <Stack.Screen name="replay/[id]" options={{ headerShown: false, gestureEnabled: false, animation: "slide_from_bottom" }} />
                     <Stack.Screen name="c/[id]" options={{ headerShown: false }} />
                     <Stack.Screen name="c/mod/[id]" options={{ title: "Mod tools", headerBackTitle: "Back" }} />
                     <Stack.Screen name="posts/[id]" options={{ title: "Thread", headerBackTitle: "Back" }} />
@@ -126,10 +147,12 @@ export default function RootLayout() {
                   </ThemeProvider>
                   </View>
                 )}
+                {fontsReady && <PageDock />}
                 <ToastHost />
                 <LightboxHost />
                 <Boot fontsReady={fontsReady} screenIn={screenIn} />
               </View>
+              </ReplayDockProvider>
               </PostActionsProvider>
             </UserMenuProvider>
           </CreateProvider>

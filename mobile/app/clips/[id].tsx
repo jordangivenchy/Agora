@@ -25,6 +25,7 @@ import { LoadingScreen } from "../../src/sky";
 import { showToast } from "../../src/toast";
 import { colors, fonts } from "../../src/theme";
 import { FloatingBack } from "../../src/floatingBack";
+import { usePullToLeave } from "../../src/pullToLeave";
 
 type HostCard = { is_following: boolean; is_followed_by: boolean; last: { status: string; at: string } | null };
 
@@ -40,6 +41,7 @@ export default function ClipPage() {
   const [more, setMore] = useState<ClipTileData[]>([]);
   const [hostCard, setHostCard] = useState<HostCard | null>(null);
   const [followBusy, setFollowBusy] = useState(false);
+  const pull = usePullToLeave();
 
   useEffect(() => {
     let on = true;
@@ -140,7 +142,7 @@ export default function ClipPage() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Stack.Screen options={{ headerShown: false }} />
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 40 }} scrollEventThrottle={16} {...pull}>
         <View style={{ width, aspectRatio: 16 / 9, backgroundColor: "#000" }}>
           {src ? (
             <VideoView player={player} style={StyleSheet.absoluteFill} nativeControls allowsPictureInPicture fullscreenOptions={{ enable: true }} contentFit="contain" />

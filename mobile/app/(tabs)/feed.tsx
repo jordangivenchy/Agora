@@ -1,7 +1,12 @@
 /* Your feed, as the site's page: All, Following, My communities,
    Popular; the live rooms across the top; then the stream — posts,
    reposts, comments, replays and what's coming up — with why each is
-   here. A guest gets the way in. */
+   here. A guest gets the way in.
+
+   Big, one to a row (Jordan, 2026-12-06: "large thumbnails and single
+   tile user posts larger tile larger thumbnails"): a replay or a room
+   coming up is a full-width 16:9 picture with its host under it, as
+   Trending's are, and a post is the large tile (postCard.tsx). */
 import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
 import { FlatList, Image, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "../../src/pressable";
@@ -130,6 +135,7 @@ function Feed() {
         <View>
           {reason}
           <PostCard
+            large
             post={p}
             showCommunity
             communityArt={{ name: p.community_name, color: p.community_color, avatarUrl: p.community_avatar_url ?? null }}
@@ -162,37 +168,37 @@ function Feed() {
     }
     const r = it.payload as FeedRoom;
     const replay = it.kind === "replay";
-    const meta = { color: colors.muted, fontFamily: fonts.body, fontSize: 11.5 } as const;
+    const meta = { color: colors.muted, fontFamily: fonts.body, fontSize: 12 } as const;
+    const img = r.thumbnail_url || r.host?.avatar_url || null;
     return (
-      <View style={{ marginBottom: 12 }}>
+      <View style={{ marginBottom: 20 }}>
         {reason}
-        <Pressable onPress={() => (replay ? router.push({ pathname: "/replay/[id]", params: { id: r.id } }) : router.push({ pathname: "/room/[id]", params: { id: r.id } }))} style={[card, { padding: 12, flexDirection: "row", gap: 12, alignItems: "center" }]}>
-          {/* A past discussion is a video: its picture at 16:9, how long it ran in the corner. */}
-          <View style={{ width: replay ? 112 : 64, height: replay ? 63 : 64, borderRadius: replay ? 10 : 12, overflow: "hidden", backgroundColor: colors.surface2 }}>
-            {(r.thumbnail_url || r.host?.avatar_url) && <Img uri={r.thumbnail_url || r.host?.avatar_url} style={{ width: "100%", height: "100%" }} recyclingKey={r.id} />}
-            {replay && <LengthPill room={r} inset={4} />}
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: replay ? "#c0c0c8" : colors.purple, fontFamily: fonts.extra, fontSize: 10, letterSpacing: 0.6 }}>{replay ? "REPLAY" : whenLabel(r.scheduled_start).toUpperCase()}</Text>
-            <Text numberOfLines={2} style={{ color: colors.text, fontFamily: fonts.title, fontSize: 14, marginTop: 3 }}>{r.motion}</Text>
+        <Pressable onPress={() => (replay ? router.push({ pathname: "/replay/[id]", params: { id: r.id } }) : router.push({ pathname: "/room/[id]", params: { id: r.id } }))} style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}>
+          {/* The picture, the full width at 16:9: how long a replay ran in its corner, when a room starts in the other. */}
+          <View style={{ aspectRatio: 16 / 9, borderRadius: 12, overflow: "hidden", backgroundColor: colors.surface2, borderWidth: StyleSheet.hairlineWidth, borderColor: "#3a3a44" }}>
+            {img && <Img uri={img} style={StyleSheet.absoluteFill} recyclingKey={r.id} />}
             {replay ? (
-              <>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 }}>
-                  <Text numberOfLines={1} style={[meta, { flexShrink: 1 }]}>{personName(r.host)}</Text>
-                  <VerifiedMark id={r.host?.id} username={r.host?.username} size={11} />
-                </View>
-                {/* Without its stamps (a room this viewer can't read directly), the feed's own time for it — when it ended — stands in. */}
-                <Text numberOfLines={1} style={[meta, { marginTop: 1 }]}>{viewsAndAgo(r.replay_views, { ...r, ended_at: r.ended_at ?? it.created_at }, !!r.recording_url)}</Text>
-              </>
+              <LengthPill room={r} inset={8} />
             ) : (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 }}>
-                <Text numberOfLines={1} style={[meta, { flexShrink: 1 }]}>{r.community ? r.community.name : personName(r.host)}</Text>
-                {!r.community && <VerifiedMark id={r.host?.id} username={r.host?.username} size={11} />}
-                {!!r.reminder_count && <Text style={meta}>· {r.reminder_count} waiting</Text>}
+              <View style={{ position: "absolute", top: 8, left: 8, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.bg }}>
+                <Text style={{ color: colors.purple, fontFamily: fonts.extra, fontSize: 10.5, letterSpacing: 0.6 }}>{whenLabel(r.scheduled_start).toUpperCase()}</Text>
               </View>
             )}
           </View>
-          {it.kind === "scheduled" && <ReminderBell set={r.am_set} onPress={() => void toggleReminder(r.id)} disabled={reminderBusy === r.id} />}
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
+            <Avatar url={r.host?.avatar_url} name={personName(r.host)} size={36} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={2} style={{ color: colors.text, fontFamily: fonts.semi, fontSize: 15, lineHeight: 20 }}>{r.motion}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 }}>
+                <Text numberOfLines={1} style={[meta, { flexShrink: 1 }]}>{!replay && r.community ? r.community.name : personName(r.host)}</Text>
+                {(replay || !r.community) && <VerifiedMark id={r.host?.id} username={r.host?.username} size={12} />}
+                {!replay && !!r.reminder_count && <Text style={meta}>· {r.reminder_count} waiting</Text>}
+              </View>
+              {/* Without its stamps (a room this viewer can't read directly), the feed's own time for it — when it ended — stands in. */}
+              {replay && <Text numberOfLines={1} style={[meta, { marginTop: 1 }]}>{viewsAndAgo(r.replay_views, { ...r, ended_at: r.ended_at ?? it.created_at }, !!r.recording_url)}</Text>}
+            </View>
+            {it.kind === "scheduled" && <ReminderBell set={r.am_set} onPress={() => void toggleReminder(r.id)} disabled={reminderBusy === r.id} />}
+          </View>
         </Pressable>
       </View>
     );
@@ -244,8 +250,8 @@ function Feed() {
                 </View>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}>
                   {live.map((it) => it.kind === "live" && (
-                    <View key={it.item_id} style={{ width: 168 }}>
-                      <RoomSquare room={it.payload} onPress={() => router.push({ pathname: "/room/[id]", params: { id: it.payload.id } })} />
+                    <View key={it.item_id} style={{ width: 220 }}>
+                      <RoomSquare room={it.payload} size={220} onPress={() => router.push({ pathname: "/room/[id]", params: { id: it.payload.id } })} />
                       <Text numberOfLines={1} style={{ color: "rgba(238,238,245,0.5)", fontFamily: fonts.body, fontSize: 10, marginTop: 4 }}>{it.reason}</Text>
                     </View>
                   ))}

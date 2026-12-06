@@ -1,16 +1,20 @@
-/* Create a community, the site's modal (components/community/
-   CreateCommunityModal.tsx) as it stands on a phone: a card over the middle
-   of the screen, the same frame as Start a discussion's — the header pinned
-   (the title, Discussion | Community, the steps, the close button), the
-   step scrolling and sliding in from the side it came from, the footer
-   pinned under it. Basics (name, type, description, rules), Look (colour,
+/* Create a community: the site's steps (components/community/
+   CreateCommunityModal.tsx) in an up-to-date phone sheet (Jordan,
+   2026-12-06: the + "and its functions are looking dated"; chose "restyle
+   it all"). It rises from the bottom to nearly the full height, with a
+   grab handle and a large title; Discussion | Community is a quiet
+   segmented control; the steps are a slim progress bar with "Step 1 of
+   5 · Basics"; labels are sentence case over borderless filled fields;
+   the type is a row of chips (the chosen one white); Next is a wide
+   button at the foot, Back a round one beside it. The step scrolls and
+   slides in from the side it came from. Basics (name, type, description, rules), Look (colour,
    avatar, banner), Access (public or private with the application prompt),
    Review, then Invite friends once it exists. One insert, then the creator
    becomes owner. The database's own gate (community_creation_status) is
    shown instead of the form when it would refuse. The card lives in
    create.tsx's modal, trading places with the discussion card. */
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Easing, Image, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Animated, Easing, Image, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { Pressable } from "./pressable";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -49,10 +53,12 @@ const previewSlug = (name: string) => name.toLowerCase().normalize("NFKD").repla
 const INK = "#1a0e00";
 const TEXT = "#eeeef5";
 const LINE = "rgba(255,255,255,0.1)";
-const EDGE = "rgba(255,255,255,0.14)";
 const SEP = "rgba(255,255,255,0.06)";
-const FIELD = "#0b0b0d";
+const FIELD = "#16161b";
 const HINT = "rgba(238,238,245,0.5)";
+/* The sheet itself, and the chosen chip or row. */
+const SHEET = "#0b0b0d";
+const CHOSEN = "#f1f1f1";
 
 /* The gate's last answer for the account, so the card opens on it while it asks again. */
 let knownGate: { uid: string; status: CreationStatus } | null = null;
@@ -60,7 +66,6 @@ let knownGate: { uid: string; status: CreationStatus } | null = null;
 /** Mounted each time the modal opens it, so it starts fresh. */
 export function CreateCommunityCard({ onClose, onCreateDiscussion }: { onClose: () => void; onCreateDiscussion?: () => void }) {
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
   const { session } = useSession();
   const uid = session?.user.id ?? null;
   const email = session?.user.email ?? null;
@@ -151,11 +156,8 @@ export function CreateCommunityCard({ onClose, onCreateDiscussion }: { onClose: 
   };
 
   const activeStep = created ? 4 : step;
-  const cardW = Math.min(width - 24, 540);
-  const cardH = Math.min(Math.round(height * 0.88), height - insets.top - insets.bottom - 24);
-  /* Type cards two to a row on a phone (.ccm-kinds). */
-  const kindW = Math.floor((cardW - 2 - 40 - 8) / 2);
-  const field = (key: string) => ({ borderRadius: 10, borderWidth: 1, borderColor: focus === key ? "rgba(255,255,255,0.24)" : LINE, backgroundColor: "#070708", color: TEXT, fontFamily: fonts.body, fontSize: 14, lineHeight: 20, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10 }) as const;
+  /* Filled, no box line until it has the cursor. */
+  const field = (key: string) => ({ borderRadius: 14, borderWidth: 1, borderColor: focus === key ? "rgba(255,255,255,0.28)" : "transparent", backgroundColor: FIELD, color: TEXT, fontFamily: fonts.body, fontSize: 15.5, lineHeight: 21, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12 }) as const;
   const focusProps = (key: string, ref: React.RefObject<TextInput | null>) => ({
     ref,
     onFocus: () => { setFocus(key); reveal.focused(ref); },
@@ -179,52 +181,46 @@ export function CreateCommunityCard({ onClose, onCreateDiscussion }: { onClose: 
   );
 
   return (
-    /* Framed as the discussion card is (newRoomSheet.tsx): the keyboard lifts the floor and the card shrinks to fit. */
+    /* A sheet from the bottom to just under the status bar; the keyboard lifts its floor and the step scrolls. */
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={-insets.bottom} pointerEvents="box-none" style={{ flex: 1 }}>
-      <View pointerEvents="box-none" style={{ flex: 1, justifyContent: "center", alignItems: "center", paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12, paddingHorizontal: 12 }}>
-        <View style={{ width: cardW, height: cardH, flexShrink: 1, backgroundColor: "#000", borderRadius: 20, borderWidth: 1, borderColor: LINE, overflow: "hidden" }}>
+      <View pointerEvents="box-none" style={{ flex: 1, justifyContent: "flex-end" }}>
+        <View style={{ flex: 1, marginTop: insets.top + 10, backgroundColor: SHEET, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderBottomWidth: 0, borderColor: LINE, overflow: "hidden" }}>
+          <View style={{ alignItems: "center", paddingTop: 8 }}>
+            <View style={{ width: 38, height: 5, borderRadius: 3, backgroundColor: "#34343c" }} />
+          </View>
           {/* Header */}
-          <View style={{ paddingTop: 16, paddingRight: 16, paddingBottom: 12, paddingLeft: 20, borderBottomWidth: 1, borderBottomColor: SEP }}>
-            <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" }}>
-              <View>
-                <Text style={{ color: "#f4f4f5", fontFamily: fonts.bold, fontSize: 18, letterSpacing: -0.36 }}>{created ? "Invite friends" : "Create a community"}</Text>
-                {onCreateDiscussion && (
-                  <View accessibilityRole="tablist" style={{ flexDirection: "row", alignSelf: "flex-start", marginTop: 10, padding: 3, gap: 2, borderRadius: 999, backgroundColor: FIELD, borderWidth: 1, borderColor: "rgba(255,255,255,0.08)" }}>
-                    <Pressable accessibilityRole="tab" accessibilityState={{ selected: false }} onPress={onCreateDiscussion} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, opacity: pressed ? 0.7 : 1 })}>
-                      <Ionicons name="mic-outline" size={12} color="rgba(238,238,245,0.7)" />
-                      <Text style={{ color: "rgba(238,238,245,0.7)", fontFamily: fonts.semi, fontSize: 12 }}>Discussion</Text>
-                    </Pressable>
-                    <View accessibilityRole="tab" accessibilityState={{ selected: true }} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, backgroundColor: colors.yellow }}>
-                      <Ionicons name="people" size={12} color={INK} />
-                      <Text style={{ color: INK, fontFamily: fonts.bold, fontSize: 12 }}>Community</Text>
-                    </View>
-                  </View>
-                )}
-              </View>
-              <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close" style={({ pressed }) => ({ width: 30, height: 30, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? "#141418" : FIELD, borderWidth: 1, borderColor: "rgba(255,255,255,0.08)" })}>
-                <Ionicons name="close" size={15} color="rgba(244,244,245,0.55)" />
+          <View style={{ paddingTop: 10, paddingHorizontal: 20, paddingBottom: 12 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={{ color: TEXT, fontFamily: fonts.title, fontSize: 24, letterSpacing: -0.4 }}>{created ? "Invite friends" : "New community"}</Text>
+              <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close" style={({ pressed }) => ({ width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? "#26262d" : "#1c1c22" })}>
+                <Ionicons name="close" size={17} color="#d6d6de" />
               </Pressable>
             </View>
-            <View accessibilityLabel={`Step ${activeStep + 1} of ${STEPS.length}`} style={{ flexDirection: "row", alignItems: "center", marginTop: 12 }}>
-              {STEPS.map((s, i) => {
-                const tone = i === activeStep ? colors.yellow : i < activeStep ? "rgba(238,238,245,0.7)" : "rgba(238,238,245,0.35)";
-                return (
-                  <Fragment key={s}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                      <View style={{ width: 18, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: i === activeStep ? colors.yellow : i < activeStep ? "#242424" : "#0f0f0f" }}>
-                        {i < activeStep ? <Ionicons name="checkmark" size={10} color={tone} /> : <Text style={{ color: i === activeStep ? INK : tone, fontFamily: fonts.bold, fontSize: 10.5 }}>{i + 1}</Text>}
-                      </View>
-                      <Text style={{ color: tone, fontFamily: fonts.semi, fontSize: 11.5 }}>{s}</Text>
-                    </View>
-                    {i < STEPS.length - 1 && <View style={{ flexGrow: 1, flexShrink: 1, maxWidth: 14, height: 1, marginHorizontal: 5, backgroundColor: "#1f1f1f" }} />}
-                  </Fragment>
-                );
-              })}
+            {onCreateDiscussion && !created && (
+              <View accessibilityRole="tablist" style={{ flexDirection: "row", marginTop: 14, padding: 3, borderRadius: 12, backgroundColor: FIELD }}>
+                <Pressable accessibilityRole="tab" accessibilityState={{ selected: false }} onPress={onCreateDiscussion} style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 32, borderRadius: 9, opacity: pressed ? 0.7 : 1 })}>
+                  <Ionicons name="mic-outline" size={14} color="rgba(238,238,245,0.6)" />
+                  <Text style={{ color: "rgba(238,238,245,0.6)", fontFamily: fonts.semi, fontSize: 13 }}>Discussion</Text>
+                </Pressable>
+                <View accessibilityRole="tab" accessibilityState={{ selected: true }} style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 32, borderRadius: 9, backgroundColor: "#2c2c34" }}>
+                  <Ionicons name="people" size={14} color={TEXT} />
+                  <Text style={{ color: TEXT, fontFamily: fonts.semi, fontSize: 13 }}>Community</Text>
+                </View>
+              </View>
+            )}
+            {/* Where you are: a slim bar in five parts, and its words under it. */}
+            <View accessibilityLabel={`Step ${activeStep + 1} of ${STEPS.length}, ${STEPS[activeStep]}`} style={{ marginTop: 14 }}>
+              <View style={{ flexDirection: "row", gap: 4 }}>
+                {STEPS.map((st, i) => (
+                  <View key={st} style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: i <= activeStep ? colors.yellow : "#26262d" }} />
+                ))}
+              </View>
+              <Text style={{ color: HINT, fontFamily: fonts.medium, fontSize: 12, marginTop: 7 }}>Step {activeStep + 1} of {STEPS.length} · <Text style={{ color: TEXT }}>{STEPS[activeStep]}</Text></Text>
             </View>
           </View>
 
           {/* Body */}
-          <ScrollView ref={scrollRef} onScroll={reveal.onScroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 14, paddingBottom: 14, gap: 14 }}>
+          <ScrollView ref={scrollRef} onScroll={reveal.onScroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 18, gap: 14 }}>
             {gate && !gate.allowed && gate.reason && (
               <View style={{ alignItems: "center", paddingTop: 26, paddingBottom: 18, paddingHorizontal: 12 }}>
                 <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: "#141418", borderWidth: 1, borderColor: "#23232b", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
@@ -278,21 +274,19 @@ export function CreateCommunityCard({ onClose, onCreateDiscussion }: { onClose: 
                       return (
                         <Pressable
                           key={k.key}
-                          onPress={() => { LayoutAnimation.configureNext(LayoutAnimation.create(220, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity)); setKind(k.key); }}
+                          onPress={() => setKind(k.key)}
                           accessibilityRole="button"
                           accessibilityState={{ selected: on }}
-                          style={({ pressed }) => ({ width: kindW, flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 9, paddingHorizontal: 11, borderRadius: 11, backgroundColor: on ? colors.yellow : pressed ? "#141418" : FIELD, borderWidth: 1, borderColor: on ? colors.yellow : EDGE })}
+                          accessibilityHint={k.hint}
+                          style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 7, height: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: on ? CHOSEN : pressed ? "#202027" : FIELD })}
                         >
-                          <View style={{ width: 30, height: 30, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: on ? INK : "#16161a" }}><Ionicons name={k.icon} size={15} color={on ? colors.yellow : "#c0c0c8"} /></View>
-                          <View style={{ flex: 1, minWidth: 0 }}>
-                            <Text numberOfLines={1} style={{ color: on ? INK : TEXT, fontFamily: fonts.semi, fontSize: 13 }}>{k.label}</Text>
-                            {/* One line at rest, the whole hint on the chosen card. */}
-                            <Text numberOfLines={on ? 0 : 1} style={{ color: on ? "rgba(26,14,0,0.7)" : "rgba(238,238,245,0.5)", fontFamily: fonts.body, fontSize: 11, lineHeight: 15 }}>{k.hint}</Text>
-                          </View>
+                          <Ionicons name={k.icon} size={16} color={on ? "#111" : "#c9c9d2"} />
+                          <Text style={{ color: on ? "#111" : TEXT, fontFamily: fonts.semi, fontSize: 13.5 }}>{k.label}</Text>
                         </Pressable>
                       );
                     })}
                   </View>
+                  <Hint>{kindMeta.hint}.</Hint>
                 </View>
 
                 <View>
@@ -325,12 +319,12 @@ export function CreateCommunityCard({ onClose, onCreateDiscussion }: { onClose: 
                   </View>
                 </View>
                 {([["Avatar", "Square, shown beside the name.", avatar, setAvatar], ["Banner", "Wide, across the top of the community page.", banner, setBanner]] as const).map(([title, h, file, set]) => (
-                  <View key={title} style={{ padding: 12, borderRadius: 12, borderWidth: 1, borderColor: EDGE, backgroundColor: FIELD }}>
+                  <View key={title} style={{ padding: 14, borderRadius: 14, backgroundColor: FIELD }}>
                     <Label text={title} optional tight />
                     <Text style={{ color: HINT, fontFamily: fonts.body, fontSize: 11.5, marginBottom: 10 }}>{h}</Text>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                       {file && <Image source={{ uri: file.uri }} style={{ width: 44, height: 44, borderRadius: 8 }} />}
-                      <Pressable onPress={() => void pick(set as (i: PickedImage | null) => void)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 999, backgroundColor: pressed ? "#1a1a1f" : "#121214", borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" })}>
+                      <Pressable onPress={() => void pick(set as (i: PickedImage | null) => void)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 6, height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: pressed ? "#33333b" : "#2a2a31" })}>
                         <Ionicons name="image-outline" size={13} color="#e8e8ee" /><Text style={{ color: "#e8e8ee", fontFamily: fonts.semi, fontSize: 12 }}>{file ? "Replace" : "Upload"}</Text>
                       </Pressable>
                       {file && <Pressable onPress={() => (set as (i: PickedImage | null) => void)(null)} hitSlop={6}><Text style={{ color: "rgba(238,238,245,0.5)", fontFamily: fonts.body, fontSize: 12 }}>Remove</Text></Pressable>}
@@ -348,12 +342,15 @@ export function CreateCommunityCard({ onClose, onCreateDiscussion }: { onClose: 
                     {([[false, "lock-open-outline", "Public", "Anyone can find it and join."], [true, "lock-closed-outline", "Private", "People request to join; you approve."]] as const).map(([priv, icon, title, h]) => {
                       const on = isPrivate === priv;
                       return (
-                        <Pressable key={title} onPress={() => { LayoutAnimation.configureNext(LayoutAnimation.create(200, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity)); setIsPrivate(priv); }} accessibilityRole="button" accessibilityState={{ selected: on }} style={({ pressed }) => ({ flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 11, paddingHorizontal: 12, borderRadius: 12, backgroundColor: on ? colors.yellow : pressed ? "#141418" : FIELD, borderWidth: 1, borderColor: on ? colors.yellow : EDGE })}>
-                          <Ionicons name={icon} size={15} color={on ? INK : "#c0c0c8"} style={{ marginTop: 1 }} />
-                          <View style={{ flex: 1 }}>
-                            <Text style={{ color: on ? INK : TEXT, fontFamily: fonts.semi, fontSize: 13 }}>{title}</Text>
-                            <Text style={{ color: on ? "rgba(26,14,0,0.72)" : "rgba(238,238,245,0.5)", fontFamily: fonts.body, fontSize: 11.5, marginTop: 2 }}>{h}</Text>
+                        <Pressable key={title} onPress={() => { LayoutAnimation.configureNext(LayoutAnimation.create(200, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity)); setIsPrivate(priv); }} accessibilityRole="button" accessibilityState={{ selected: on }} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, paddingHorizontal: 14, borderRadius: 14, backgroundColor: pressed ? "#202027" : FIELD, borderWidth: 1.5, borderColor: on ? CHOSEN : "transparent" })}>
+                          <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: "#24242b" }}>
+                            <Ionicons name={icon} size={16} color={TEXT} />
                           </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ color: TEXT, fontFamily: fonts.semi, fontSize: 14.5 }}>{title}</Text>
+                            <Text style={{ color: HINT, fontFamily: fonts.body, fontSize: 12.5, marginTop: 2 }}>{h}</Text>
+                          </View>
+                          <Ionicons name={on ? "checkmark-circle" : "ellipse-outline"} size={22} color={on ? CHOSEN : "#4a4a53"} />
                         </Pressable>
                       );
                     })}
@@ -374,12 +371,12 @@ export function CreateCommunityCard({ onClose, onCreateDiscussion }: { onClose: 
                 {preview}
                 <View>
                   <Label text="Everything, before it exists" />
-                  <View style={{ borderRadius: 12, borderWidth: 1, borderColor: LINE, backgroundColor: FIELD, overflow: "hidden" }}>
+                  <View style={{ borderRadius: 14, backgroundColor: FIELD, overflow: "hidden" }}>
                     {([["Name", trimmed, 0], ["Type", kindMeta.label, 0], ["Description", description.trim() || "None", 0], ["Rules", rules.trim() ? `${rules.trim().split(/\n+/).filter(Boolean).length} rule${rules.trim().split(/\n+/).filter(Boolean).length === 1 ? "" : "s"}` : "None", 0], ["Look", `${avatar ? "Avatar" : "Initial"} · ${banner ? "banner" : "colour band"}`, 1], ["Access", isPrivate ? `Private — people apply${prompt.trim() ? ", with a question" : ""}` : "Public — anyone can join", 2]] as [string, string, number][]).map(([k, v, target], idx, arr) => (
-                      <View key={k} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: idx < arr.length - 1 ? 1 : 0, borderBottomColor: SEP }}>
-                        <Text style={{ width: 84, color: "rgba(255,255,255,0.5)", fontFamily: fonts.semi, fontSize: 11, letterSpacing: 0.66 }}>{k.toUpperCase()}</Text>
-                        <Text numberOfLines={1} style={{ flex: 1, color: TEXT, fontFamily: fonts.body, fontSize: 13 }}>{v}</Text>
-                        <Pressable onPress={() => go(target)} hitSlop={8}><Text style={{ color: "rgba(238,238,245,0.55)", fontFamily: fonts.body, fontSize: 12 }}>Edit</Text></Pressable>
+                      <View key={k} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 13, borderBottomWidth: idx < arr.length - 1 ? 1 : 0, borderBottomColor: SEP }}>
+                        <Text style={{ width: 92, color: HINT, fontFamily: fonts.medium, fontSize: 13 }}>{k}</Text>
+                        <Text numberOfLines={1} style={{ flex: 1, color: TEXT, fontFamily: fonts.body, fontSize: 14 }}>{v}</Text>
+                        <Pressable onPress={() => go(target)} hitSlop={8}><Text style={{ color: colors.yellow, fontFamily: fonts.semi, fontSize: 13 }}>Edit</Text></Pressable>
                       </View>
                     ))}
                   </View>
@@ -395,21 +392,21 @@ export function CreateCommunityCard({ onClose, onCreateDiscussion }: { onClose: 
             )}
           </ScrollView>
 
-          {/* Footer */}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14, borderTopWidth: 1, borderTopColor: SEP }}>
+          {/* Footer: one wide button, and a round Back beside it after the first step. */}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20, paddingTop: 12, paddingBottom: insets.bottom + 10, borderTopWidth: 1, borderTopColor: SEP, backgroundColor: SHEET }}>
             {created ? (
-              <>
-                <Text style={{ flex: 1, color: "rgba(238,238,245,0.5)", fontFamily: fonts.body, fontSize: 12, lineHeight: 16 }}>You can invite more people from the community any time.</Text>
-                <FootButton label="Done" primary onPress={() => { const id = created.id; onClose(); router.push({ pathname: "/c/[id]", params: { id } }); }} />
-              </>
+              <FootButton label="Done" primary onPress={() => { const id = created.id; onClose(); router.push({ pathname: "/c/[id]", params: { id } }); }} />
             ) : !gate ? (
-              <View style={{ height: 38 }} />
+              <View style={{ height: 50 }} />
             ) : !gate.allowed ? (
-              <><View style={{ flex: 1 }} /><FootButton label="Close" onPress={onClose} /></>
+              <FootButton label="Close" onPress={onClose} />
             ) : (
               <>
-                {step > 0 && <FootButton label="Back" icon="arrow-back" onPress={() => go(step - 1)} />}
-                <View style={{ flex: 1 }} />
+                {step > 0 && (
+                  <Pressable onPress={() => go(step - 1)} accessibilityLabel="Back" style={({ pressed }) => ({ width: 50, height: 50, borderRadius: 25, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? "#26262d" : "#1c1c22" })}>
+                    <Ionicons name="arrow-back" size={20} color={TEXT} />
+                  </Pressable>
+                )}
                 {step < 3
                   ? <FootButton label="Next" primary disabled={!canNext} onPress={() => canNext && go(step + 1)} />
                   : <FootButton label={busy ? "Creating…" : "Create community"} primary disabled={!canCreate || busy} onPress={() => void create()} />}
@@ -439,15 +436,15 @@ function StepIn({ dir, children }: { dir: 1 | -1; children: ReactNode }) {
 
 function Label({ text, optional, tight }: { text: string; optional?: boolean; tight?: boolean }) {
   return (
-    <Text style={{ color: "rgba(255,255,255,0.5)", fontFamily: fonts.semi, fontSize: 11, letterSpacing: 0.66, marginBottom: tight ? 2 : 8 }}>
-      {text.toUpperCase()}
-      {optional && <Text style={{ color: "rgba(238,238,245,0.5)", fontFamily: fonts.body }}> (OPTIONAL)</Text>}
+    <Text style={{ color: "#dcdce3", fontFamily: fonts.semi, fontSize: 14, marginBottom: tight ? 2 : 8 }}>
+      {text}
+      {optional && <Text style={{ color: HINT, fontFamily: fonts.body, fontSize: 13 }}>  Optional</Text>}
     </Text>
   );
 }
 
 function Hint({ children, right }: { children: ReactNode; right?: boolean }) {
-  return <Text style={{ color: HINT, fontFamily: fonts.body, fontSize: 11.5, lineHeight: 16, marginTop: 5, textAlign: right ? "right" : "left" }}>{children}</Text>;
+  return <Text style={{ color: HINT, fontFamily: fonts.body, fontSize: 12.5, lineHeight: 17, marginTop: 6, textAlign: right ? "right" : "left" }}>{children}</Text>;
 }
 
 function FootButton({ label, onPress, primary, disabled, icon }: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean; icon?: React.ComponentProps<typeof Ionicons>["name"] }) {
@@ -455,10 +452,10 @@ function FootButton({ label, onPress, primary, disabled, icon }: { label: string
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 6, height: 38, paddingHorizontal: primary ? 18 : 14, borderRadius: 19, backgroundColor: primary ? (disabled ? colors.off : pressed ? "#ffc22e" : colors.yellow) : pressed ? "#141418" : FIELD, borderWidth: primary ? 0 : 1, borderColor: EDGE, opacity: disabled && !primary ? 0.5 : 1 })}
+      style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 50, borderRadius: 25, backgroundColor: primary ? (disabled ? colors.off : pressed ? "#ffc22e" : colors.yellow) : pressed ? "#26262d" : "#1c1c22", opacity: disabled && !primary ? 0.5 : 1 })}
     >
-      {icon && <Ionicons name={icon} size={13} color="#e8e8ee" />}
-      <Text style={{ color: primary ? (disabled ? colors.offInk : INK) : "#e8e8ee", fontFamily: primary ? fonts.bold : fonts.semi, fontSize: 13.5 }}>{label}</Text>
+      {icon && <Ionicons name={icon} size={15} color="#e8e8ee" />}
+      <Text style={{ color: primary ? (disabled ? colors.offInk : INK) : "#e8e8ee", fontFamily: fonts.bold, fontSize: 15.5 }}>{label}</Text>
     </Pressable>
   );
 }

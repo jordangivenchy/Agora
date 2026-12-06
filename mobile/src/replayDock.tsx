@@ -1,0 +1,303 @@
+/* One past discussion playing at a time, and the small video it shrinks
+   into, the way YouTube's does (Jordan, 2026-12-06: "exactly like
+   youtube … small video in the bottom right"). Leave a replay's page any
+   way at all — its down arrow, a pull down from the top (pullToLeave.ts),
+   the phone's own Back — and the video goes on in a little window in the
+   bottom right corner while you carry on through the app.
+
+   The window, as YouTube's (matched to Jordan's screenshot of it): play/
+   pause in its top left and × in its top right, up while it is paused or
+   just after a tap; a tap with them up opens the replay again. Drag it to
+   any corner, fling it off the side to close it. It sits above
+   the tab bar on the tabs (above the call's bar too, when there is one),
+   above a thread's or a chat's reply box, and steps aside on the replay
+   it is playing, for the Create menu, behind the doors (beta, sign-in),
+   and while the keyboard is up.
+
+   So the player is the app's, not the page's: app/replay/[id].tsx claims
+   it for its room as it opens, and only × (or a live room, or signing
+   out) stops it. Opening the room it is playing carries on without a
+   break. A clip's page pauses it while the clip plays. */
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Animated, Keyboard, PanResponder, Platform, View, useWindowDimensions } from "react-native";
+import { router, usePathname, useSegments } from "expo-router";
+import { useEvent } from "expo";
+import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { VideoView, useVideoPlayer, type VideoPlayer } from "expo-video";
+import { Pressable } from "./pressable";
+import { tabBarTop } from "./tabBar";
+import { useCall } from "./callSession";
+import { useCreateMenuOpen } from "./create";
+import { colors } from "./theme";
+
+export interface DockItem {
+  /** The room. */
+  id: string;
+  url: string;
+  title: string;
+  host: string | null;
+}
+
+/** Which corner the small video sits in. */
+export interface Corner { right: boolean; bottom: boolean }
+
+interface Dock {
+  player: VideoPlayer;
+  /** What the player has, as of this render. */
+  now: DockItem | null;
+  /** The same, read at the moment (for handlers and effects). */
+  current: () => DockItem | null;
+  /** Play this room, from `at` seconds when it is a change of room. The room it already has goes on as it was. */
+  claim: (item: DockItem, at?: number) => void;
+  stop: () => void;
+  corner: Corner;
+  setCorner: (c: Corner) => void;
+}
+
+const DockCtx = createContext<Dock | null>(null);
+
+export function useReplayDock(): Dock {
+  const dock = useContext(DockCtx);
+  if (!dock) throw new Error("useReplayDock outside ReplayDockProvider");
+  return dock;
+}
+
+export function ReplayDockProvider({ children }: { children: ReactNode }) {
+  const player = useVideoPlayer(null, (p) => { p.loop = false; p.timeUpdateEventInterval = 0.5; });
+  const [now, setNow] = useState<DockItem | null>(null);
+  const [corner, setCorner] = useState<Corner>({ right: true, bottom: true });
+  const nowRef = useRef<DockItem | null>(null);
+  const set = useCallback((item: DockItem | null) => { nowRef.current = item; setNow(item); }, []);
+
+  const claim = useCallback((item: DockItem, at?: number) => {
+    const cur = nowRef.current;
+    if (cur?.id === item.id) {
+      if (cur.title !== item.title || cur.host !== item.host || cur.url !== item.url) set({ ...item });
+      return;
+    }
+    set(item);
+    void player.replaceAsync(item.url).then(() => {
+      if (nowRef.current?.id !== item.id) return;
+      /* A seek waits until the new recording can take one. */
+      if (at && at > 1) {
+        if (player.status === "readyToPlay") player.currentTime = at;
+        else {
+          const sub = player.addListener("statusChange", ({ status }) => {
+            if (status === "readyToPlay" && nowRef.current?.id === item.id) player.currentTime = at;
+            if (status !== "loading" && status !== "idle") sub.remove();
+          });
+        }
+      }
+      player.play();
+    }, () => undefined);
+  }, [player, set]);
+
+  const stop = useCallback(() => {
+    if (!nowRef.current) return;
+    set(null);
+    player.pause();
+    void player.replaceAsync(null).catch(() => undefined);
+  }, [player, set]);
+
+  const current = useCallback(() => nowRef.current, []);
+  const dock = useMemo<Dock>(() => ({ player, now, current, claim, stop, corner, setCorner }), [player, now, current, claim, stop, corner]);
+  return <DockCtx.Provider value={dock}>{children}</DockCtx.Provider>;
+}
+
+/* Where the small video never shows: a live room and a clip have their
+   own sound, and the doors come before the app. */
+const NO_VIDEO = ["/room/", "/clips/", "/beta", "/sign-in", "/auth", "/welcome", "/agree", "/forgot-password"];
+/* Pages with a reply box along the foot: the video rides above it. */
+const FOOT_BOX = ["/posts/", "/messages/"];
+const FOOT_BOX_HEIGHT = 64;
+/* The call's bar above the tabs (miniPlayer.tsx), with its gap. */
+const CALL_BAR_HEIGHT = 62;
+const MARGIN = 8;
+
+function useKeyboardUp(): boolean {
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    const show = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hide = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const a = Keyboard.addListener(show, () => setUp(true));
+    const b = Keyboard.addListener(hide, () => setUp(false));
+    return () => { a.remove(); b.remove(); };
+  }, []);
+  return up;
+}
+
+/** Whether the small video shows on this page. */
+export function useDockShown(): boolean {
+  const { now } = useReplayDock();
+  const pathname = usePathname();
+  const keyboard = useKeyboardUp();
+  const menu = useCreateMenuOpen();
+  if (!now || keyboard || menu) return false;
+  if (pathname === `/replay/${now.id}`) return false;
+  return !NO_VIDEO.some((p) => pathname.startsWith(p));
+}
+
+/** The small video's size on this screen. */
+function useVideoSize(): { w: number; h: number } {
+  const { width } = useWindowDimensions();
+  const w = Math.round(Math.min(width * 0.46, 230));
+  return { w, h: Math.round((w * 9) / 16) };
+}
+
+/** How far the queue's pill (bottom right of the tabs) moves up to clear the small video. */
+export function useQueueLift(): number {
+  const shown = useDockShown();
+  const { corner } = useReplayDock();
+  const { h } = useVideoSize();
+  return shown && corner.bottom && corner.right ? h + 12 : 0;
+}
+
+/* From the screen's foot to where the video's foot may go on this page. */
+function useFloor(): number {
+  const insets = useSafeAreaInsets();
+  const segments = useSegments();
+  const pathname = usePathname();
+  const { active } = useCall();
+  if (segments[0] === "(tabs)") return tabBarTop(insets.bottom) + (active ? CALL_BAR_HEIGHT : 0) + 10;
+  return insets.bottom + 8 + (FOOT_BOX.some((p) => pathname.startsWith(p)) ? FOOT_BOX_HEIGHT : 0);
+}
+
+/** What the rest of the app does to the player: a live room or signing out stops it, a clip pauses it. */
+export function DockRules() {
+  const { now, player, stop } = useReplayDock();
+  const pathname = usePathname();
+  useEffect(() => {
+    if (!now) return;
+    if (pathname.startsWith("/room/") || ["/beta", "/sign-in", "/welcome", "/agree", "/auth"].some((p) => pathname.startsWith(p))) stop();
+    else if (pathname.startsWith("/clips/")) player.pause();
+  }, [pathname, now, player, stop]);
+  return null;
+}
+
+/** The small video, over everything (app/_layout.tsx). */
+export function ReplayMini() {
+  const dock = useReplayDock();
+  const shown = useDockShown();
+  if (!shown || !dock.now) return null;
+  /* Keyed by room: a new room comes in fresh. */
+  return <Floating key={dock.now.id} dock={dock} item={dock.now} />;
+}
+
+const HIDE_BUTTONS_MS = 3000;
+
+function Floating({ dock, item }: { dock: Dock; item: DockItem }) {
+  const { player, corner, setCorner } = dock;
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const floor = useFloor();
+  const { w, h } = useVideoSize();
+
+  /* The corner's place on this page: under a page's own header at the
+     top, above the bar or the reply box at the foot. */
+  const spot = useCallback((c: Corner) => ({
+    x: c.right ? width - w - MARGIN : MARGIN,
+    y: c.bottom ? height - floor - h : insets.top + 56,
+  }), [width, height, w, h, floor, insets.top]);
+
+  const pos = useRef(new Animated.ValueXY(spot(corner))).current;
+  const at = useRef(spot(corner));
+  useEffect(() => {
+    const id = pos.addListener((v) => { at.current = v; });
+    return () => pos.removeListener(id);
+  }, [pos]);
+  /* It grows into its corner as the page it came from goes down. Scale,
+     not fade: the glass in it can't sit in anything faded (glass.tsx). */
+  const grow = useRef(new Animated.Value(0.6)).current;
+  useEffect(() => { Animated.spring(grow, { toValue: 1, friction: 7, tension: 90, useNativeDriver: false }).start(); }, [grow]);
+
+  /* A new page moves the floor (the tab bar, a reply box): it follows. */
+  const dragging = useRef(false);
+  const target = spot(corner);
+  useEffect(() => {
+    if (dragging.current) return;
+    Animated.spring(pos, { toValue: target, friction: 9, tension: 70, useNativeDriver: false }).start();
+  }, [pos, target.x, target.y]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const gone = useRef(false);
+  const land = useCallback((vx: number, vy: number) => {
+    const { x, y } = at.current;
+    const cx = x + w / 2;
+    /* Thrown or dragged off a side: closed, as YouTube's is. */
+    const thrown = cx + vx * 150;
+    if (thrown < 0 || thrown > width) {
+      gone.current = true;
+      Animated.timing(pos.x, { toValue: thrown < 0 ? -w - 30 : width + 30, duration: 170, useNativeDriver: false }).start(() => dock.stop());
+      return;
+    }
+    const c = { right: thrown > width / 2, bottom: y + h / 2 + vy * 150 > height / 2 };
+    setCorner(c);
+    Animated.spring(pos, { toValue: spot(c), velocity: { x: vx, y: vy }, friction: 8, tension: 70, useNativeDriver: false }).start();
+  }, [w, h, width, height, pos, spot, setCorner, dock]);
+
+  const pan = useMemo(() => PanResponder.create({
+    /* Taps go to the video and its buttons; a drag of a few points is the window's. */
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponderCapture: (_e, g) => !gone.current && (Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6),
+    onPanResponderGrant: () => { dragging.current = true; pos.stopAnimation(); pos.extractOffset(); },
+    onPanResponderMove: Animated.event([null, { dx: pos.x, dy: pos.y }], { useNativeDriver: false }),
+    onPanResponderRelease: (_e, g) => { dragging.current = false; pos.flattenOffset(); land(g.vx, g.vy); },
+    onPanResponderTerminate: () => { dragging.current = false; pos.flattenOffset(); land(0, 0); },
+    onPanResponderTerminationRequest: () => false,
+  }), [pos, land]);
+
+  /* Its two buttons, as on YouTube's: play/pause in the top left, × in the
+     top right, plain dark discs over the picture (nothing dims it). They
+     are up while it is paused, and for a few seconds after a tap while it
+     plays; a tap on the picture with them up opens the replay again. */
+  const { isPlaying } = useEvent(player, "playingChange", { isPlaying: player.playing });
+  const [poked, setPoked] = useState(false);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keepButtons = useCallback(() => {
+    setPoked(true);
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setPoked(false), HIDE_BUTTONS_MS);
+  }, []);
+  useEffect(() => () => { if (hideTimer.current) clearTimeout(hideTimer.current); }, []);
+  const buttons = poked || !isPlaying;
+  const open = () => router.push({ pathname: "/replay/[id]", params: { id: item.id } });
+  const tapVideo = () => {
+    if (buttons) open();
+    else keepButtons();
+  };
+
+  const { currentTime } = useEvent(player, "timeUpdate", { currentTime: player.currentTime, currentLiveTimestamp: null, currentOffsetFromLive: null, bufferedPosition: 0 });
+  const pct = player.duration > 0 ? Math.min(1, currentTime / player.duration) : 0;
+  const disc = (size: number) => ({ width: size, height: size, borderRadius: size / 2, alignItems: "center" as const, justifyContent: "center" as const, backgroundColor: "rgba(0,0,0,0.55)" });
+
+  return (
+    <Animated.View
+      {...pan.panHandlers}
+      style={{
+        position: "absolute", left: 0, top: 0, width: w, height: h,
+        transform: [{ translateX: pos.x }, { translateY: pos.y }, { scale: grow }],
+        borderRadius: 12, backgroundColor: "#000",
+        shadowColor: "#000", shadowOpacity: 0.55, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 10,
+      }}
+    >
+      <View style={{ flex: 1, borderRadius: 12, overflow: "hidden" }}>
+        <VideoView player={player} style={{ flex: 1 }} nativeControls={false} contentFit="cover" allowsPictureInPicture={false} fullscreenOptions={{ enable: false }} />
+        <Pressable onPress={tapVideo} accessibilityLabel={`${item.title}. Open the replay`} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }}>
+          {buttons && (
+            <>
+              <Pressable onPress={() => { if (player.playing) player.pause(); else player.play(); keepButtons(); }} hitSlop={8} accessibilityLabel={isPlaying ? "Pause" : "Play"} style={[disc(32), { position: "absolute", left: 9, top: 7 }]}>
+                <Ionicons name={isPlaying ? "pause" : "play"} size={17} color="#fff" style={{ marginLeft: isPlaying ? 0 : 2 }} />
+              </Pressable>
+              <Pressable onPress={dock.stop} hitSlop={8} accessibilityLabel="Close the video" style={[disc(32), { position: "absolute", right: 9, top: 7 }]}>
+                <Ionicons name="close" size={19} color="#fff" />
+              </Pressable>
+            </>
+          )}
+        </Pressable>
+        <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 3, backgroundColor: "rgba(255,255,255,0.22)" }}>
+          <View style={{ width: `${pct * 100}%`, height: 3, backgroundColor: colors.yellow }} />
+        </View>
+      </View>
+    </Animated.View>
+  );
+}

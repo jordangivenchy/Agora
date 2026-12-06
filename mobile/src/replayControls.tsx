@@ -1,16 +1,24 @@
 /* The replay's own controls over the inline video — the site's player
    (components/agora/ReplayPlayer) on a phone. Tap the picture for them:
-   10 s back, play/pause and 10 s forward in the middle; the seek bar with
-   elapsed and total along the bottom, then speed (remembered, like the
-   site's), AirPlay, picture in picture and full screen, which hands over
-   to the system player. While playing they fade after a few seconds.
+   10 s back, play/pause and 10 s forward in the middle; speed
+   (remembered, like the site's), AirPlay and picture in picture in the
+   top right corner, across from the page's Back; the seek bar along the
+   bottom edge, with the time over its left end and sound on/off and full
+   screen over its right. While playing they fade after a few seconds.
+
+   A double tap on the left or right half of the picture goes 10 s back
+   or forward, as on YouTube, with the controls up or not; every further
+   tap on that side while the count shows adds 10 s more. So a single tap
+   waits a moment to see whether a second one follows before it shows or
+   hides the controls.
 
    The three in the middle are glass, and glass is never faded (glass.tsx,
    `present`): under the layer's fade the discs were there when the replay
    opened and bare icons on every tap after. So nothing above them fades.
-   The dim, the bottom row and the discs' icons do; the discs' material
-   is turned on a frame after they mount and off as the rest goes. */
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+   The dim, the corner, the bottom and the discs' icons do; the discs'
+   material is turned on a frame after they mount and off as the rest
+   goes. */
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Animated, Platform, Text, View, type GestureResponderEvent } from "react-native";
 import { Pressable } from "./pressable";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -27,6 +35,12 @@ const HIDE_AFTER_MS = 3000;
 /* How long they take to come and to go; the glass keeps the same time. */
 const IN_MS = 140;
 const OUT_MS = 260;
+/* The skip, by button or by double tap. */
+const SKIP_S = 10;
+/* Two taps closer than this are a double tap. */
+const DOUBLE_MS = 280;
+/* How long the count of a double-tap skip stays up after the last tap. */
+const JUMP_MS = 650;
 
 function clock(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "0:00";
@@ -48,8 +62,8 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onFullscr
   onFullscreen: () => void;
   /** These are the full-screen ones: the button comes back out of it. */
   fullscreen?: boolean;
-  /** Full screen only: the phone's own edges, to keep the bottom row and
-      the seek bar clear of them in either orientation. */
+  /** Full screen only: the phone's own edges, to keep the corner, the
+      time and the seek bar clear of them in either orientation. */
   safeArea?: { top: number; bottom: number; left: number; right: number };
 }) {
   const { isPlaying } = useEvent(player, "playingChange", { isPlaying: player.playing });
@@ -78,12 +92,15 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onFullscr
     }
   }, [fade, player]);
   useEffect(() => { show(!isPlaying); }, [isPlaying, show]);
-  useEffect(() => () => { if (hideTimer.current) clearTimeout(hideTimer.current); }, []);
   useEffect(() => {
     if (!shown) return;
     const frame = requestAnimationFrame(() => setReady(true));
     return () => { cancelAnimationFrame(frame); setReady(false); };
   }, [shown]);
+  /* A single tap acts a moment late (it may be half of a double), when
+     `shown` may have moved on: it reads the latest. */
+  const shownNow = useRef(shown);
+  useEffect(() => { shownNow.current = shown; }, [shown]);
 
   /* Speed, remembered on this phone. */
   const [rate, setRate] = useState(1);
@@ -113,6 +130,56 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onFullscr
 
   const skip = (by: number) => { player.seekBy(by); onSeek?.(); show(); };
   const toggle = () => { if (player.playing) player.pause(); else player.play(); show(); };
+  /* Sound on or off; how loud is the phone's own buttons. */
+  const { muted } = useEvent(player, "mutedChange", { muted: player.muted });
+  const toggleMute = () => { player.muted = !player.muted; show(); };
+
+  /* Taps on the picture: one shows or hides the controls, two on a side skip. */
+  const [areaW, setAreaW] = useState(1);
+  const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTap = useRef<{ at: number; side: -1 | 1 } | null>(null);
+  const [jump, setJump] = useState<{ side: -1 | 1; total: number } | null>(null);
+  const jumpUntil = useRef(0);
+  const jumpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jumpFade = useRef(new Animated.Value(0)).current;
+  useEffect(() => () => {
+    for (const t of [hideTimer, tapTimer, jumpTimer]) if (t.current) clearTimeout(t.current);
+  }, []);
+  const showOrHide = () => {
+    if (!shownNow.current) show();
+    else if (player.playing) setShown(false);
+    else show(true);
+  };
+  const jumpBy = (side: -1 | 1, total: number) => {
+    player.seekBy(side * SKIP_S);
+    onSeek?.();
+    /* Up already: they stay a few seconds more. Hidden: only the count shows. */
+    if (shownNow.current) show();
+    setJump({ side, total });
+    jumpUntil.current = Date.now() + JUMP_MS;
+    jumpFade.stopAnimation();
+    jumpFade.setValue(1);
+    if (jumpTimer.current) clearTimeout(jumpTimer.current);
+    jumpTimer.current = setTimeout(() => {
+      Animated.timing(jumpFade, { toValue: 0, duration: 200, useNativeDriver: true }).start(({ finished }) => { if (finished) setJump(null); });
+    }, JUMP_MS);
+  };
+  const onPicture = (e: GestureResponderEvent) => {
+    const side: -1 | 1 = e.nativeEvent.pageX < areaW / 2 ? -1 : 1;
+    const now = Date.now();
+    const running = jump !== null && jump.side === side && now < jumpUntil.current;
+    const last = lastTap.current;
+    if (running || (last && last.side === side && now - last.at < DOUBLE_MS)) {
+      if (tapTimer.current) { clearTimeout(tapTimer.current); tapTimer.current = null; }
+      lastTap.current = null;
+      jumpBy(side, running ? jump.total + SKIP_S : SKIP_S);
+      return;
+    }
+    lastTap.current = { at: now, side };
+    if (tapTimer.current) clearTimeout(tapTimer.current);
+    tapTimer.current = setTimeout(() => { tapTimer.current = null; lastTap.current = null; showOrHide(); }, DOUBLE_MS);
+  };
+
   const round = (size: number) => ({ width: size, height: size, borderRadius: size / 2, alignItems: "center" as const, justifyContent: "center" as const });
   const fill = { position: "absolute" as const, left: 0, right: 0, top: 0, bottom: 0 };
   /* The fade is on the discs' icons where there is glass (which has its
@@ -120,16 +187,35 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onFullscr
   const discsFade = glassAvailable ? 1 : fade;
   const iconFade = glassAvailable ? fade : 1;
   const glass = { clear: true, interactive: true, present: ready && !leaving, presentSeconds: (leaving ? OUT_MS : IN_MS) / 1000 };
+  const edge = { top: safeArea?.top ?? 0, bottom: safeArea?.bottom ?? 0, left: safeArea?.left ?? 0, right: safeArea?.right ?? 0 };
+  /* The corner's and the bar's buttons: small discs of the same black
+     glass as the middle ones, coming and going the same way (the
+     material switched, the icon faded). A function, not a component, so
+     a re-render never makes a new piece of glass. */
+  const tool = (label: string, onPress: (() => void) | null, icon: ReactNode, width = 36) => {
+    const disc = (
+      <Glass fallback="transparent" {...glass} style={{ width, height: 36, borderRadius: 18, overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+        <Animated.View style={{ opacity: iconFade, alignItems: "center", justifyContent: "center" }}>{icon}</Animated.View>
+      </Glass>
+    );
+    /* A button of the system's own inside (AirPlay) takes its press and its name itself. */
+    if (!onPress) return <View key={label} style={{ width, height: 36 }}>{disc}</View>;
+    return <Pressable key={label} onPress={onPress} hitSlop={4} accessibilityLabel={label} style={{ width, height: 36, borderRadius: 18 }}>{disc}</Pressable>;
+  };
 
   return (
-    <Pressable onPress={() => (shown ? (player.playing ? setShown(false) : show(true)) : show())} style={fill} accessibilityLabel={shown ? "Hide the controls" : "Show the controls"}>
+    <Pressable
+      onPress={onPicture}
+      onLayout={(e) => setAreaW(Math.max(1, e.nativeEvent.layout.width))}
+      style={fill}
+      accessibilityLabel={shown ? "Hide the controls" : "Show the controls"}
+    >
       {shown && (
         <View pointerEvents="box-none" style={{ flex: 1, justifyContent: "flex-end" }}>
           <Animated.View pointerEvents="none" style={[fill, { opacity: fade, backgroundColor: "rgba(0,0,0,0.38)" }]} />
-          {/* Back, play and forward sit on the middle of the picture, not
-              in what the bottom row leaves over. */}
+          {/* Back, play and forward sit on the middle of the picture. */}
           <Animated.View pointerEvents="box-none" style={[fill, { opacity: discsFade, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 34 }]}>
-            <Pressable onPress={() => skip(-10)} hitSlop={10} accessibilityLabel="Back 10 seconds" style={round(44)}>
+            <Pressable onPress={() => skip(-SKIP_S)} hitSlop={10} accessibilityLabel="Back 10 seconds" style={round(44)}>
               <Glass fallback="transparent" {...glass} style={[round(44), { overflow: "hidden" }]}>
                 <Animated.View style={[round(44), { opacity: iconFade }]}>
                   <Ionicons name="play-back" size={24} color="#fff" />
@@ -144,7 +230,7 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onFullscr
                 </Animated.View>
               </Glass>
             </Pressable>
-            <Pressable onPress={() => skip(10)} hitSlop={10} accessibilityLabel="Forward 10 seconds" style={round(44)}>
+            <Pressable onPress={() => skip(SKIP_S)} hitSlop={10} accessibilityLabel="Forward 10 seconds" style={round(44)}>
               <Glass fallback="transparent" {...glass} style={[round(44), { overflow: "hidden" }]}>
                 <Animated.View style={[round(44), { opacity: iconFade }]}>
                   <Ionicons name="play-forward" size={24} color="#fff" />
@@ -153,7 +239,30 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onFullscr
               </Glass>
             </Pressable>
           </Animated.View>
-          <Animated.View style={{ opacity: fade, paddingLeft: 10 + (safeArea?.left ?? 0), paddingRight: 10 + (safeArea?.right ?? 0), paddingBottom: 6 + (safeArea?.bottom ?? 0) }}>
+          {/* The tools, in the top right corner: the same height and the
+              same distance from the edge as the page's Back on the left. */}
+          <Animated.View pointerEvents="box-none" style={{ position: "absolute", top: 6 + edge.top, right: 12 + edge.right, opacity: discsFade, flexDirection: "row", alignItems: "center", gap: 8 }}>
+            {tool(`Playback speed, ${rate} times. Tap for the next speed`, nextRate, (
+              <Text style={{ color: rate === 1 ? "#fff" : colors.yellow, fontFamily: fonts.bold, fontSize: 13, fontVariant: ["tabular-nums"] }}>{rate}×</Text>
+            ), 48)}
+            {/* AirPlay's button is the system's own: it takes the press itself. */}
+            {Platform.OS === "ios" && tool("AirPlay", null, <VideoAirPlayButton tint="#ffffff" activeTint={colors.yellow} style={{ width: 26, height: 26 }} />)}
+            {tool("Picture in picture", () => { void viewRef.current?.startPictureInPicture().catch(() => undefined); }, <Ionicons name="albums-outline" size={19} color="#fff" />)}
+          </Animated.View>
+          {/* Over the bar: the time on the left, sound and full screen on
+              the right; the bar along the bottom. The buttons' right edge
+              lines up with the corner's. */}
+          <View pointerEvents="box-none" style={{ paddingLeft: 12 + edge.left, paddingRight: 12 + edge.right, paddingBottom: 2 + edge.bottom }}>
+            <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Animated.Text style={{ flex: 1, opacity: fade, color: "#fff", fontFamily: fonts.semi, fontSize: 12, fontVariant: ["tabular-nums"] }}>
+                {clock(shownTime)} <Text style={{ color: "#b9b9c4" }}>/ {clock(duration)}</Text>
+              </Animated.Text>
+              <Animated.View pointerEvents="box-none" style={{ opacity: discsFade, flexDirection: "row", gap: 8 }}>
+                {tool(muted ? "Turn the sound on" : "Turn the sound off", toggleMute, <Ionicons name={muted ? "volume-mute" : "volume-high"} size={19} color="#fff" />)}
+                {tool(fullscreen ? "Leave full screen" : "Full screen", onFullscreen, <Ionicons name={fullscreen ? "contract" : "expand"} size={19} color="#fff" />)}
+              </Animated.View>
+            </View>
+            <Animated.View style={{ opacity: fade }}>
             <View
               onLayout={(e) => setBarW(Math.max(1, e.nativeEvent.layout.width))}
               onStartShouldSetResponder={() => true}
@@ -172,28 +281,19 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onFullscr
               </View>
               <View style={{ position: "absolute", left: pct * barW - 6, width: 12, height: 12, borderRadius: 6, backgroundColor: colors.yellow }} />
             </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Text style={{ color: "#fff", fontFamily: fonts.semi, fontSize: 11.5, fontVariant: ["tabular-nums"] }}>
-                {clock(shownTime)} <Text style={{ color: "#b9b9c4" }}>/ {clock(duration)}</Text>
-              </Text>
-              <View style={{ flex: 1 }} />
-              <Pressable onPress={nextRate} hitSlop={6} accessibilityLabel={`Playback speed, ${rate} times. Tap for the next speed`} style={{ minWidth: 40, height: 32, alignItems: "center", justifyContent: "center" }}>
-                <Text style={{ color: rate === 1 ? "#fff" : colors.yellow, fontFamily: fonts.bold, fontSize: 12.5, fontVariant: ["tabular-nums"] }}>{rate}×</Text>
-              </Pressable>
-              {Platform.OS === "ios" && (
-                <View style={round(32)}>
-                  <VideoAirPlayButton tint="#ffffff" activeTint={colors.yellow} style={{ width: 26, height: 26 }} />
-                </View>
-              )}
-              <Pressable onPress={() => { void viewRef.current?.startPictureInPicture().catch(() => undefined); }} hitSlop={6} accessibilityLabel="Picture in picture" style={round(32)}>
-                <Ionicons name="albums-outline" size={18} color="#fff" />
-              </Pressable>
-              <Pressable onPress={onFullscreen} hitSlop={6} accessibilityLabel={fullscreen ? "Leave full screen" : "Full screen"} style={round(32)}>
-                <Ionicons name={fullscreen ? "contract" : "expand"} size={19} color="#fff" />
-              </Pressable>
-            </View>
-          </Animated.View>
+            </Animated.View>
+          </View>
         </View>
+      )}
+      {/* A double tap's count, on its side, clear of the middle buttons. */}
+      {jump && (
+        <Animated.View pointerEvents="none" style={[fill, { opacity: jumpFade, flexDirection: "row", alignItems: "center", justifyContent: jump.side < 0 ? "flex-start" : "flex-end", paddingHorizontal: 16 + (jump.side < 0 ? edge.left : edge.right) }]}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, height: 32, paddingHorizontal: 11, borderRadius: 16, backgroundColor: "#0e0e11", borderWidth: 1, borderColor: "#2a2a33" }}>
+            {jump.side < 0 && <Ionicons name="play-back" size={13} color="#fff" />}
+            <Text style={{ color: "#fff", fontFamily: fonts.semi, fontSize: 12.5, fontVariant: ["tabular-nums"] }}>{jump.total} s</Text>
+            {jump.side > 0 && <Ionicons name="play-forward" size={13} color="#fff" />}
+          </View>
+        </Animated.View>
       )}
     </Pressable>
   );

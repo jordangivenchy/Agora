@@ -23,7 +23,8 @@ import { SITE } from "./api";
 import { showToast } from "./toast";
 import { createPost, fetchCommunities, type Community } from "./communities";
 import { CommunityTile } from "./postCard";
-import { colors, fonts } from "./theme";
+import { fonts } from "./theme";
+import { DIM, FIELD, Grabber, MUTED, SHEET_STYLE, SheetHeader, TEXT } from "./sheetParts";
 import { NewRoomCard, type RoomPrefill } from "./newRoomSheet";
 import { CardSwitch, SheetModal } from "./sheetModal";
 export type { RoomPrefill };
@@ -45,6 +46,10 @@ const MenuCtx = createContext<{ open: boolean; close: () => void; items: CreateM
 export function CreateMenuHost() {
   const m = useContext(MenuCtx);
   return m ? <CreateMenu open={m.open} items={m.items} onClose={m.close} /> : null;
+}
+/** Whether the Create menu is up (the replay's floating video steps aside for it: replayDock.tsx). */
+export function useCreateMenuOpen(): boolean {
+  return useContext(MenuCtx)?.open ?? false;
 }
 export function useCreate(): CreateState {
   const v = useContext(Ctx);
@@ -122,7 +127,8 @@ export function CreateProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       <MenuCtx.Provider value={menuValue}>{children}</MenuCtx.Provider>
-      <SheetModal open={card.open} onClose={closeCard} kind="card" scrim="rgba(0,0,0,0.78)">
+      {/* Both are sheets from the bottom now (createCommunity.tsx, newRoomSheet.tsx). */}
+      <SheetModal open={card.open} onClose={closeCard} kind="bottom" scrim="rgba(0,0,0,0.78)">
         <CardSwitch
           current={card.which}
           render={(which) => which === "community"
@@ -134,7 +140,7 @@ export function CreateProvider({ children }: { children: ReactNode }) {
       {/* One sheet for both halves: a community picked, the list dissolves
           as the composer rises in its place, the scrim never leaving. Two
           sheets in turn left the bare page showing between them. */}
-      <SheetModal open={post.open} onClose={closePost}>
+      <SheetModal open={post.open} onClose={closePost} scrim="rgba(0,0,0,0.78)">
         <CardSwitch
           kind="bottom"
           current={postTo ? "write" : "pick"}
@@ -164,7 +170,7 @@ export function CreateProvider({ children }: { children: ReactNode }) {
                 }}
               />
             )
-            : <PostPlaces list={places} onPick={(to) => setPost({ open: true, to })} />}
+            : <PostPlaces list={places} onPick={(to) => setPost({ open: true, to })} onClose={closePost} />}
         />
       </SheetModal>
     </Ctx.Provider>
@@ -173,28 +179,34 @@ export function CreateProvider({ children }: { children: ReactNode }) {
 
 /* ── New post: where to ── */
 /* The first half of the Write a post sheet: the communities I can post
-   in. */
-function PostPlaces({ list, onPick }: { list: Community[] | null; onPick: (c: Community) => void }) {
+   in, in the create sheets' look (sheetParts.tsx) — the handle, a large
+   title and a round ×, the places as one filled list. */
+function PostPlaces({ list, onPick, onClose }: { list: Community[] | null; onPick: (c: Community) => void; onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const quiet = { color: DIM, fontFamily: fonts.body, fontSize: 14, paddingVertical: 12 } as const;
   return (
-    <View style={{ backgroundColor: colors.surface2, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderBottomWidth: 0, borderColor: "#23232b", paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12 + insets.bottom, maxHeight: Math.round(height * 0.7) }}>
-      <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 17 }}>New post</Text>
-      <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 13, marginTop: 2, marginBottom: 10 }}>Where does it go?</Text>
-      <ScrollView>
-        {list === null && <Text style={{ color: colors.faint, fontFamily: fonts.body, fontSize: 13, paddingVertical: 12 }}>Loading…</Text>}
-        {list?.length === 0 && <Text style={{ color: colors.faint, fontFamily: fonts.body, fontSize: 13, paddingVertical: 12 }}>Join a community first.</Text>}
-        {list?.map((c) => (
-          <Pressable key={c.id} onPress={() => onPick(c)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9, paddingHorizontal: 8, borderRadius: 10, backgroundColor: pressed ? "#1f1f26" : "transparent" })}>
-            <CommunityTile name={c.name} color={c.color} avatarUrl={c.avatar_url} size={30} />
-            <View style={{ flex: 1 }}>
-              {/* A profile's community is named for its owner, "@jordan", as the site shows it. */}
-              <Text style={{ color: colors.text, fontFamily: fonts.semi, fontSize: 14 }}>{c.name}</Text>
-              <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 11.5 }}>{c.kind === "profile" ? "your profile" : `${c.members} member${c.members === 1 ? "" : "s"}${c.joined ? " · joined" : ""}`}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={colors.faint} />
-          </Pressable>
-        ))}
+    <View style={[SHEET_STYLE, { paddingBottom: insets.bottom + 14, maxHeight: Math.round(height * 0.75) }]}>
+      <Grabber />
+      <SheetHeader title="New post" sub="Where does it go?" onClose={onClose} />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 4 }}>
+        {list === null && <Text style={quiet}>Loading…</Text>}
+        {list?.length === 0 && <Text style={quiet}>Join a community first.</Text>}
+        {!!list?.length && (
+          <View style={{ borderRadius: 14, backgroundColor: FIELD, overflow: "hidden" }}>
+            {list.map((c, i) => (
+              <Pressable key={c.id} onPress={() => onPick(c)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: pressed ? "#202027" : "transparent", borderTopWidth: i ? 1 : 0, borderTopColor: "rgba(255,255,255,0.05)" })}>
+                <CommunityTile name={c.name} color={c.color} avatarUrl={c.avatar_url} size={36} />
+                <View style={{ flex: 1 }}>
+                  {/* A profile's community is named for its owner, "@jordan", as the site shows it. */}
+                  <Text numberOfLines={1} style={{ color: TEXT, fontFamily: fonts.semi, fontSize: 15 }}>{c.name}</Text>
+                  <Text style={{ color: DIM, fontFamily: fonts.body, fontSize: 12.5, marginTop: 1 }}>{c.kind === "profile" ? "Your profile" : `${c.members} member${c.members === 1 ? "" : "s"}${c.joined ? " · joined" : ""}`}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={MUTED} />
+              </Pressable>
+            ))}
+          </View>
+        )}
       </ScrollView>
     </View>
   );
