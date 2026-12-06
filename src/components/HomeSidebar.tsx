@@ -290,10 +290,12 @@ export default function HomeSidebar({ activeId, onNavigate }: Props) {
             {tabs.slice(0, mid).map(tab)}
             {/* Centre action: the Create sheet (components/CreateMenu.tsx —
                 discussion, post or community). /?create=1 is the no-script
-                fallback. */}
-            <a
+                fallback; the click handler cancels it, so Link never routes
+                or prefetches it. */}
+            <Link
               className="mobile-tab mobile-tab-create"
               href="/?create=1"
+              prefetch={false}
               aria-label="Create"
               onClick={(e) => {
                 e.preventDefault();
@@ -305,7 +307,7 @@ export default function HomeSidebar({ activeId, onNavigate }: Props) {
                   <path d="M12 5v14M5 12h14" />
                 </svg>
               </span>
-            </a>
+            </Link>
             {tabs.slice(mid).map(tab)}
           </>
         );

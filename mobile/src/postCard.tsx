@@ -27,6 +27,7 @@ import { openPostMenu, startRepost, type PostHandlers } from "./postMenu";
 import { VerifiedMark } from "./verifiedMark";
 import { colors, fonts } from "./theme";
 import { felt } from "./haptics";
+import { rememberPost } from "./threadCache";
 
 export const META = "rgba(238,238,245,0.5)";
 export const CARD = { backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline, borderRadius: 14 } as const;
@@ -131,6 +132,8 @@ export function PostCard({ post: p, communityArt, showCommunity, full, large, on
   const menu = () => openPostMenu(p, handlers);
   const body = stripClipLink(p.body);
   const origBody = stripClipLink(p.orig_body);
+  /* The thread opens with this post already drawn (threadCache). */
+  const open = onOpen ? () => { rememberPost(p, communityArt); onOpen(); } : undefined;
   /* The repost's original, inside either card. */
   const repostBox = (big: boolean) => (
     <View style={{ marginTop: 8, padding: 10, borderRadius: 8, backgroundColor: colors.surface2, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline }}>
@@ -171,7 +174,7 @@ export function PostCard({ post: p, communityArt, showCommunity, full, large, on
   const openAuthor = felt(() => router.push({ pathname: "/u/[username]", params: { username: p.author_username } }));
   if (large && !full) {
     return (
-      <Pressable onPress={onOpen} onLongPress={menu} delayLongPress={350} style={({ pressed }) => [CARD, { marginBottom: 16, overflow: "hidden", opacity: pressed && onOpen ? 0.92 : 1 }]}>
+      <Pressable onPress={open} onLongPress={menu} delayLongPress={350} style={({ pressed }) => [CARD, { marginBottom: 16, overflow: "hidden", opacity: pressed && onOpen ? 0.92 : 1 }]}>
         <View style={{ padding: 14, paddingBottom: 12 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             {communityArt && (
@@ -215,7 +218,7 @@ export function PostCard({ post: p, communityArt, showCommunity, full, large, on
     );
   }
   return (
-    <Pressable onPress={onOpen} onLongPress={menu} delayLongPress={350} style={({ pressed }) => [CARD, { padding: 14, marginBottom: 12, opacity: pressed && onOpen ? 0.92 : 1 }]}>
+    <Pressable onPress={open} onLongPress={menu} delayLongPress={350} style={({ pressed }) => [CARD, { padding: 14, marginBottom: 12, opacity: pressed && onOpen ? 0.92 : 1 }]}>
       {/* One rail, not two: the picture with the score under it. The
           votes used to have a gutter of their own beside the tile, which
           cost a phone forty points of width and left the score floating

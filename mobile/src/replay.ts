@@ -8,6 +8,7 @@
    (bump_replay_view), and more recorded discussions to watch next. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseTimeline, type TimelineSpan } from "../../src/components/agora/hlsTimeline";
+import { FACT_CHECK_SELECT, readFactChecks, type FactCheck } from "../../src/lib/factCheck/verdicts";
 import type { CommentRow } from "./communities";
 
 export interface ReplayPerson { id: string; username: string; display_name: string | null; avatar_url: string | null }
@@ -29,6 +30,10 @@ export interface ReplayRoom {
   recording_url: string | null;
   recording_started_at: string | null;
   recording_ended_at: string | null;
+  /** When the recording deletes itself (30 days after the room ends). */
+  recording_expires_at?: string | null;
+  /** Set once it has: recording_url is null from then on. */
+  recording_deleted_at?: string | null;
   discussion_post_id: string | null;
   discussion_comment_count: number;
   /** The comments are also a thread in a community — someone made one. */
@@ -122,6 +127,8 @@ async function loadFallback(supabase: SupabaseClient, roomId: string): Promise<{
       recording_url: (r.recording_url as string | null) ?? null,
       recording_started_at: startedAt,
       recording_ended_at: (r.recording_ended_at as string | null) ?? null,
+      recording_expires_at: (r.recording_expires_at as string | null) ?? null,
+      recording_deleted_at: (r.recording_deleted_at as string | null) ?? null,
       discussion_post_id: (r.discussion_post_id as string | null) ?? null,
       discussion_comment_count: 0,
       discussion_listed: false,
@@ -165,6 +172,13 @@ export async function fetchReplay(supabase: SupabaseClient, roomId: string): Pro
     if (!tx && !hasPolished) lines = fb.lines;
   }
   return { room: room ? { ...room, replay_views: room.replay_views ?? views } : null, lines: lines.filter((l) => l && l.content) };
+}
+
+/** What was checked in the recording, in time order (only checked claims
+    are readable; none before the table exists). */
+export async function fetchFactChecks(supabase: SupabaseClient, roomId: string): Promise<FactCheck[]> {
+  const { data } = await supabase.from("recording_fact_checks").select(FACT_CHECK_SELECT).eq("room_id", roomId).order("offset_seconds", { ascending: true }).limit(200);
+  return readFactChecks(data);
 }
 
 /** The thread under the replay, newest first, as the site lists it. */

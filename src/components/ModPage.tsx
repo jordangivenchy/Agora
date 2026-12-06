@@ -10,11 +10,13 @@
    filtered client-side so the tab counts come for free. */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import RouteLoading from "@/components/RouteLoading";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import type { ModInitial, ModReport } from "@/lib/modData";
 import { sessionUser } from "@/lib/session";
+import { progressOnClick } from "@/lib/progress";
 
 type Report = ModReport;
 
@@ -136,12 +138,12 @@ export default function ModPage({ initial }: {
 
         {/* header */}
         <div className="flex items-center gap-3 mb-5 flex-wrap">
-          <a href="/" style={{
+          <Link href="/" onClick={progressOnClick} style={{
             background: "transparent", border: "0.5px solid #3a3a42", color: "#c0c0c8",
             borderRadius: 9, padding: "6px 12px", fontSize: 12, textDecoration: "none",
           }}>
             ← Home
-          </a>
+          </Link>
           <h1 className="m-0 text-[22px]" style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 800, color: "#f5f5f0" }}>
             Moderation
           </h1>

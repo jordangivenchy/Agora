@@ -57,6 +57,7 @@ import { useIsClient, useMediaQuery } from "@/lib/media";
 import { readNavUser } from "@/lib/navUserCache";
 import { BODY_MIN, NAME_MIN, cleanTextError } from "@/lib/cleanText";
 import VerifiedMark from "@/components/VerifiedMark";
+import "./communities-loading.css";
 
 interface Props {
   /** Always open as a route; false only when hosted as an overlay. */
@@ -233,6 +234,29 @@ function fmtWhen(iso: string | null): string {
   return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+/* One row of a post's ⋯ menu: the click stays in the menu, the menu
+   closes, then the action runs. */
+function PostMenuItem({ icon, label, onClose, onSelect, danger = false }: {
+  icon: IconName;
+  label: string;
+  onClose: () => void;
+  onSelect: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      role="menuitem"
+      onClick={(e) => { e.stopPropagation(); onClose(); onSelect(); }}
+      className="cursor-pointer text-left text-[12.5px] flex items-center gap-2 px-2.5 py-2 rounded-lg"
+      style={{ background: "transparent", border: "none", color: danger ? "#ff8a80" : "#e8e8ee", fontFamily: "inherit" }}
+      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+      onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+    >
+      <Icon name={icon} size={14} /> {label}
+    </button>
+  );
+}
+
 export default function CommunitiesPage({ open = true, onClose, onStartDiscussion: startDiscussion }: Props) {
   const router = useRouter();
   const pathname = usePathname();
@@ -297,7 +321,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   const [selected, setSelected] = useState<string>("all"); // 'all' | community id
   const [posts, setPosts] = useState<Post[]>([]);
   const [sort, setSort] = useState<"best" | "new" | "top">("best");
-  const [loadingPosts, setLoadingPosts] = useState(false);
+  /* The board and sort whose posts are on screen; any other is still loading. */
+  const [postsFor, setPostsFor] = useState<string | null>(null);
+  const loadingPosts = postsFor !== `${selected}|${sort}`;
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -314,6 +340,10 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   const [comments, setComments] = useState<Comment[]>([]);
   const [hasMoreComments, setHasMoreComments] = useState(false);
   const [loadingMoreComments, setLoadingMoreComments] = useState(false);
+  /* A thread just opened: its post is up, its first page of comments
+     isn't in yet. A small loader holds their place (not "No comments
+     yet", which used to show until they came). */
+  const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentText, setCommentText] = useState("");
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
@@ -432,100 +462,104 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
 
   /* ── loading ── */
 
-  const loadCommunities = useCallback(async () => {
-    const { data: auth } = await sessionUser(supabase);
-    const uid = auth?.user?.id ?? null;
-    setUserId(uid);
-    if (uid) {
-      /* Everyone has a u/ board to post on; made on first sight, idempotent. */
-      await supabase.rpc("ensure_profile_community").then(undefined, () => {});
-      supabase.from("users").select("verified").eq("id", uid).maybeSingle()
-        .then(({ data }) => setMeVerified(!!data?.verified));
-    }
-    const [commRes, tagRes, reqRes, muteRes, blockRes] = await Promise.all([
-      supabase
-        .from("communities")
-        .select("id, name, kind, color, description, rules, is_private, application_prompt, banner_url, avatar_url, bookmarks, community_members(user_id, role, favorite)"),
-      supabase.from("community_tags").select("id, community_id, name, color"),
-      uid
-        ? supabase.from("community_join_requests").select("community_id").eq("user_id", uid)
-        : Promise.resolve({ data: [] as { community_id: string }[] }),
-      uid
-        ? supabase.from("community_mutes").select("community_id").eq("user_id", uid)
-        : Promise.resolve({ data: [] as { community_id: string }[] }),
-      uid
-        ? supabase.from("community_blocks").select("community_id").eq("user_id", uid)
-        : Promise.resolve({ data: [] as { community_id: string }[] }),
-    ]);
-    setMyMutes(new Set(((muteRes.data ?? []) as { community_id: string }[]).map((m) => m.community_id)));
-    const blockedIds = new Set(((blockRes.data ?? []) as { community_id: string }[]).map((b) => b.community_id));
-    setMyBlocks(blockedIds);
-    const myRequests = new Set(
-      ((reqRes.data ?? []) as { community_id: string }[]).map((r) => r.community_id)
-    );
-    setCommunitiesLoaded(true);
-    setCommunities(
-      (commRes.data ?? []).map((c) => {
-        const members = (c.community_members ?? []) as { user_id: string; role: string; favorite?: boolean }[];
-        const mine = members.find((m) => m.user_id === uid);
-        return {
-          id: c.id,
-          name: c.name,
-          kind: c.kind,
-          color: c.color ?? "#4a9eff",
-          description: c.description ?? null,
-          rules: c.rules ?? null,
-          is_private: !!c.is_private,
-          application_prompt: c.application_prompt ?? null,
-          banner_url: c.banner_url ?? null,
-          avatar_url: c.avatar_url ?? null,
-          members: members.length,
-          joined: !!mine,
-          favorite: !!mine?.favorite,
-          bookmarks: safeBookmarks(c.bookmarks),
-          my_role: mine?.role ?? null,
-          requested: myRequests.has(c.id),
-          blocked: blockedIds.has(c.id),
-        };
-      })
-    );
-    const byCommunity: Record<string, Tag[]> = {};
-    for (const t of (tagRes.data ?? []) as Tag[]) {
-      (byCommunity[t.community_id] ??= []).push(t);
-    }
-    setTagsByCommunity(byCommunity);
+  /* Everything after the session check runs once it answers. */
+  const loadCommunities = useCallback(
+    () =>
+      sessionUser(supabase).then(async ({ data: auth }) => {
+        const uid = auth?.user?.id ?? null;
+        setUserId(uid);
+        if (uid) {
+          /* Everyone has a u/ board to post on; made on first sight, idempotent. */
+          await supabase.rpc("ensure_profile_community").then(undefined, () => {});
+          supabase.from("users").select("verified").eq("id", uid).maybeSingle()
+            .then(({ data }) => setMeVerified(!!data?.verified));
+        }
+        const [commRes, tagRes, reqRes, muteRes, blockRes] = await Promise.all([
+          supabase
+            .from("communities")
+            .select("id, name, kind, color, description, rules, is_private, application_prompt, banner_url, avatar_url, bookmarks, community_members(user_id, role, favorite)"),
+          supabase.from("community_tags").select("id, community_id, name, color"),
+          uid
+            ? supabase.from("community_join_requests").select("community_id").eq("user_id", uid)
+            : Promise.resolve({ data: [] as { community_id: string }[] }),
+          uid
+            ? supabase.from("community_mutes").select("community_id").eq("user_id", uid)
+            : Promise.resolve({ data: [] as { community_id: string }[] }),
+          uid
+            ? supabase.from("community_blocks").select("community_id").eq("user_id", uid)
+            : Promise.resolve({ data: [] as { community_id: string }[] }),
+        ]);
+        setMyMutes(new Set(((muteRes.data ?? []) as { community_id: string }[]).map((m) => m.community_id)));
+        const blockedIds = new Set(((blockRes.data ?? []) as { community_id: string }[]).map((b) => b.community_id));
+        setMyBlocks(blockedIds);
+        const myRequests = new Set(
+          ((reqRes.data ?? []) as { community_id: string }[]).map((r) => r.community_id)
+        );
+        setCommunitiesLoaded(true);
+        setCommunities(
+          (commRes.data ?? []).map((c) => {
+            const members = (c.community_members ?? []) as { user_id: string; role: string; favorite?: boolean }[];
+            const mine = members.find((m) => m.user_id === uid);
+            return {
+              id: c.id,
+              name: c.name,
+              kind: c.kind,
+              color: c.color ?? "#4a9eff",
+              description: c.description ?? null,
+              rules: c.rules ?? null,
+              is_private: !!c.is_private,
+              application_prompt: c.application_prompt ?? null,
+              banner_url: c.banner_url ?? null,
+              avatar_url: c.avatar_url ?? null,
+              members: members.length,
+              joined: !!mine,
+              favorite: !!mine?.favorite,
+              bookmarks: safeBookmarks(c.bookmarks),
+              my_role: mine?.role ?? null,
+              requested: myRequests.has(c.id),
+              blocked: blockedIds.has(c.id),
+            };
+          })
+        );
+        const byCommunity: Record<string, Tag[]> = {};
+        for (const t of (tagRes.data ?? []) as Tag[]) {
+          (byCommunity[t.community_id] ??= []).push(t);
+        }
+        setTagsByCommunity(byCommunity);
 
-    /* Rail: scheduled/live debates across the communities you joined —
-       hosted by the community, so they're labeled with its name. */
-    const joinedMeta = new Map(
-      (commRes.data ?? [])
-        .filter((c) => ((c.community_members ?? []) as { user_id: string }[]).some((m) => m.user_id === uid))
-        .map((c) => [c.id as string, { name: c.name as string, color: (c.color as string) ?? "#4a9eff" }])
-    );
-    if (joinedMeta.size === 0) {
-      setRailDebates([]);
-    } else {
-      const { data: rooms } = await supabase
-        .from("debate_rooms")
-        .select("id, motion, status, scheduled_start, community_id")
-        .in("community_id", [...joinedMeta.keys()])
-        .in("status", ["created", "scheduled", "live"])
-        .order("scheduled_start", { ascending: true })
-        .limit(8);
-      setRailDebates(
-        ((rooms ?? []) as (CommunityDebate & { community_id: string })[])
-          .map((r) => ({
-            ...r,
-            community_name: joinedMeta.get(r.community_id)?.name ?? "Community",
-            community_color: joinedMeta.get(r.community_id)?.color ?? "#4a9eff",
-          }))
-          // Live rooms first, then soonest scheduled.
-          .sort((a, b) =>
-            (b.status === "live" ? 1 : 0) - (a.status === "live" ? 1 : 0)
-            || (a.scheduled_start ?? "9999").localeCompare(b.scheduled_start ?? "9999"))
-      );
-    }
-  }, [supabase]);
+        /* Rail: scheduled/live debates across the communities you joined —
+           hosted by the community, so they're labeled with its name. */
+        const joinedMeta = new Map(
+          (commRes.data ?? [])
+            .filter((c) => ((c.community_members ?? []) as { user_id: string }[]).some((m) => m.user_id === uid))
+            .map((c) => [c.id as string, { name: c.name as string, color: (c.color as string) ?? "#4a9eff" }])
+        );
+        if (joinedMeta.size === 0) {
+          setRailDebates([]);
+        } else {
+          const { data: rooms } = await supabase
+            .from("debate_rooms")
+            .select("id, motion, status, scheduled_start, community_id")
+            .in("community_id", [...joinedMeta.keys()])
+            .in("status", ["created", "scheduled", "live"])
+            .order("scheduled_start", { ascending: true })
+            .limit(8);
+          setRailDebates(
+            ((rooms ?? []) as (CommunityDebate & { community_id: string })[])
+              .map((r) => ({
+                ...r,
+                community_name: joinedMeta.get(r.community_id)?.name ?? "Community",
+                community_color: joinedMeta.get(r.community_id)?.color ?? "#4a9eff",
+              }))
+              // Live rooms first, then soonest scheduled.
+              .sort((a, b) =>
+                (b.status === "live" ? 1 : 0) - (a.status === "live" ? 1 : 0)
+                || (a.scheduled_start ?? "9999").localeCompare(b.scheduled_start ?? "9999"))
+          );
+        }
+      }),
+    [supabase]
+  );
 
   /* The posts/comments RPCs don't return avatars; fetch them per author id
      once and cache — profile photos then appear next to every author name. */
@@ -570,23 +604,24 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   const FEED_PAGE = 50;
   const COMMENT_PAGE = 60;
 
-  const loadPosts = useCallback(async () => {
+  /* Loading is read off which board's posts are on screen (postsFor). */
+  const loadPosts = useCallback(() => {
     const key = `${selected}|${sort}`;
     feedKeyRef.current = key;
-    setLoadingPosts(true);
-    const { data, error: err } = await supabase.rpc("get_community_posts", {
+    return supabase.rpc("get_community_posts", {
       p_community: selected === "all" ? null : selected,
       p_sort: sort,
       p_limit: FEED_PAGE,
+    }).then(({ data, error: err }) => {
+      if (feedKeyRef.current !== key) return; // a newer request superseded this one
+      setPostsFor(key);
+      if (err) { setError(err.message); return; }
+      setError(null);
+      const rows = (data ?? []) as Post[];
+      setPosts(rows);
+      setHasMore(rows.length === FEED_PAGE);
+      fetchAvatars(rows.map((p) => p.author_id));
     });
-    if (feedKeyRef.current !== key) return; // a newer request superseded this one
-    setLoadingPosts(false);
-    if (err) { setError(err.message); return; }
-    setError(null);
-    const rows = (data ?? []) as Post[];
-    setPosts(rows);
-    setHasMore(rows.length === FEED_PAGE);
-    fetchAvatars(rows.map((p) => p.author_id));
   }, [supabase, selected, sort, fetchAvatars]);
 
   /* Next page, appended. Offset-based — fine at this scale; duplicate
@@ -621,6 +656,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     if (openPostIdRef.current !== postId) return; // user moved on
     const rows = (data ?? []) as Comment[];
     localRootIdsRef.current = new Set();
+    setCommentsLoading(false);
     setComments(rows);
     setHasMoreComments(rows.filter((c) => !c.parent_id).length === COMMENT_PAGE);
     fetchAvatars(rows.map((c) => c.author_id));
@@ -653,24 +689,28 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   }, [supabase, comments, loadingMoreComments, fetchAvatars]);
 
   /* Resolve a deep-linked comment once the thread is in. Pages through
-     the server roots until it's found or the thread is exhausted. */
+     the server roots until it's found or the thread is exhausted. The
+     state it settles is set just after this pass (queueMicrotask, as the
+     route reader below does). */
   const deepLinkTriesRef = useRef(0);
   useEffect(() => {
     if (!openPost || !pendingCommentId) return;
     if (comments.length === 0 && !hasMoreComments) return; // still loading first page
     const hit = comments.find((c) => c.id === pendingCommentId);
     if (hit) {
-      setPendingCommentId(null);
       deepLinkTriesRef.current = 0;
       /* Expand any collapsed ancestor so the target is actually visible. */
       const byId = new Map(comments.map((c) => [c.id, c]));
       const ancestors: string[] = [];
       let cur = hit.parent_id ? byId.get(hit.parent_id) : undefined;
       while (cur) { ancestors.push(cur.id); cur = cur.parent_id ? byId.get(cur.parent_id) : undefined; }
-      if (ancestors.length) setCollapsed((prev) => {
-        const next = new Set(prev); ancestors.forEach((a) => next.delete(a)); return next;
+      queueMicrotask(() => {
+        setPendingCommentId(null);
+        if (ancestors.length) setCollapsed((prev) => {
+          const next = new Set(prev); ancestors.forEach((a) => next.delete(a)); return next;
+        });
+        setFlashCommentId(hit.id);
       });
-      setFlashCommentId(hit.id);
       /* The panel scrolls itself to the top when a post opens; land the
          scroll after that settles, then once more for late layout
          (images, avatar fetches). */
@@ -682,9 +722,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     }
     if (hasMoreComments && !loadingMoreComments && deepLinkTriesRef.current < 20) {
       deepLinkTriesRef.current += 1;
-      loadMoreComments();
+      queueMicrotask(loadMoreComments);
     } else if (!hasMoreComments) {
-      setPendingCommentId(null);
+      queueMicrotask(() => setPendingCommentId(null));
       deepLinkTriesRef.current = 0;
     }
   }, [openPost, pendingCommentId, comments, hasMoreComments, loadingMoreComments, loadMoreComments]);
@@ -717,6 +757,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     backTargetRef.current = selected;
     setOpenPost(p);
     setComments([]);
+    setCommentsLoading(true);
     setHasMoreComments(false);
     setLoadingMoreComments(false);
     localRootIdsRef.current = new Set();
@@ -731,6 +772,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     openPostIdRef.current = null;
     setOpenPost(null);
     setComments([]);
+    setCommentsLoading(false);
     setHasMoreComments(false);
     setLoadingMoreComments(false);
     localRootIdsRef.current = new Set();
@@ -740,37 +782,41 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
 
   /* Community header extras: the mod team (public, for the About card),
      plus join requests and the member list for mods/owners. */
-  const loadCommunityExtras = useCallback(async (communityId: string, isMod: boolean, isOwner: boolean) => {
-    const { data: modRows } = await supabase
-      .from("community_members")
-      .select("user_id, role, user:users!user_id(username, display_name, avatar_url)")
-      .eq("community_id", communityId)
-      .in("role", ["owner", "moderator"]);
-    setRailMods(
-      ((modRows ?? []) as unknown as Member[])
-        .sort((a, b) => (a.role === "owner" ? -1 : 0) - (b.role === "owner" ? -1 : 0))
-    );
-    if (isMod) {
-      const { data: reqs } = await supabase
-        .from("community_join_requests")
-        .select("user_id, created_at, message, user:users!user_id(username, display_name, avatar_url)")
-        .eq("community_id", communityId);
-      setJoinRequests((reqs ?? []) as unknown as JoinRequest[]);
-    } else {
-      setJoinRequests([]);
-    }
-    // Every mod sees the member list; promoting/demoting stays owner-only
-    // (set_community_role enforces that server-side regardless).
-    if (isMod) {
-      const { data: mems } = await supabase
+  const loadCommunityExtras = useCallback(
+    (communityId: string, isMod: boolean, isOwner: boolean) =>
+      supabase
         .from("community_members")
         .select("user_id, role, user:users!user_id(username, display_name, avatar_url)")
-        .eq("community_id", communityId);
-      setMembersList((mems ?? []) as unknown as Member[]);
-    } else {
-      setMembersList([]);
-    }
-  }, [supabase]);
+        .eq("community_id", communityId)
+        .in("role", ["owner", "moderator"])
+        .then(async ({ data: modRows }) => {
+          setRailMods(
+            ((modRows ?? []) as unknown as Member[])
+              .sort((a, b) => (a.role === "owner" ? -1 : 0) - (b.role === "owner" ? -1 : 0))
+          );
+          if (isMod) {
+            const { data: reqs } = await supabase
+              .from("community_join_requests")
+              .select("user_id, created_at, message, user:users!user_id(username, display_name, avatar_url)")
+              .eq("community_id", communityId);
+            setJoinRequests((reqs ?? []) as unknown as JoinRequest[]);
+          } else {
+            setJoinRequests([]);
+          }
+          // Every mod sees the member list; promoting/demoting stays owner-only
+          // (set_community_role enforces that server-side regardless).
+          if (isMod) {
+            const { data: mems } = await supabase
+              .from("community_members")
+              .select("user_id, role, user:users!user_id(username, display_name, avatar_url)")
+              .eq("community_id", communityId);
+            setMembersList((mems ?? []) as unknown as Member[]);
+          } else {
+            setMembersList([]);
+          }
+        }),
+    [supabase]
+  );
 
   useEffect(() => { if (open) loadCommunities(); }, [open, loadCommunities]);
   useEffect(() => { if (open) loadPosts(); }, [open, loadPosts]);
@@ -786,24 +832,35 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
      About card's description also re-collapses. */
   const [aboutExpanded, setAboutExpanded] = useState(false);
   const [rulesExpanded, setRulesExpanded] = useState(false);
-  useEffect(() => {
+  const [boardShown, setBoardShown] = useState(selected);
+  if (selected !== boardShown) {
+    setBoardShown(selected);
     setComposing(false);
     setNewTagId("");
     setAboutExpanded(false);
     setRulesExpanded(false);
-  }, [selected]);
+  }
 
-  useEffect(() => {
+  /* The mod sheet closes on a switch and its drafts follow the board shown
+     (and the viewer's role in it) — settled during render; the header
+     extras load after. */
+  const extrasKey = `${open}|${selectedCommunity?.id ?? ""}|${selectedCommunity?.my_role ?? ""}`;
+  const [extrasFor, setExtrasFor] = useState<string | null>(null);
+  if (extrasKey !== extrasFor) {
+    setExtrasFor(extrasKey);
     setModOpen(false);
     if (open && selectedCommunity) {
-      const isMod = selectedCommunity.my_role === "owner" || selectedCommunity.my_role === "moderator";
-      loadCommunityExtras(selectedCommunity.id, isMod, selectedCommunity.my_role === "owner");
       setDraftDescription(selectedCommunity.description ?? "");
       setDraftRules(selectedCommunity.rules ?? "");
       setDraftBookmarks(formatBookmarks(selectedCommunity.bookmarks));
       setDraftPrivate(selectedCommunity.is_private);
       setDraftAppPrompt(selectedCommunity.application_prompt ?? "");
     }
+  }
+  useEffect(() => {
+    if (!open || !selectedCommunity) return;
+    const isMod = selectedCommunity.my_role === "owner" || selectedCommunity.my_role === "moderator";
+    loadCommunityExtras(selectedCommunity.id, isMod, selectedCommunity.my_role === "owner");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, selectedCommunity?.id, selectedCommunity?.my_role]);
 
@@ -862,12 +919,13 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
       document.removeEventListener("agora:open-community", onOpenCommunity);
     };
   }, []);
-  useEffect(() => {
-    if (!pendingSlug || !communitiesLoaded) return;
+  /* A board slug from the address resolves once the list is in — settled
+     during render, before the address-bar sync below sees it. */
+  if (pendingSlug && communitiesLoaded) {
     const hit = findCommunityBySlug(pendingSlug, communities);
     setPendingSlug(null);
     setSelected(hit ? hit.id : "all");
-  }, [pendingSlug, communitiesLoaded, communities]);
+  }
 
   /* Keep the address bar on the board/post being shown. Pushes only when
      the desired path changes and differs from the bar, so popstate-driven
@@ -933,18 +991,22 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, pathname]);
+  /* A deep-linked post opens once the board's posts are in. Its state is
+     settled just after this pass, as the route reader above does. */
   useEffect(() => {
     if (!open || !pendingPostId || loadingPosts) return;
     const hit = posts.find((p) => p.id === pendingPostId);
     if (hit) {
-      openPostDetail(hit);
-      setPendingPostId(null);
+      queueMicrotask(() => {
+        openPostDetail(hit);
+        setPendingPostId(null);
+      });
       return;
     }
     /* Older than the loaded page — fetch the single post via RPC, which
        returns the same row shape as the feed (real score/my_vote/counts). */
     const id = pendingPostId;
-    setPendingPostId(null);
+    queueMicrotask(() => setPendingPostId(null));
     resolvingPostRef.current = true;
     (async () => {
       const { data } = await supabase.rpc("get_community_post", { p_post: id });
@@ -1591,18 +1653,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   /* Under a post: comments · Share · Repost, then a ⋯ menu holding the
      owner / mod actions (pin, delete) — those don't belong in the main
      row next to Share. The row swallows clicks so the card doesn't open. */
-  const postMenuItem = (icon: IconName, label: string, run: () => void, danger = false) => (
-    <button
-      role="menuitem"
-      onClick={(e) => { e.stopPropagation(); setPostMenu(null); run(); }}
-      className="cursor-pointer text-left text-[12.5px] flex items-center gap-2 px-2.5 py-2 rounded-lg"
-      style={{ background: "transparent", border: "none", color: danger ? "#ff8a80" : "#e8e8ee", fontFamily: "inherit" }}
-      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
-      onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
-    >
-      <Icon name={icon} size={14} /> {label}
-    </button>
-  );
+  const closePostMenu = () => setPostMenu(null);
   const postActions = (p: Post, inDetail: boolean) => {
     const canPin = canModerate(p.community_id);
     const canDelete = p.author_id === userId || canModerate(p.community_id);
@@ -1664,10 +1715,10 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                     boxShadow: "0 16px 48px rgba(0,0,0,0.5)", padding: 6, gap: 1,
                   }}
                 >
-                  {p.author_id === userId && postMenuItem("pencil", "Edit post", () => startEdit(p))}
-                  {siteMod && postMenuItem("star", p.featured_at ? "Remove from home" : "Feature on home", () => toggleFeatured(p))}
-                  {canPin && postMenuItem("pin", p.pinned_at ? "Unpin post" : "Pin post", () => togglePostPin(p))}
-                  {canDelete && postMenuItem("trash", p.author_id === userId ? "Delete post" : "Remove post (mod)", () => deletePost(p), true)}
+                  {p.author_id === userId && <PostMenuItem icon="pencil" label="Edit post" onClose={closePostMenu} onSelect={() => startEdit(p)} />}
+                  {siteMod && <PostMenuItem icon="star" label={p.featured_at ? "Remove from home" : "Feature on home"} onClose={closePostMenu} onSelect={() => toggleFeatured(p)} />}
+                  {canPin && <PostMenuItem icon="pin" label={p.pinned_at ? "Unpin post" : "Pin post"} onClose={closePostMenu} onSelect={() => togglePostPin(p)} />}
+                  {canDelete && <PostMenuItem icon="trash" label={p.author_id === userId ? "Delete post" : "Remove post (mod)"} onClose={closePostMenu} onSelect={() => deletePost(p)} danger />}
                 </div>
               </>,
               document.body,
@@ -1895,9 +1946,17 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
 
   const sheetItems = (): SheetItem[] => {
     if (!sheet) return [];
+    /* Built as one list (no push): the actions only run from the sheet. */
     if (sheet.kind === "comment") {
       const c = sheet.comment;
-      const items: SheetItem[] = [
+      const modHere = !!openPost && canModerate(openPost.community_id);
+      const pin: SheetItem[] = !c.parent_id && modHere
+        ? [{ icon: "pin", label: c.pinned_at ? "Unpin" : "Pin", run: () => { void togglePin(c); } }]
+        : [];
+      const remove: SheetItem[] = c.author_id === userId || modHere
+        ? [{ icon: "trash", label: c.author_id === userId ? "Delete" : "Remove (mod)", run: () => { void deleteComment(c); }, danger: true }]
+        : [];
+      return [
         { icon: "message-circle", label: "Reply", run: () => {
           if (!requireAuth()) return;
           setCollapsed((prev) => { if (!prev.has(c.id)) return prev; const n = new Set(prev); n.delete(c.id); return n; });
@@ -1906,17 +1965,24 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         { icon: "copy", label: "Copy text", run: () => { void navigator.clipboard?.writeText(c.body); } },
         { icon: "share", label: "Copy link", run: () => { void shareComment(c); } },
         { icon: collapsed.has(c.id) ? "chevron-down" : "chevron-up", label: collapsed.has(c.id) ? "Show comment" : "Hide comment", run: () => toggleCollapse(c.id) },
+        ...pin,
+        ...remove,
       ];
-      if (!c.parent_id && openPost && canModerate(openPost.community_id)) {
-        items.push({ icon: "pin", label: c.pinned_at ? "Unpin" : "Pin", run: () => { void togglePin(c); } });
-      }
-      if (c.author_id === userId || (openPost && canModerate(openPost.community_id))) {
-        items.push({ icon: "trash", label: c.author_id === userId ? "Delete" : "Remove (mod)", run: () => { void deleteComment(c); }, danger: true });
-      }
-      return items;
     }
     const p = sheet.post;
-    const items: SheetItem[] = [
+    const mine = p.author_id === userId;
+    const modHere = canModerate(p.community_id);
+    const edit: SheetItem[] = mine ? [{ icon: "pencil", label: "Edit post", run: () => startEdit(p) }] : [];
+    const feature: SheetItem[] = siteMod
+      ? [{ icon: "star", label: p.featured_at ? "Remove from home" : "Feature on home", run: () => { void toggleFeatured(p); } }]
+      : [];
+    const pin: SheetItem[] = modHere
+      ? [{ icon: "pin", label: p.pinned_at ? "Unpin post" : "Pin post", run: () => { void togglePostPin(p); } }]
+      : [];
+    const remove: SheetItem[] = mine || modHere
+      ? [{ icon: "trash", label: mine ? "Delete post" : "Remove post (mod)", run: () => { void deletePost(p); }, danger: true }]
+      : [];
+    return [
       { icon: "share", label: "Copy link", run: () => { void sharePost(p); } },
       { icon: "repeat", label: "Repost", run: () => {
         if (!requireAuth()) return;
@@ -1926,14 +1992,11 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         setRepostCommunity(options[0]?.id ?? "");
       } },
       { icon: "copy", label: "Copy text", run: () => { void navigator.clipboard?.writeText([p.title, p.body].filter(Boolean).join("\n\n")); } },
+      ...edit,
+      ...feature,
+      ...pin,
+      ...remove,
     ];
-    if (p.author_id === userId) items.push({ icon: "pencil", label: "Edit post", run: () => startEdit(p) });
-    if (siteMod) items.push({ icon: "star", label: p.featured_at ? "Remove from home" : "Feature on home", run: () => { void toggleFeatured(p); } });
-    if (canModerate(p.community_id)) items.push({ icon: "pin", label: p.pinned_at ? "Unpin post" : "Pin post", run: () => { void togglePostPin(p); } });
-    if (p.author_id === userId || canModerate(p.community_id)) {
-      items.push({ icon: "trash", label: p.author_id === userId ? "Delete post" : "Remove post (mod)", run: () => { void deletePost(p); }, danger: true });
-    }
-    return items;
   };
 
   return (
@@ -2739,7 +2802,11 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                     </span>
                   </div>
                 )}
-                {commentTree.roots.length === 0 ? (
+                {commentTree.roots.length === 0 && commentsLoading ? (
+                  <div className="cm-comments-loading" role="status" aria-label="Loading comments">
+                    <span className="cm-spinner" />
+                  </div>
+                ) : commentTree.roots.length === 0 ? (
                   <p className="text-[12px] text-center py-6" style={{ color: "rgba(238,238,245,0.5)" }}>
                     No comments yet — start the discussion.
                   </p>
@@ -3507,7 +3574,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
             </p>
             {communities.filter((c) => c.joined && c.id !== repostFor.community_id).length === 0 ? (
               <p className="m-0 text-[12px]" style={{ color: "rgba(238,238,245,0.55)" }}>
-                Join another community first — reposts land in a community you're a member of.
+                Join another community first — reposts land in a community you&apos;re a member of.
               </p>
             ) : (
               <>

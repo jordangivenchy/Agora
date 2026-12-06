@@ -68,6 +68,13 @@ function anchored(spans: TimelineSpan[], startedAtMs: number): TimelineSpan[] {
   return spans.map((s) => ({ ...s, wall: s.wall - shift }));
 }
 
+/** Where the video ends, in video seconds; null without a playlist. A
+    line timed past it has nothing to play. */
+export function timelineEnd(spans: TimelineSpan[]): number | null {
+  const last = spans[spans.length - 1];
+  return last ? last.video + last.duration : null;
+}
+
 /** A transcript offset (seconds from recording_started_at) → video seconds.
     A moment between parts lands on the next part's first frame. */
 export function videoTime(spans: TimelineSpan[], startedAtMs: number, offsetSeconds: number): number {

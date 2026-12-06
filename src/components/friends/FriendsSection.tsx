@@ -85,29 +85,33 @@ export default function FriendsSection({ container, sidebar }: Props) {
     return () => sidebar.classList.remove("friends-overlay-open");
   }, [sidebar, open, closing]);
 
-  const load = useCallback(async () => {
-    const { data: auth } = await sessionUser(supabase);
-    const uid = auth?.user?.id ?? null;
-    setMe(uid);
-    if (!uid) return;
-    const [friendsRes, favRes, followersRes] = await Promise.all([
-      supabase.rpc("get_friends"),
-      supabase.from("user_favorites").select("favorite_id"),
-      supabase
-        .from("user_follows")
-        .select("follower:users!follower_id(id, username, display_name, avatar_url)")
-        .eq("following_id", uid),
-    ]);
-    const fr = (friendsRes.data ?? []) as FriendRow[];
-    setFriends(fr);
-    setFavorites(new Set(((favRes.data ?? []) as { favorite_id: string }[]).map((f) => f.favorite_id)));
-    const friendIds = new Set(fr.map((f) => f.id));
-    setFollowsMe(
-      ((followersRes.data ?? []) as unknown as { follower: FriendRow | null }[])
-        .map((r) => r.follower)
-        .filter((u): u is FriendRow => !!u && !friendIds.has(u.id))
-    );
-  }, [supabase]);
+  const load = useCallback(
+    () =>
+      sessionUser(supabase).then(({ data: auth }) => {
+        const uid = auth?.user?.id ?? null;
+        setMe(uid);
+        if (!uid) return;
+        return Promise.all([
+          supabase.rpc("get_friends"),
+          supabase.from("user_favorites").select("favorite_id"),
+          supabase
+            .from("user_follows")
+            .select("follower:users!follower_id(id, username, display_name, avatar_url)")
+            .eq("following_id", uid),
+        ]).then(([friendsRes, favRes, followersRes]) => {
+          const fr = (friendsRes.data ?? []) as FriendRow[];
+          setFriends(fr);
+          setFavorites(new Set(((favRes.data ?? []) as { favorite_id: string }[]).map((f) => f.favorite_id)));
+          const friendIds = new Set(fr.map((f) => f.id));
+          setFollowsMe(
+            ((followersRes.data ?? []) as unknown as { follower: FriendRow | null }[])
+              .map((r) => r.follower)
+              .filter((u): u is FriendRow => !!u && !friendIds.has(u.id))
+          );
+        });
+      }),
+    [supabase]
+  );
 
   useEffect(() => {
     load();
@@ -116,13 +120,16 @@ export default function FriendsSection({ container, sidebar }: Props) {
     if (open) load();
   }, [open, load]);
 
+  /* Results belong to a query long enough to search; a shorter one clears them. */
+  const changeQuery = useCallback((q: string) => {
+    setQuery(q);
+    if (q.trim().length < 2) setSearchResults([]);
+  }, []);
+
   /* Add-friend search (any user, friends filtered out). */
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 2 || !me) {
-      setSearchResults([]);
-      return;
-    }
+    if (q.length < 2 || !me) return;
     const t = setTimeout(async () => {
       const { data } = await supabase
         .from("users")
@@ -141,10 +148,10 @@ export default function FriendsSection({ container, sidebar }: Props) {
       setBusy(u.id);
       await supabase.rpc("follow_user", { p_target: u.id });
       setBusy(null);
-      setQuery("");
+      changeQuery("");
       load();
     },
-    [supabase, load]
+    [supabase, load, changeQuery]
   );
 
 
@@ -187,7 +194,7 @@ export default function FriendsSection({ container, sidebar }: Props) {
           <FriendsOverlay
             friendCount={friends.length}
             query={query}
-            onQueryChange={setQuery}
+            onQueryChange={changeQuery}
             onClose={close}
             closing={closing}
             online={onlineRows}

@@ -1,0 +1,273 @@
+/* Fact checks on the replay page (FactChecks.tsx). No tinted boxes
+   anywhere (Jordan, 2026-11-15): a verdict is its colour on the text,
+   the card over the video is solid near-black, and nothing is filled
+   in behind what's playing. */
+
+/* The verdict: a dot and the word in its colour, nothing behind it. */
+.fc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.fc-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* Over the picture: top left, clear of the controls along the bottom. */
+.fc-overlay {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  width: min(360px, calc(100% - 24px));
+  padding: 10px 12px 9px;
+  border-radius: 12px;
+  border: 0.5px solid #2c2c34;
+  background: #0b0b0d;
+  color: #e5e5ec;
+  text-align: left;
+  animation: fc-in 0.22s ease;
+}
+@keyframes fc-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fc-overlay { animation: none; }
+}
+.fc-overlay-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fc-kicker {
+  flex: 1;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8b8b94;
+}
+.fc-overlay-x {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #9a9aa6;
+  cursor: pointer;
+}
+.fc-overlay-x:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.fc-overlay-claim {
+  margin: 7px 0 0;
+  padding: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #f0f0f2;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.fc-overlay-more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #9a9aa6;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.fc-overlay-more > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.fc-overlay-why {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: #e5e5ec;
+  font-weight: 600;
+}
+.fc-overlay-more:hover .fc-overlay-why { color: #fff; }
+/* A phone's player is too small for the whole card: the verdict and claim only. */
+@media (max-width: 520px) {
+  .fc-overlay { top: 8px; left: 8px; width: calc(100% - 16px); padding: 8px 10px; }
+  .fc-overlay-claim { -webkit-line-clamp: 2; font-size: 12.5px; }
+  .fc-overlay-more { display: none; }
+}
+
+/* The side panel's tabs. */
+.dr-tabs {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.dr-tab {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 0;
+  background: #1c1c22;
+  color: #c9c9d4;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dr-tab:hover { background: #26262e; }
+.dr-tab.is-on { background: #ffb700; color: #1a0e00; }
+
+.fc-list {
+  overflow-y: auto;
+  max-height: min(62vh, 640px);
+  padding: 6px 0;
+}
+@media (min-width: 1000px) {
+  .dr-panel-body .fc-list {
+    position: absolute;
+    inset: 0;
+    max-height: none;
+  }
+}
+.fc-item {
+  padding: 12px 14px;
+  border-left: 2px solid transparent;
+  border-bottom: 0.5px solid #1f1f26;
+}
+.fc-item:last-of-type { border-bottom: 0; }
+.fc-item.current {
+  border-left-color: #ffb700;
+}
+.fc-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fc-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: #1c1c22;
+  color: #c9c9d4;
+  font: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.fc-time:hover { background: #26262e; color: #fff; }
+.fc-time.is-static { cursor: default; background: transparent; color: #7f7f89; }
+.fc-claim {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: #f0f0f2;
+}
+.fc-quote {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #9a9aa6;
+}
+.fc-quote-who { color: #c9c9d4; font-weight: 600; }
+.fc-why {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #e5e5ec;
+}
+.fc-sources {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fc-sources li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+.fc-sources a {
+  color: #8fb8ff;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.fc-sources a:hover { text-decoration: underline; }
+.fc-host { color: #6b6b78; flex-shrink: 0; }
+/* In the transcript: the quoted words underlined in the verdict's colour,
+   and under the line, the verdict, why, and the sources — plain text on
+   the page, no box. */
+.fc-said {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.fc-inline {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #b4b4be;
+}
+.fc-inline + .fc-inline { margin-top: 4px; }
+.fc-inline-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 7px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.fc-inline-src {
+  margin-left: 8px;
+  color: #8fb8ff;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.fc-inline-src:hover { text-decoration: underline; }
+
+.fc-note {
+  margin: 0;
+  padding: 10px 14px 12px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #7f7f89;
+  border-top: 0.5px solid #2c2c34;
+}

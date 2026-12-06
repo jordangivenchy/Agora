@@ -566,17 +566,24 @@ function ModerationPanel({
 }) {
   const supabase = createClient();
   const [data, setData] = useState<ModData | null>(null);
+  /* Whether the suspension still runs, read when the record arrives. */
+  const [suspended, setSuspended] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    const { data: d, error: e } = await supabase.rpc("mod_get_user_moderation", {
-      p_user: target.userId,
-    });
-    if (e) setError(e.message);
-    else setData(d as ModData);
-  }, [supabase, target.userId]);
+  const load = useCallback(
+    () =>
+      supabase.rpc("mod_get_user_moderation", {
+        p_user: target.userId,
+      }).then(({ data: d, error: e }) => {
+        if (e) { setError(e.message); return; }
+        const record = d as ModData;
+        setData(record);
+        setSuspended(!!record.suspended_until && new Date(record.suspended_until).getTime() > Date.now());
+      }),
+    [supabase, target.userId]
+  );
 
   useEffect(() => {
     load();
@@ -601,9 +608,6 @@ function ModerationPanel({
     await supabase.rpc("mod_unsuspend_user", { p_user: target.userId });
     load();
   }
-
-  const suspended =
-    data?.suspended_until && new Date(data.suspended_until).getTime() > Date.now();
 
   return (
     <div

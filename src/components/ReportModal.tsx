@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Icon } from "@/components/icons";
 import { createClient } from "@/lib/supabase-browser";
 import useEscapeClose from "@/lib/useEscapeClose";
@@ -42,15 +42,17 @@ export default function ReportModal({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  // Fresh form every time a new target opens.
-  useEffect(() => {
+  // Fresh form every time a new target opens (settled during render, before it paints).
+  const [formFor, setFormFor] = useState(target);
+  if (target !== formFor) {
+    setFormFor(target);
     if (target) {
       setReason(null);
       setDescription("");
       setError(null);
       setDone(false);
     }
-  }, [target]);
+  }
 
   if (!target) return null;
 

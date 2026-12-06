@@ -187,14 +187,24 @@ function EmptyState() {
   );
 }
 
-/* Shared: remember arrival order so sorts are stable across renders. */
-function useJoinOrder(tiles: LayoutTile[]) {
-  const orderRef = useRef<Map<string, number>>(new Map());
-  const seqRef = useRef(0);
+/* Shared: remember arrival order so sorts are stable across renders. A
+   tile seen for the first time takes the next number. The map only grows,
+   and is replaced rather than changed when it does: React re-renders
+   with the new one before anything is shown. */
+function withArrivals(order: ReadonlyMap<string, number>, tiles: LayoutTile[]): Map<string, number> | null {
+  let next: Map<string, number> | null = null;
   for (const t of tiles) {
-    if (!orderRef.current.has(t.key)) orderRef.current.set(t.key, seqRef.current++);
+    if ((next ?? order).has(t.key)) continue;
+    next ??= new Map(order);
+    next.set(t.key, next.size);
   }
-  return useCallback((k: string) => orderRef.current.get(k) ?? Number.MAX_SAFE_INTEGER, []);
+  return next;
+}
+function useJoinOrder(tiles: LayoutTile[]) {
+  const [order, setOrder] = useState<ReadonlyMap<string, number>>(() => withArrivals(new Map(), tiles) ?? new Map());
+  const grown = withArrivals(order, tiles);
+  if (grown) setOrder(grown);
+  return useCallback((k: string) => order.get(k) ?? Number.MAX_SAFE_INTEGER, [order]);
 }
 
 /* ── Gallery ─────────────────────────────────────────────────────────── */

@@ -76,16 +76,20 @@ export default function FeedRail({ userId }: { userId: string | null }) {
   const [topics, setTopics] = useState<RailTopic[]>([]);
   const [upcoming, setUpcoming] = useState<Upcoming[]>([]);
 
-  const loadLive = useCallback(async () => {
-    const { data } = await supabase
-      .from("debate_rooms")
-      .select("id, motion, viewer_count, host:users!debate_rooms_host_id_fkey(id, username, display_name, avatar_url)")
-      .eq("status", "live")
-      .eq("is_private", false)
-      .order("viewer_count", { ascending: false })
-      .limit(4);
-    setLive((data as unknown as LiveRoom[]) ?? []);
-  }, [supabase]);
+  const loadLive = useCallback(
+    () =>
+      supabase
+        .from("debate_rooms")
+        .select("id, motion, viewer_count, host:users!debate_rooms_host_id_fkey(id, username, display_name, avatar_url)")
+        .eq("status", "live")
+        .eq("is_private", false)
+        .order("viewer_count", { ascending: false })
+        .limit(4)
+        .then(({ data }) => {
+          setLive((data as unknown as LiveRoom[]) ?? []);
+        }),
+    [supabase]
+  );
 
   useEffect(() => {
     let alive = true;

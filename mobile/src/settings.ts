@@ -90,7 +90,7 @@ export const PREF_GROUPS: PrefGroup[] = [
       { type: "room_live", label: "Reminders you set", sub: "When a discussion you asked about goes live" },
       { type: "room_starting_soon", label: "Starting soon", sub: "30 minutes before a discussion you set a reminder for" },
       { type: "room_invite", label: "Room invites", sub: "When a friend invites you to a room" },
-      { type: "debate_replay_ready", label: "Replay ready", sub: "When a discussion you hosted or spoke in is recorded" },
+      { type: "debate_replay_ready", label: "Recording ready", sub: "When a discussion you hosted or spoke in is recorded" },
       { type: "discussion_opened", label: "Discussion opened", sub: "When someone starts the thread on your conversation" },
       { type: "community_debate", label: "Community discussions", sub: "When a discussion starts in a community you joined" },
     ],

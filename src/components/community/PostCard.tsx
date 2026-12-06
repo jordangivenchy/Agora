@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { createLongPress } from "@/lib/longPress";
 
 /* One community post as a feed card — shared by the Communities board
@@ -274,11 +274,13 @@ export function CommunityTile({ name, color, avatarUrl, size = 30 }: { name: str
 export default function PostCard<P extends PostRow>({
   post: p, onOpen, onVote, showCommunity, onOpenCommunity, author, actions, embed, reason, communityArt, compact, className, onLongPress,
 }: PostCardProps<P>) {
-  const onLongPressRef = useRef(onLongPress);
-  onLongPressRef.current = onLongPress;
   /* Touch/pen only — the helper ignores mouse pointers. The click the
-     browser synthesises after a press is swallowed. */
-  const [press] = useState(() => createLongPress<P>((post) => onLongPressRef.current?.(post)));
+     browser synthesises after a press is swallowed. The handler rides in
+     with the press itself, so it is the one current when the finger
+     went down. */
+  const [press] = useState(() =>
+    createLongPress<{ post: P; fire: (post: P) => void }>(({ post, fire }) => fire(post))
+  );
   return (
     <div
       className={`cm-card ${compact ? "p-3" : "p-4"} mb-3 flex flex-col cursor-pointer${className ? ` ${className}` : ""}`}
@@ -287,7 +289,7 @@ export default function PostCard<P extends PostRow>({
         if (press.consumeClick()) { e.preventDefault(); return; }
         onOpen(p);
       }}
-      onPointerDown={onLongPress ? (e) => press.onPointerDown(e, p) : undefined}
+      onPointerDown={onLongPress ? (e) => press.onPointerDown(e, { post: p, fire: onLongPress }) : undefined}
       onPointerMove={onLongPress ? press.onPointerMove : undefined}
       onPointerUp={onLongPress ? press.onPointerUp : undefined}
       onPointerCancel={onLongPress ? press.onPointerCancel : undefined}

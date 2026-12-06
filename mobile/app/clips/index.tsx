@@ -40,7 +40,7 @@ export default function Clips() {
           keyExtractor={(c) => c.id}
           columnWrapperStyle={{ gap: 12, paddingHorizontal: 16 }}
           contentContainerStyle={{ gap: 14, paddingBottom: 40 }}
-          ListEmptyComponent={<Text style={{ color: colors.faint, fontFamily: fonts.body, fontSize: 13, textAlign: "center", paddingVertical: 40, paddingHorizontal: 24 }}>{tab === "mine" ? (uid ? "No clips yet. Open a replay and press the scissors to make one." : "Sign in to see your clips.") : "No clips yet."}</Text>}
+          ListEmptyComponent={<Text style={{ color: colors.faint, fontFamily: fonts.body, fontSize: 13, textAlign: "center", paddingVertical: 40, paddingHorizontal: 24 }}>{tab === "mine" ? (uid ? "No clips yet. Open a past discussion and press the scissors to make one." : "Sign in to see your clips.") : "No clips yet."}</Text>}
           renderItem={({ item }) => <ClipTile clip={item} width={tile} onPress={() => router.push({ pathname: "/clips/[id]", params: { id: item.id } })} />}
         />
       )}

@@ -37,6 +37,7 @@
 /* The upstream fetches also use Next's shared data cache (revalidate),
    so every serverless instance reuses one fetch per window. */
 import { rankStories, toUtcIso } from "@/lib/newsRank";
+import { preferLargerImages, upgradeImage } from "@/lib/newsImages";
 import { after } from "next/server";
 import { createAdminClient, hasAdminCredentials } from "@/lib/supabase-admin";
 import { promises as fs } from "fs";
@@ -222,45 +223,6 @@ function normalizeNewsData(json: unknown): Story[] {
   });
 }
 
-/** Outlet image CDNs encode the size in the URL; ask each for a
-    hero-grade picture that is also light. The feed often hands over the
-    original upload (Politico's are 5000px and 6MB, CNN's PNGs 4MB), and
-    a phone waits seconds on one while its slide shows only the gradient.
-    Signed CDNs must be left untouched. */
-function upgradeImage(url: string | null): string | null {
-  if (!url) return null;
-  try {
-    const u = new URL(url);
-    if (u.hostname === "ichef.bbci.co.uk") {
-      // 2048 keeps the ~900-CSS-px hero sharp on 2x displays (iChef
-      // serves standard/{...2048,2560}; "standard/240" is a thumbnail).
-      // A ".webp" suffix gets the same picture as WebP: a 2.4MB PNG
-      // comes back at 190KB.
-      u.pathname = u.pathname.replace(/\/standard\/\d+\//, "/standard/2048/");
-      if (/\/standard\/2048\/.*\.(jpe?g|png)$/i.test(u.pathname)) u.pathname += ".webp";
-      return u.toString();
-    }
-    if (u.hostname === "media.cnn.com" && u.pathname.startsWith("/api/v1/images/")) {
-      // CNN's image API: c= is the crop, q= the transform. 1600 wide as
-      // WebP is 100-350KB (the feed's "c=original" can be a 4MB PNG,
-      // and its "w_800" is soft on a 2x hero).
-      u.search = "?c=original&q=w_1600/f_webp";
-      return u.toString();
-    }
-    if (u.hostname === "static.politico.com" && /\.(jpe?g|png)$/i.test(u.pathname)) {
-      // Politico's 6MB originals, through its resizer on the same host:
-      // 1600 wide is 130KB. (The resizer on www.politico.com sits behind
-      // a bot check that turns the app's image loader away.)
-      return `https://static.politico.com/dims4/default/resize/1600/?url=${encodeURIComponent(url)}`;
-    }
-    // Guardian (i.guim.co.uk) URLs are signed (&s=…) — any parameter
-    // change invalidates them, and they already arrive at width=1200.
-    return url;
-  } catch {
-    return url;
-  }
-}
-
 /** Teaser text: one clean sentence-ish, ≤220 chars. */
 function clip(text: string | undefined): string | null {
   if (!text) return null;
@@ -400,6 +362,10 @@ async function fetchFeed(): Promise<NewsPayload> {
       /* upstream down → sample feed keeps the ticker alive */
     }
   }
+
+  /* Larger pictures where the outlets publish them (lib/newsImages): one
+     HEAD request per candidate, in parallel, behind the response. */
+  if (!body.sample) body = { ...body, stories: await preferLargerImages(body.stories) };
 
   return body;
 }

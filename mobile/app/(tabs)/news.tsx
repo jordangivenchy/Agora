@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Animated, FlatList, Image, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "../../src/pressable";
-import { Img } from "../../src/img";
+import { FOCUS, Img } from "../../src/img";
 import { router, useLocalSearchParams } from "expo-router";
 import { supabase } from "../../src/supabase";
 import { useSession } from "../../src/session";
@@ -111,7 +111,7 @@ function News() {
               <View style={[CARD, { overflow: "hidden", marginBottom: 16 }]}>
                 {hit === st.id && <Ring />}
                 <View style={{ aspectRatio: 16 / 9, backgroundColor: "#0d1b3e" }}>
-                  {st.imageUrl && <Img uri={st.imageUrl} style={StyleSheet.absoluteFill} recyclingKey={st.id} />}
+                  {st.imageUrl && <Img uri={st.imageUrl} style={StyleSheet.absoluteFill} contentPosition={FOCUS} recyclingKey={st.id} />}
                 </View>
                 <View style={{ paddingHorizontal: 18, paddingTop: 16, paddingBottom: 18, gap: 10 }}>
                   <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 17, lineHeight: 22 }}>{st.headline}</Text>
@@ -130,11 +130,7 @@ function News() {
             <View style={[CARD, { paddingHorizontal: 18, paddingVertical: 14, marginBottom: 10 }]}>
               {hit === st.id && <Ring />}
               <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-                {st.imageUrl ? (
-                  <Img uri={st.imageUrl} style={{ width: 76, height: 76, borderRadius: 10 }} recyclingKey={st.id} />
-                ) : (
-                  <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: colors.blueText }} />
-                )}
+                <RowPicture uri={st.imageUrl} id={st.id} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: colors.text, fontFamily: fonts.semi, fontSize: 15, lineHeight: 20 }}>{st.headline}</Text>
                   <View style={{ marginTop: 3 }}><Outlets story={st} max={2} /></View>
@@ -177,6 +173,14 @@ function Ring() {
     return () => anim.stop();
   }, [o]);
   return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: 2, borderRadius: 12, borderWidth: 2, borderColor: colors.yellow, opacity: o }]} />;
+}
+
+/* A row's picture; the dot stands in when a story has none, or when its
+   picture fails to load (a blocked or vanished file left a blank square). */
+function RowPicture({ uri, id }: { uri: string | null | undefined; id: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!uri || failed) return <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: colors.blueText }} />;
+  return <Img uri={uri} style={{ width: 76, height: 76, borderRadius: 10 }} contentPosition={FOCUS} recyclingKey={id} onError={() => setFailed(true)} />;
 }
 
 function Outlets({ story, max = 3 }: { story: NewsStory; max?: number }) {

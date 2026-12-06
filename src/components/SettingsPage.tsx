@@ -147,22 +147,26 @@ export default function SettingsPage({ initial }: {
   const [editProfileOpen, setEditProfileOpen] = useState(false);
 
   /* ── load everything ── */
-  const load = useCallback(async () => {
-    try {
-      const r = await fetchSettingsInitial(supabase);
-      if (r.status === "login") { router.replace("/login"); return; }
-      if (r.status === "error") throw new Error(r.message);
-      setAuthUser(r.authUser);
-      setProfile(r.profile);
-      setSettings(r.settings);
-      setBlocked(r.blocked);
-      setLoadError(null);
-    } catch (e) {
-      setLoadError(e instanceof Error ? e.message : "Could not load settings");
-    } finally {
-      setLoading(false);
-    }
-  }, [supabase, router]);
+  const load = useCallback(
+    () =>
+      fetchSettingsInitial(supabase)
+        .then((r) => {
+          if (r.status === "login") { router.replace("/login"); return; }
+          if (r.status === "error") throw new Error(r.message);
+          setAuthUser(r.authUser);
+          setProfile(r.profile);
+          setSettings(r.settings);
+          setBlocked(r.blocked);
+          setLoadError(null);
+        })
+        .catch((e) => {
+          setLoadError(e instanceof Error ? e.message : "Could not load settings");
+        })
+        .finally(() => {
+          setLoading(false);
+        }),
+    [supabase, router]
+  );
 
   useEffect(() => { load(); }, [load]);
 
@@ -753,7 +757,7 @@ export default function SettingsPage({ initial }: {
             <SectionCard title="Push" sub="Web push is enabled per browser from the bell menu.">
               <div className="stg-body">
                 <p className="stg-text">
-                  Live, scheduled and replay-ready alerts from people you follow go out as push notifications
+                  Live, scheduled and recording-ready alerts from people you follow go out as push notifications
                   on every browser where you&apos;ve enabled them. Each one still respects the toggles above.
                 </p>
               </div>

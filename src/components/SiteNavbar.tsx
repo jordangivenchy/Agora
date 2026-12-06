@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import { Icon } from "@/components/icons";
@@ -141,9 +142,12 @@ export default function SiteNavbar({ onLogo, ownSearch = true }: {
   return (
     <>
     <nav className="nav" ref={navRef}>
-      <a
+      {/* The click handler routes itself (and cancels the link), so the
+          Link neither navigates nor prefetches on its own. */}
+      <Link
         className="nav-logo"
         href="/"
+        prefetch={false}
         aria-label="AgoraSphere"
         onClick={(e) => {
           e.preventDefault();
@@ -155,7 +159,7 @@ export default function SiteNavbar({ onLogo, ownSearch = true }: {
             clamp(...) !important takes over once loaded. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/logo.png" alt="AgoraSphere" style={{ height: 24, width: "auto" }} />
-      </a>
+      </Link>
       <div className="nav-search agora-search-shell" id="navSearchWrap">
         <div className="search-active-indicator" />
         <input

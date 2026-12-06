@@ -1,0 +1,21 @@
+/* The home feed's grid (FeedPage, lib/feedLayout; Jordan, 2026-12-06).
+   Past discussions in rows of three — the cards and their columns are
+   VideoCard's (video-card.css) — between the posts, two across: a run
+   of four is a 2×2 block. */
+.fv-row { margin: 6px 0 24px; }
+
+/* Cards in a row share its height; their own bottom margin gives way to
+   the grid's gap. */
+.fp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0 0 24px;
+  align-items: stretch;
+}
+.fp-grid > * { margin: 0 !important; min-width: 0; }
+
+/* Posts go to one across before the videos do: two would squeeze their text. */
+@media (max-width: 1100px) {
+  .fp-grid { grid-template-columns: minmax(0, 1fr); }
+}

@@ -15,7 +15,7 @@ function ResetPasswordInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [status, setStatus] = useState<Status>("checking");
+  const [checkedStatus, setStatus] = useState<Status>("checking");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,15 +26,14 @@ function ResetPasswordInner() {
   // already-used, or tampered token), it redirects with ?error=invalid_token
   // instead. Either way, getSession() is the real check — it fails closed:
   // no session, no form, regardless of how someone lands on this URL.
+  const tokenRejected = searchParams?.get("error") === "invalid_token";
+  const status: Status = tokenRejected ? "invalid" : checkedStatus;
   useEffect(() => {
-    if (searchParams?.get("error") === "invalid_token") {
-      setStatus("invalid");
-      return;
-    }
+    if (tokenRejected) return;
     supabase.auth.getSession().then(({ data: { session } }) => {
       setStatus(session ? "ready" : "invalid");
     });
-  }, [searchParams, supabase]);
+  }, [tokenRejected, supabase]);
 
   function friendlyError(message: string): string {
     const m = message.toLowerCase();

@@ -37,31 +37,38 @@ export function stripClipLink(body: string | null | undefined): string {
 export default function ClipEmbed({ body }: { body: string | null | undefined }) {
   const [supabase] = useState(() => createClient());
   const clipId = clipIdInBody(body);
-  const [clip, setClip] = useState<{
+  /* The clip loaded for an id, kept with that id: a body without a clip,
+     or with another one, shows nothing until its own lookup answers. */
+  const [loaded, setClip] = useState<{
+    id: string;
     src: string | null;
     range: { start: number; end: number } | null;
     href: string;
   } | null>(null);
+  const clip = clipId && loaded?.id === clipId ? loaded : null;
 
   useEffect(() => {
-    if (!clipId) { setClip(null); return; }
+    if (!clipId) return;
     let alive = true;
     supabase
       .from("clips")
-      .select("id, video_url, start_seconds, end_seconds, room:debate_rooms(recording_url)")
+      .select("id, start_seconds, end_seconds, room:debate_rooms(recording_url)")
       .eq("id", clipId)
       .maybeSingle()
       .then(({ data }) => {
         if (!alive || !data) return;
+        /* A clip is a window of its recording; once the recording has
+           been deleted, the clip has gone with it and nothing shows. */
         const row = data as unknown as {
-          video_url: string | null; start_seconds: number | null; end_seconds: number | null;
+          start_seconds: number | null; end_seconds: number | null;
           room: { recording_url: string | null } | null;
         };
-        const src = row.video_url ?? row.room?.recording_url ?? null;
+        const src = row.room?.recording_url ?? null;
         if (!src) return;
         setClip({
+          id: clipId,
           src,
-          range: !row.video_url && row.start_seconds !== null && row.end_seconds !== null
+          range: row.start_seconds !== null && row.end_seconds !== null
             ? { start: row.start_seconds, end: row.end_seconds }
             : null,
           href: `/clips/${clipId}`,

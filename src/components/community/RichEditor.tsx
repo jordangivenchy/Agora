@@ -6,7 +6,7 @@
      link · image · gif │ B I S x² H │ • 1. │ spoiler quote code {} table */
 
 import {
-  forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
+  forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent, type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -16,7 +16,7 @@ import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion
 import { createClient } from "@/lib/supabase-browser";
 import { Icon, type IconName } from "@/components/icons";
 import UserAvatar from "@/components/UserAvatar";
-import { buildExtensions, cleanMarkdown, isSafeHref } from "./richEditorExtensions";
+import { buildExtensions, cleanMarkdown, isSafeHref, setSubmitHandler } from "./richEditorExtensions";
 
 export type RichEditorHandle = {
   insertText: (text: string) => void;
@@ -33,7 +33,12 @@ type MentionListProps = SuggestionProps<MentionUser, { id: string; label: string
 const MentionList = forwardRef<{ onKeyDown: (p: SuggestionKeyDownProps) => boolean }, MentionListProps>(
   function MentionList({ items, command, clientRect }, ref) {
     const [index, setIndex] = useState(0);
-    useEffect(() => setIndex(0), [items]);
+    /* A new result list starts back at the top. */
+    const [listed, setListed] = useState(items);
+    if (items !== listed) {
+      setListed(items);
+      setIndex(0);
+    }
     const pick = useCallback((i: number) => {
       const u = items[i];
       if (u) command({ id: u.username, label: u.username });
@@ -182,15 +187,17 @@ const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function RichEd
   const toolbarBelow = toolbarPosition === "bottom";
   const [supabase] = useState(() => createClient());
   const lastEmitted = useRef<string>(value);
-  const onChangeRef = useRef(onChange); onChangeRef.current = onChange;
-  const onSubmitRef = useRef(onSubmit); onSubmitRef.current = onSubmit;
-  const submit = useCallback(() => { onSubmitRef.current?.(); }, []);
+  /* onUpdate reads the latest onChange through the ref, written after each
+     commit rather than during render. */
+  const onChangeRef = useRef(onChange);
+  useLayoutEffect(() => {
+    onChangeRef.current = onChange;
+  });
 
   const extensions = useMemo(() => buildExtensions({
     placeholder,
-    onSubmit: submit,
     mentionSuggestion: mentions ? makeMentionSuggestion(supabase) : null,
-  }), [placeholder, mentions, submit, supabase]);
+  }), [placeholder, mentions, supabase]);
 
   const editor = useEditor({
     extensions,
@@ -206,6 +213,14 @@ const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function RichEd
     },
     onFocus: () => onFocus?.(),
   }, [extensions]);
+
+  /* ⌘/Ctrl+Enter runs the latest onSubmit, handed to the shortcut after
+     each render so a new handler never rebuilds the editor. The shortcut
+     stays claimed even without one, as it always has been here. */
+  useEffect(() => {
+    if (!editor) return;
+    setSubmitHandler(editor, () => onSubmit?.());
+  }, [editor, onSubmit]);
 
   /* External value changes (reset after submit, or a programmatic fill)
      replace the document; our own emits are ignored so typing isn't

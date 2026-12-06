@@ -55,13 +55,16 @@ export default function NotificationsPanel({
      search panel). */
   const [mounted, setMounted] = useState(open);
   const [shown, setShown] = useState(false);
+  /* Opening mounts at once and closing starts the leave at once — both
+     settled during render, before anything paints; the enter waits two
+     frames and the unmount waits out the leave. */
+  if (open && !mounted) setMounted(true);
+  if (!open && shown) setShown(false);
   useEffect(() => {
     if (open) {
-      setMounted(true);
       const raf = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
       return () => cancelAnimationFrame(raf);
     }
-    setShown(false);
     const t = setTimeout(() => setMounted(false), ANIM_MS + 20);
     return () => clearTimeout(t);
   }, [open]);

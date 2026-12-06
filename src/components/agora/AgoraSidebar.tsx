@@ -10,7 +10,7 @@
    audience-facing rail. Moderation surfaces will return later inside the
    collaborator / stream-start flow, not the public page.) */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "@/components/icons";
 import { createClient } from "@/lib/supabase-browser";
 import { useUserMenu } from "../userMenuContext";
@@ -56,6 +56,18 @@ const CHAT_RULES = [
 ];
 
 const CHAT_JOINED_KEY = "agora-chat-joined";
+/* Whether this browser has joined a room's chat before, read through
+   useSyncExternalStore: unknown (null) while the server renders and the
+   page hydrates, then what storage says. Joining here is held in state. */
+const noSubscription = () => () => {};
+const readJoined = (): boolean => {
+  try {
+    return localStorage.getItem(CHAT_JOINED_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+const joinedUnknown = (): null => null;
 
 export default function AgoraSidebar({
   roomId,
@@ -72,23 +84,25 @@ export default function AgoraSidebar({
   const [chatError, setChatError] = useState<string | null>(null);
   /* Chat unlock: null until we've read localStorage (avoids a gate flash
      for people who already joined). */
-  const [joined, setJoined] = useState<boolean | null>(null);
+  const joinedBefore = useSyncExternalStore(noSubscription, readJoined, joinedUnknown);
+  const [joinedHere, setJoinedHere] = useState(false);
+  const joined: boolean | null = joinedHere || joinedBefore;
   const scrollRef = useRef<HTMLDivElement>(null);
   const userScrolled = useRef(false);
 
-  useEffect(() => {
-    setJoined(localStorage.getItem(CHAT_JOINED_KEY) === "1");
-  }, []);
-
-  const fetchMessages = useCallback(async () => {
-    const { data } = await supabase
-      .from("room_messages")
-      .select("*, user:users(username, display_name, avatar_url)")
-      .eq("room_id", roomId)
-      .order("created_at", { ascending: true })
-      .limit(100);
-    if (data) setMessages(data);
-  }, [roomId, supabase]);
+  const fetchMessages = useCallback(
+    () =>
+      supabase
+        .from("room_messages")
+        .select("*, user:users(username, display_name, avatar_url)")
+        .eq("room_id", roomId)
+        .order("created_at", { ascending: true })
+        .limit(100)
+        .then(({ data }) => {
+          if (data) setMessages(data);
+        }),
+    [roomId, supabase]
+  );
 
   useEffect(() => {
     fetchMessages();
@@ -118,8 +132,8 @@ export default function AgoraSidebar({
   }
 
   function joinChat() {
-    localStorage.setItem(CHAT_JOINED_KEY, "1");
-    setJoined(true);
+    try { localStorage.setItem(CHAT_JOINED_KEY, "1"); } catch { /* private mode: joined for this visit */ }
+    setJoinedHere(true);
   }
 
   async function sendMessage(e?: React.FormEvent) {

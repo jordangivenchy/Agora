@@ -484,7 +484,7 @@ export default function SettingsSection() {
               </SectionCard>
             ))}
             <SectionCard title="Push" sub="Alerts arrive in the app's bell; web push is enabled per browser on agorasphere.net.">
-              <Text style={{ color: "#c9c9d2", fontFamily: fonts.body, fontSize: 13.5, lineHeight: 19, paddingHorizontal: 16, paddingVertical: 12 }}>Live, scheduled and replay-ready alerts from people you follow show up under the bell here and go out as push notifications on every browser where you've enabled them. Each one still respects the toggles above.</Text>
+              <Text style={{ color: "#c9c9d2", fontFamily: fonts.body, fontSize: 13.5, lineHeight: 19, paddingHorizontal: 16, paddingVertical: 12 }}>Live, scheduled and recording-ready alerts from people you follow show up under the bell here and go out as push notifications on every browser where you've enabled them. Each one still respects the toggles above.</Text>
             </SectionCard>
             <SectionCard title="Email" sub={emailPrefs === null ? "Email preferences aren't available yet." : `Sent to ${profile.email || "your address"}. Several at once are grouped into one message. Security emails always arrive.`}>
               {emailPrefs?.unsubscribed && (

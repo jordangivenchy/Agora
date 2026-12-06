@@ -56,12 +56,17 @@ export function egressClient(): EgressClient | null {
 }
 
 /* The recorder films our own room page in a browser on LiveKit's
-   machines, with no graphics card. At 1080p that page — then the 3D
-   amphitheater — ran LiveKit's recorders out of CPU ~20 s into every
-   camera room. 720p is 44% of the pixels to draw and encode; the page
-   itself drops the scene and the blur when it's being filmed. */
+   machines, with no graphics card. At 1080p that page — then with the
+   3D amphitheater in it — ran LiveKit's recorders out of CPU ~20 s into
+   every camera room (2026-09-14), so recordings went to 720p. The filmed
+   page has since lost the scene, the blur and the glow (a flat starry
+   still behind plain panes), so 1080p is back (Jordan, 2026-11-15):
+   cameras are drawn half again as large (the recorder takes their full
+   720p layer) and screen shares at the 1080p they are sent at. If parts
+   start ending early again ("CPU exhausted" in the egress details),
+   this is the line to take back to 1280×720 at 3000 kbps. */
 export const RECORDING_ENCODING = () =>
-  new EncodingOptions({ width: 1280, height: 720, framerate: 30, videoBitrate: 3000, audioBitrate: 128 });
+  new EncodingOptions({ width: 1920, height: 1080, framerate: 30, videoBitrate: 5000, audioBitrate: 128 });
 
 /** Start the next part of a room's recording. `closeOpen`: the caller has
     checked LiveKit and nothing is filming, so any part still marked open

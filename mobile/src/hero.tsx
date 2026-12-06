@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FlatList, Image, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Pressable } from "./pressable";
-import { Img } from "./img";
+import { FOCUS, Img } from "./img";
 import { router, useIsFocused } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { personName, type HeroRoom, type NewsStory } from "./home";
@@ -197,12 +197,14 @@ export function HeroCarousel({ rooms, news, onSettled }: { rooms: HeroRoom[]; ne
   );
 }
 
-/* A picture that falls back to its ground if it is missing or fails. */
+/* A picture that falls back to its ground if it is missing or fails. The
+   strip is wider than a news photo, so the crop keeps the upper middle,
+   where faces are, as the site's hero does. */
 function Picture({ uri, ground, children }: { uri: string | null; ground: string; children?: ReactNode }) {
   const [broken, setBroken] = useState(false);
   return (
     <View style={{ flex: 1, backgroundColor: ground, overflow: "hidden" }}>
-      {!!uri && !broken && <Img uri={uri} style={StyleSheet.absoluteFill} priority="high" onError={() => setBroken(true)} />}
+      {!!uri && !broken && <Img uri={uri} style={StyleSheet.absoluteFill} contentPosition={FOCUS} priority="high" onError={() => setBroken(true)} />}
       {children}
     </View>
   );

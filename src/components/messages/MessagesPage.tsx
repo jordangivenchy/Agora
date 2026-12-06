@@ -9,7 +9,7 @@
    the URL in step via replaceState. Narrow viewports collapse to a
    single pane. */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase-browser";
 import { Icon } from "@/components/icons";
 import UserAvatar from "@/components/UserAvatar";
@@ -60,10 +60,14 @@ export default function MessagesPage({
   /* The + on the rail: people, searchable, and a group inside it. */
   const [newMessage, setNewMessage] = useState(false);
   const [groupSeed, setGroupSeed] = useState<string[] | undefined>(undefined);
+  /* Mirrors of the open thread for the async loaders below (selectPeer and
+     selectGroup also set them eagerly, ahead of the re-render). */
   const peerRef = useRef<Peer | null>(null);
-  peerRef.current = peer;
   const groupRef = useRef<GroupRow | null>(null);
-  groupRef.current = group;
+  useLayoutEffect(() => {
+    peerRef.current = peer;
+    groupRef.current = group;
+  }, [peer, group]);
   const threadRef = useRef<DmThreadHandle>(null);
   const groupThreadRef = useRef<DmThreadHandle>(null);
   const deepLinkedRef = useRef(false);

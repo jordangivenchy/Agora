@@ -26,6 +26,7 @@ import {
 import { useHlsSource } from "./HlsPlayer";
 import { Icon } from "@/components/icons";
 import ClipEditor from "./ClipEditor";
+import "./replay-player.css";
 
 function fmtTime(s: number): string {
   if (!Number.isFinite(s) || s < 0) return "0:00";
@@ -35,7 +36,6 @@ function fmtTime(s: number): string {
   return h > 0 ? `${h}:${m.toString().padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 
-const GOLD = "#e2b96b";
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const RATE_KEY = "agora:replay-rate";
 
@@ -58,6 +58,15 @@ export interface ReplayPlayerProps {
   /** Play only this window of the VOD (clip playback): starts there,
       pauses at the end, and the seek bar maps just the range. */
   range?: { start: number; end: number } | null;
+  /** Where the recording opens, in video seconds, unless the viewer has
+      already moved past it (the first speech: lib/recordingStart). Once
+      per source; the whole recording stays on the seek bar. Not with a
+      range, which opens at its own start. */
+  startAt?: number | null;
+  /** Start playing as soon as it can (a recording or clip opened on its
+      own page; not one embedded in a post). Where the browser won't play
+      sound before a click, it starts muted with a "Click for sound". */
+  autoPlay?: boolean;
   /** Enable the ✂ control: viewers mark [start, end] at the current
       position and the range is saved to the clips table for this room. */
   clipRoomId?: string | null;
@@ -66,11 +75,16 @@ export interface ReplayPlayerProps {
       key); the page owns the state and the layout. */
   theater?: boolean;
   onTheaterChange?: (next: boolean) => void;
+  /** Moments marked on the seek bar (the fact checks), in video seconds. */
+  marks?: Array<{ at: number; color: string; label: string }>;
+  /** Drawn over the picture, under the controls, in full screen too (the
+      fact check for the moment playing). Hidden while clipping. */
+  overlay?: React.ReactNode;
   style?: React.CSSProperties;
 }
 
 const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
-  function ReplayPlayer({ src, poster, onTimeUpdate, onSeeking, errorFallback, onError, range, clipRoomId, theater = false, onTheaterChange, style }, fwdRef) {
+  function ReplayPlayer({ src, poster, onTimeUpdate, onSeeking, errorFallback, onError, range, startAt, autoPlay = false, clipRoomId, theater = false, onTheaterChange, marks, overlay, style }, fwdRef) {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const wrapRef = useRef<HTMLDivElement | null>(null);
     const barRef = useRef<HTMLDivElement | null>(null);
@@ -99,6 +113,61 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
     const rStart = range ? Math.max(0, range.start) : 0;
     const rEnd = range && range.end > range.start ? range.end : null;
     const eDur = rEnd !== null ? rEnd - rStart : dur;
+
+    /* A recording opens at its first speech (startAt), once per source,
+       as soon as both the video and the moment are known — whichever
+       comes second. A viewer already past it is left where they are. */
+    const openAt = !range && typeof startAt === "number" && startAt > 0 ? startAt : null;
+    const openedRef = useRef<string | null>(null);
+    const openAtStart = useCallback(() => {
+      const v = videoRef.current;
+      if (!v || openAt === null || !src || v.readyState < 1 || openedRef.current === src) return;
+      openedRef.current = src;
+      if (v.currentTime < openAt) v.currentTime = Math.min(openAt, Math.max(0, (v.duration || openAt) - 1));
+    }, [openAt, src]);
+    useEffect(() => { openAtStart(); }, [openAtStart]);
+
+    /* Autoplay (Jordan, 2026-12-06: "videos should auto play when you
+       click one"). Opened by a click inside the site, the browser lets it
+       play with sound; opened cold (a pasted link, a new tab) it won't, so
+       it plays muted and offers the sound. Once per source. */
+    const [soundBlocked, setSoundBlocked] = useState(false);
+    /* Whether this source has played yet, and whether an autoplay is still
+       on its way: the big start button is only for a video that waits to
+       be pressed, and never flashes up before an autoplay begins. */
+    const [started, setStarted] = useState(false);
+    const [awaitingAuto, setAwaitingAuto] = useState(autoPlay);
+    const [seenSrc, setSeenSrc] = useState(src);
+    if (src !== seenSrc) {
+      setSeenSrc(src);
+      setStarted(false);
+      setAwaitingAuto(autoPlay);
+    }
+    const autoplayedRef = useRef<string | null>(null);
+    const startPlaying = useCallback(() => {
+      const v = videoRef.current;
+      if (!autoPlay || !v || !src || autoplayedRef.current === src) return;
+      autoplayedRef.current = src;
+      v.play().catch((err: unknown) => {
+        if (!(err instanceof DOMException) || err.name !== "NotAllowedError") { setAwaitingAuto(false); return; }
+        v.muted = true;
+        v.play().then(() => setSoundBlocked(true)).catch(() => setAwaitingAuto(false));
+      });
+    }, [autoPlay, src]);
+
+    /* The seek bar: how far the video has loaded, where the pointer is
+       over it (its time shows there), and whether it's being dragged. */
+    const [buffered, setBuffered] = useState(0);
+    const [hoverAt, setHoverAt] = useState<number | null>(null);
+    const [dragging, setDragging] = useState(false);
+    const readBuffered = useCallback((v: HTMLVideoElement) => {
+      for (let i = 0; i < v.buffered.length; i++) {
+        if (v.buffered.start(i) <= v.currentTime + 0.5 && v.buffered.end(i) >= v.currentTime) {
+          setBuffered(v.buffered.end(i));
+          return;
+        }
+      }
+    }, []);
 
     /* ✂ opens the Twitch-style editor over the video: the last ~30s are
        pre-selected and the viewer trims with drag handles while the
@@ -226,10 +295,12 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
     }, [rStart, rEnd]);
     const onBarPointerDown = useCallback((e: React.PointerEvent) => {
       draggingRef.current = true;
+      setDragging(true);
       seekToClientX(e.clientX);
       const move = (ev: PointerEvent) => seekToClientX(ev.clientX);
       const up = () => {
         draggingRef.current = false;
+        setDragging(false);
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         poke();
@@ -254,10 +325,6 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
 
     const shownTime = Math.max(0, time - rStart);
     const pct = eDur > 0 ? Math.min(100, (shownTime / eDur) * 100) : 0;
-    const btn: React.CSSProperties = {
-      background: "transparent", border: "none", color: "#f0f0f2",
-      cursor: "pointer", padding: 4, display: "inline-flex", alignItems: "center",
-    };
 
     return (
       <div
@@ -298,7 +365,8 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
           poster={poster}
           onClick={toggle}
           onDoubleClick={toggleFs}
-          onPlay={() => { setPlaying(true); poke(); }}
+          onPlay={() => { setPlaying(true); setStarted(true); setAwaitingAuto(false); poke(); }}
+          onProgress={(e) => readBuffered(e.currentTarget)}
           onPause={() => { setPlaying(false); setChrome(true); }}
           onEnded={() => { setPlaying(false); setChrome(true); }}
           onTimeUpdate={(e) => {
@@ -306,6 +374,7 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
             // clip playback stops at the range's end
             if (rEnd !== null && v.currentTime >= rEnd && !v.paused) v.pause();
             setTime(v.currentTime);
+            readBuffered(v);
             onTimeUpdate?.(v.currentTime);
           }}
           onDurationChange={(e) => {
@@ -313,84 +382,127 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
             setDur(v.duration);
             // clip playback opens at the range's start
             if (rStart > 0 && v.currentTime < rStart) v.currentTime = rStart;
+            // a recording opens where someone first speaks
+            openAtStart();
           }}
+          onLoadedMetadata={startPlaying}
           onSeeking={onSeeking}
-          onVolumeChange={(e) => { setMuted(e.currentTarget.muted); setVol(e.currentTarget.volume); }}
+          onVolumeChange={(e) => {
+            setMuted(e.currentTarget.muted);
+            setVol(e.currentTarget.volume);
+            if (!e.currentTarget.muted) setSoundBlocked(false);
+          }}
           style={{ display: "block", width: "100%", height: fs ? "100%" : undefined, aspectRatio: fs ? undefined : "16 / 9", objectFit: "contain" }}
         />
 
-        {/* Big center play affordance while paused */}
-        {!playing && editorAt === null && (
+        {overlay && editorAt === null && overlay}
+
+        {/* Autoplay had to start muted: the sound is a click away. Solid
+            black, top right, clear of the fact-check card on the left. */}
+        {soundBlocked && editorAt === null && (
           <button
-            onClick={toggle}
-            aria-label="Play"
+            onClick={(e) => { e.stopPropagation(); setVolume(vol || 1); setSoundBlocked(false); }}
             className="cursor-pointer"
             style={{
-              position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)",
-              width: 58, height: 58, borderRadius: "50%",
-              background: "rgba(10,10,14,0.72)", border: "0.5px solid rgba(255,255,255,0.28)",
-              color: "#f5f5f0", display: "flex", alignItems: "center", justifyContent: "center",
+              position: "absolute", top: 12, right: 12, zIndex: 3,
+              display: "inline-flex", alignItems: "center", gap: 7,
+              padding: "7px 12px", borderRadius: 8,
+              background: "#000", border: "0.5px solid #3a3a44", color: "#f5f5f0",
+              fontFamily: "inherit", fontSize: 12.5, fontWeight: 600,
             }}
           >
-            <Icon name="play" size={22} style={{ fill: "currentColor", marginLeft: 3 }} />
+            <Icon name="volume-x" size={15} /> Click for sound
           </button>
         )}
 
-        {/* Control bar */}
+        {/* The start button: only for a video waiting to be pressed (one
+            embedded in a post) — never while an autoplay is starting, and
+            not again on pause, where the bar's own play/pause does it. */}
+        {!playing && !started && !awaitingAuto && editorAt === null && (
+          <button onClick={toggle} aria-label="Play" className="rp-start">
+            <Icon name="play" />
+          </button>
+        )}
+
+        {/* Control bar (replay-player.css) */}
         <div
+          className="rp-bar"
           style={{
-            position: "absolute", left: 0, right: 0, bottom: 0,
-            padding: "26px 12px 8px",
-            background: "linear-gradient(transparent, rgba(5,5,8,0.88))",
             opacity: chrome && editorAt === null ? 1 : 0,
             pointerEvents: chrome && editorAt === null ? "auto" : "none",
-            transition: "opacity 0.25s ease",
           }}
         >
-          {/* Seek track */}
+          {/* Seek: thin until the pointer is over it, then thicker, with
+              the handle and the time under the pointer. */}
           <div
             ref={barRef}
             onPointerDown={onBarPointerDown}
+            onPointerMove={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setHoverAt(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)));
+            }}
+            onPointerLeave={() => setHoverAt(null)}
             role="slider"
             aria-label="Seek"
             aria-valuemin={0}
             aria-valuemax={Math.floor(eDur)}
             aria-valuenow={Math.floor(shownTime)}
-            style={{ padding: "6px 0", cursor: "pointer" }}
+            aria-valuetext={`${fmtTime(shownTime)} of ${fmtTime(eDur)}`}
+            className={`rp-seek${dragging ? " is-dragging" : ""}`}
           >
-            <div style={{ position: "relative", height: 4, borderRadius: 2, background: "rgba(255,255,255,0.22)" }}>
-              <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${pct}%`, borderRadius: 2, background: GOLD }} />
-              <div style={{
-                position: "absolute", left: `${pct}%`, top: "50%", transform: "translate(-50%, -50%)",
-                width: 12, height: 12, borderRadius: "50%", background: GOLD,
-                boxShadow: "0 0 6px rgba(226,185,107,0.6)",
-              }} />
+            {hoverAt !== null && eDur > 0 && (
+              <span className="rp-seek-tip" style={{ left: `clamp(24px, ${hoverAt * 100}%, calc(100% - 24px))` }}>
+                {fmtTime(hoverAt * eDur)}
+              </span>
+            )}
+            <div className="rp-seek-track">
+              <div className="rp-seek-buffered" style={{ width: `${eDur > 0 ? Math.min(100, Math.max(0, ((buffered - rStart) / eDur) * 100)) : 0}%` }} />
+              <div className="rp-seek-played" style={{ width: `${pct}%` }} />
+              {eDur > 0 && marks?.map((m, i) => {
+                const at = ((m.at - rStart) / eDur) * 100;
+                if (at < 0 || at > 100) return null;
+                return (
+                  <span
+                    key={i}
+                    title={m.label}
+                    aria-hidden
+                    style={{ position: "absolute", left: `${at}%`, top: -2, width: 3, height: "calc(100% + 4px)", marginLeft: -1.5, borderRadius: 1.5, background: m.color, boxShadow: "0 0 0 1px rgba(0,0,0,0.55)", pointerEvents: "none" }}
+                  />
+                );
+              })}
+              <div className="rp-seek-thumb" style={{ left: `${pct}%` }} />
             </div>
           </div>
 
-          <div className="rp-controls" style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 2 }}>
-            <button onClick={() => seekBy(-10)} aria-label="Back 10 seconds" title="Back 10 seconds (j)" className="rp-btn rp-skip" style={btn}>
-              <Icon name="rotate-ccw" size={16} />
+          {/* Play/pause leads, a size up; the 10-second skips beside it;
+              the volume slides out of its speaker; the time; then speed
+              and the rest at the far end. Icons brighten on hover. */}
+          <div className="rp-controls">
+            <button onClick={toggle} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause (k)" : "Play (k)"} className="rp-btn rp-play">
+              <Icon name={playing ? "pause" : "play"} />
             </button>
-            <button onClick={toggle} aria-label={playing ? "Pause" : "Play"} className="rp-btn" style={btn}>
-              <Icon name={playing ? "pause" : "play"} size={17} style={{ fill: "currentColor" }} />
+            <button onClick={() => seekBy(-10)} aria-label="Back 10 seconds" title="Back 10 seconds (j)" className="rp-btn rp-skip">
+              <Icon name="rotate-ccw" />
             </button>
-            <button onClick={() => seekBy(10)} aria-label="Forward 10 seconds" title="Forward 10 seconds (l)" className="rp-btn rp-skip" style={btn}>
-              <Icon name="rotate-cw" size={16} />
+            <button onClick={() => seekBy(10)} aria-label="Forward 10 seconds" title="Forward 10 seconds (l)" className="rp-btn rp-skip">
+              <Icon name="rotate-cw" />
             </button>
-            <button onClick={() => setVolume(muted ? (vol || 1) : 0)} aria-label={muted ? "Unmute" : "Mute"} className="rp-btn rp-mute" style={btn}>
-              <Icon name={muted ? "volume-x" : "volume-2"} size={16} />
-            </button>
-            <input
-              type="range"
-              min={0} max={1} step={0.05}
-              value={muted ? 0 : vol}
-              onChange={(e) => setVolume(Number(e.target.value))}
-              aria-label="Volume"
-              className="rp-vol" style={{ width: 68, accentColor: GOLD, cursor: "pointer" }}
-            />
-            <span className="rp-time" style={{ fontSize: 11.5, color: "#d9d9df", fontFamily: "'DM Mono', monospace", whiteSpace: "nowrap" }}>
-              {fmtTime(shownTime)} <span style={{ color: "#8b8b94" }}>/ {fmtTime(eDur)}</span>
+            <span className="rp-volume">
+              <button onClick={() => setVolume(muted ? (vol || 1) : 0)} aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute (m)" : "Mute (m)"} className="rp-btn rp-mute">
+                <Icon name={muted || vol === 0 ? "volume-x" : "volume-2"} />
+              </button>
+              <input
+                type="range"
+                min={0} max={1} step={0.05}
+                value={muted ? 0 : vol}
+                onChange={(e) => setVolume(Number(e.target.value))}
+                aria-label="Volume"
+                className="rp-vol"
+                style={{ ["--rp-vol" as string]: `${(muted ? 0 : vol) * 100}%` }}
+              />
+            </span>
+            <span className="rp-time">
+              {fmtTime(shownTime)} <span className="rp-time-total">/ {fmtTime(eDur)}</span>
             </span>
             <span style={{ flex: 1 }} />
             <span style={{ position: "relative", display: "inline-flex" }}>
@@ -400,20 +512,19 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
                 aria-haspopup="menu"
                 aria-expanded={rateMenu}
                 title="Playback speed (< >)"
-                className="rp-btn"
-                style={{ ...btn, fontSize: 12, fontWeight: 700, fontFamily: "'DM Mono', monospace", color: rate === 1 ? "#f0f0f2" : GOLD, minWidth: 34, justifyContent: "center" }}
+                className={`rp-btn rp-rate${rate !== 1 ? " is-on" : ""}`}
               >
                 {rate}×
               </button>
               {rateMenu && (
-                <span role="menu" aria-label="Playback speed" style={{ position: "absolute", right: 0, bottom: "calc(100% + 8px)", display: "flex", flexDirection: "column", padding: 4, borderRadius: 10, background: "#0e0e11", border: "1px solid #2a2a33", boxShadow: "0 10px 28px rgba(0,0,0,0.5)", zIndex: 3 }}>
+                <span role="menu" aria-label="Playback speed" className="rp-rate-menu">
                   {RATES.map((r) => (
                     <button
                       key={r}
                       role="menuitemradio"
                       aria-checked={r === rate}
                       onClick={() => { applyRate(r); setRateMenu(false); poke(); }}
-                      style={{ ...btn, padding: "6px 14px", borderRadius: 7, fontSize: 12.5, fontWeight: r === rate ? 700 : 500, color: r === rate ? GOLD : "#e5e5ec", justifyContent: "flex-end", fontFamily: "'DM Mono', monospace" }}
+                      className={`rp-rate-item${r === rate ? " is-on" : ""}`}
                     >
                       {r === 1 ? "Normal" : `${r}×`}
                     </button>
@@ -421,29 +532,24 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
                 </span>
               )}
             </span>
+            {clipRoomId && (
+              <button onClick={openClipEditor} aria-label="Clip this moment" title="Clip this moment" className="rp-btn">
+                <Icon name="scissors" />
+              </button>
+            )}
             {canPip && (
-              <button onClick={togglePip} aria-label={pip ? "Exit picture in picture" : "Picture in picture"} title="Picture in picture (p)" className="rp-btn" style={{ ...btn, color: pip ? GOLD : btn.color }}>
-                <Icon name="picture-in-picture" size={16} />
+              <button onClick={togglePip} aria-label={pip ? "Exit picture in picture" : "Picture in picture"} title="Picture in picture (p)" className={`rp-btn${pip ? " is-on" : ""}`}>
+                <Icon name="picture-in-picture" />
               </button>
             )}
             {airplay && (
-              <button onClick={pickAirplay} aria-label="AirPlay" title="AirPlay" className="rp-btn" style={btn}>
-                <Icon name="airplay" size={16} />
+              <button onClick={pickAirplay} aria-label="AirPlay" title="AirPlay" className="rp-btn">
+                <Icon name="airplay" />
               </button>
             )}
             {cast && (
-              <button onClick={pickCast} aria-label="Cast" title="Cast to a device" className="rp-btn" style={btn}>
-                <Icon name="cast" size={16} />
-              </button>
-            )}
-            {clipRoomId && (
-              <button
-                onClick={openClipEditor}
-                aria-label="Clip this moment"
-                title="Clip this moment"
-                style={btn}
-              >
-                <Icon name="scissors" size={16} />
+              <button onClick={pickCast} aria-label="Cast" title="Cast to a device" className="rp-btn">
+                <Icon name="cast" />
               </button>
             )}
             {onTheaterChange && !fs && (
@@ -452,14 +558,13 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
                 aria-label={theater ? "Default view" : "Theater mode"}
                 aria-pressed={theater}
                 title={theater ? "Default view (t)" : "Theater mode (t)"}
-                className="rp-btn rp-theater"
-                style={{ ...btn, color: theater ? GOLD : btn.color }}
+                className={`rp-btn rp-theater${theater ? " is-on" : ""}`}
               >
-                <Icon name="rectangle-horizontal" size={17} />
+                <Icon name="rectangle-horizontal" />
               </button>
             )}
-            <button onClick={toggleFs} aria-label={fs ? "Exit fullscreen" : "Fullscreen"} className="rp-btn" style={btn}>
-              <Icon name={fs ? "minimize" : "maximize"} size={16} />
+            <button onClick={toggleFs} aria-label={fs ? "Exit fullscreen" : "Fullscreen"} title={fs ? "Exit fullscreen (f)" : "Fullscreen (f)"} className="rp-btn">
+              <Icon name={fs ? "minimize" : "maximize"} />
             </button>
           </div>
         </div>

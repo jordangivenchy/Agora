@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icons";
 import AuthShell from "@/components/auth/AuthShell";
 import { LoadingLine } from "@/components/LoadingScreen";
@@ -34,75 +34,68 @@ export default function WelcomePage() {
   const [step, setStep] = useState<"profile" | "follow">("profile");
   const [followed, setFollowed] = useState(0);
 
-  const [availability, setAvailability] =
-    useState<"idle" | "checking" | "ok" | "taken" | "invalid">("idle");
-  const availabilityTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // Object URL of the freshly picked image awaiting crop.
   const [cropSrc, setCropSrc] = useState<string | null>(null);
 
   // Load the signed-in user's profile; bounce to /login if signed out.
-  const loadProfile = useCallback(async () => {
-    const {
-      data: { user },
-    } = await sessionUser(supabase);
-    if (!user) {
-      router.replace("/login");
-      return;
-    }
-    setUserId(user.id);
-    const { data } = await supabase
-      .from("users")
-      .select("username, display_name, avatar_url, bio")
-      .eq("id", user.id)
-      .single();
-    if (data) {
-      setInitialUsername(data.username || "");
-      setUsername(data.username || "");
-      setAvatarUrl(data.avatar_url || "");
-      setBio(data.bio || "");
-      // Prefill display name from the profile, falling back to the name
-      // Google or Discord provided at sign-up (Discord's can end in "#0").
-      const given = user.user_metadata?.custom_claims?.global_name || user.user_metadata?.full_name || user.user_metadata?.name || "";
-      setDisplayName(data.display_name || String(given).replace(/#\d+$/, ""));
-    }
-    setLoaded(true);
-  }, [router, supabase]);
-
   useEffect(() => {
-    loadProfile();
-  }, [loadProfile]);
-
-  // Debounced username availability check.
-  useEffect(() => {
-    if (!loaded) return;
-    if (availabilityTimer.current) clearTimeout(availabilityTimer.current);
-
-    const trimmed = username.trim().toLowerCase();
-    if (trimmed === initialUsername.toLowerCase()) {
-      setAvailability("idle");
-      return;
-    }
-    if (!USERNAME_REGEX.test(trimmed)) {
-      setAvailability("invalid");
-      return;
-    }
-    setAvailability("checking");
-    availabilityTimer.current = setTimeout(async () => {
-      const { data, error: rpcErr } = await supabase.rpc("check_username_available", {
-        p_username: trimmed,
-      });
-      if (rpcErr) {
-        setAvailability("invalid");
+    let alive = true;
+    (async () => {
+      const {
+        data: { user },
+      } = await sessionUser(supabase);
+      if (!alive) return;
+      if (!user) {
+        router.replace("/login");
         return;
       }
-      setAvailability(data ? "ok" : "taken");
-    }, AVAILABILITY_DEBOUNCE_MS);
+      setUserId(user.id);
+      const { data } = await supabase
+        .from("users")
+        .select("username, display_name, avatar_url, bio")
+        .eq("id", user.id)
+        .single();
+      if (!alive) return;
+      if (data) {
+        setInitialUsername(data.username || "");
+        setUsername(data.username || "");
+        setAvatarUrl(data.avatar_url || "");
+        setBio(data.bio || "");
+        // Prefill display name from the profile, falling back to the name
+        // Google or Discord provided at sign-up (Discord's can end in "#0").
+        const given = user.user_metadata?.custom_claims?.global_name || user.user_metadata?.full_name || user.user_metadata?.name || "";
+        setDisplayName(data.display_name || String(given).replace(/#\d+$/, ""));
+      }
+      setLoaded(true);
+    })();
+    return () => { alive = false; };
+  }, [router, supabase]);
 
-    return () => {
-      if (availabilityTimer.current) clearTimeout(availabilityTimer.current);
-    };
-  }, [username, loaded, initialUsername, supabase]);
+  /* Availability: unchanged and malformed names are known here; the rest
+     is the server's answer for the name it was asked about (an answer for
+     an older spelling reads as still checking). */
+  const trimmedName = username.trim().toLowerCase();
+  const unchanged = trimmedName === initialUsername.toLowerCase();
+  const malformed = !unchanged && !USERNAME_REGEX.test(trimmedName);
+  const [checked, setChecked] = useState<{ name: string; result: "ok" | "taken" | "invalid" } | null>(null);
+  const availability: "idle" | "checking" | "ok" | "taken" | "invalid" =
+    !loaded || unchanged ? "idle"
+    : malformed ? "invalid"
+    : checked?.name === trimmedName ? checked.result
+    : "checking";
+
+  // Debounced username availability check: asks only about names worth asking about.
+  useEffect(() => {
+    if (!loaded || unchanged || malformed) return;
+    const timer = setTimeout(async () => {
+      const { data, error: rpcErr } = await supabase.rpc("check_username_available", {
+        p_username: trimmedName,
+      });
+      setChecked({ name: trimmedName, result: rpcErr ? "invalid" : data ? "ok" : "taken" });
+    }, AVAILABILITY_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [loaded, trimmedName, unchanged, malformed, supabase]);
 
   function handleAvatarPick(file: File) {
     setError(null);

@@ -11,7 +11,7 @@
    is fetched. Posts open at /posts/<id> through the shell's router
    (pushState + popstate, which page.tsx re-parses). */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createClient } from "@/lib/supabase-browser";
 import { Icon } from "@/components/icons";
 import useEscapeClose from "@/lib/useEscapeClose";
@@ -31,6 +31,11 @@ import { sessionUser } from "@/lib/session";
 import { useRouter } from "next/navigation";
 import { navigateTo } from "@/lib/progress";
 import { goTo } from "@/lib/softNav";
+import { layoutFeed } from "@/lib/feedLayout";
+import VideoCard from "@/components/VideoCard";
+import { sampleFeedPosts } from "@/lib/feedSample";
+import { readNavUser } from "@/lib/navUserCache";
+import "./feed-videos.css";
 
 interface Props {
   /** Always open as a route; false only when hosted as an overlay. */
@@ -48,6 +53,21 @@ const FILTERS: { id: Filter; label: string }[] = [
 ];
 const FILTER_KEY = "agora:feed-filter";
 const PAGE = 30;
+
+/* The filter this browser saved, read through useSyncExternalStore: the
+   server renders the default and the page re-renders with the stored one
+   once hydrated, instead of an effect copying it in. Picks in this tab are
+   held in state, so nothing needs to subscribe. */
+const noSubscription = () => () => {};
+function readSavedFilter(): Filter | null {
+  try {
+    const saved = localStorage.getItem(FILTER_KEY);
+    return saved && FILTERS.some((f) => f.id === saved) ? (saved as Filter) : null;
+  } catch {
+    return null; // private mode
+  }
+}
+const noSavedFilter = () => null;
 
 type RoomPayload = RoomCardRoom & {
   speakers: number;
@@ -113,11 +133,16 @@ export default function FeedPage({ open = true, onClose }: Props) {
   const { openUserMenu } = useUserMenu();
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [followingCount, setFollowingCount] = useState<number | null>(null);
-  const [filter, setFilter] = useState<Filter>("all");
+  /* Persisted filter choice: a pick here, else what this browser saved. */
+  const [picked, setPicked] = useState<Filter | null>(null);
+  const saved = useSyncExternalStore(noSubscription, readSavedFilter, noSavedFilter);
+  const filter: Filter = picked ?? saved ?? "all";
   const [items, setItems] = useState<FeedItem[] | null>(null);
   /* The day and the run of the past discussions in the feed (their rows carry neither). */
   const roomTimes = useRoomTimes((items ?? []).filter((i) => i.kind === "replay").map((i) => i.payload.id));
-  const [loading, setLoading] = useState(false);
+  /* The filter whose first page is on screen; any other is still loading. */
+  const [shownFilter, setShownFilter] = useState<Filter | null>(null);
+  const loading = !!userId && shownFilter !== filter;
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,15 +152,9 @@ export default function FeedPage({ open = true, onClose }: Props) {
 
   useEscapeClose(open, close);
 
-  /* Persisted filter choice. */
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(FILTER_KEY);
-      if (saved && FILTERS.some((f) => f.id === saved)) setFilter(saved as Filter);
-    } catch { /* private mode */ }
-  }, []);
   const pickFilter = (f: Filter) => {
-    setFilter(f);
+    setPicked(f);
+    setError(null);
     try { localStorage.setItem(FILTER_KEY, f); } catch { /* private mode */ }
   };
 
@@ -156,32 +175,41 @@ export default function FeedPage({ open = true, onClose }: Props) {
     return () => { cancelled = true; };
   }, [open, supabase]);
 
-  const load = useCallback(async (before: string | null) => {
+  /* One page of the feed. Loading is read off which filter's page is on
+     screen (shownFilter), and "more" is flagged by its button. */
+  const load = useCallback((before: string | null) => {
     const seq = ++loadSeq.current;
-    if (before) setLoadingMore(true); else setLoading(true);
-    setError(null);
-    const { data, error: err } = await supabase.rpc("get_home_feed", {
+    return supabase.rpc("get_home_feed", {
       p_filter: filter, p_limit: PAGE, p_before: before,
+    }).then(({ data, error: err }) => {
+      if (seq !== loadSeq.current) return;
+      setShownFilter(filter);
+      setLoadingMore(false);
+      if (err) {
+        setError(err.message.includes("does not exist")
+          ? "The feed isn't set up on this database yet (migration 20260849 pending)."
+          : "Couldn't load your feed — try again.");
+        if (!before) setItems([]);
+        return;
+      }
+      setError(null);
+      const rows = (data ?? []) as FeedItem[];
+      /* ?sample=feed on a dev server: made-up @user posts after the first
+         past discussion, to see the feed as people will post in it
+         (lib/feedSample; never stored). */
+      if (process.env.NODE_ENV !== "production" && !before && new URLSearchParams(window.location.search).get("sample") === "feed") {
+        const first = rows.findIndex((r) => r.kind === "replay");
+        rows.splice(first + 1, 0, ...sampleFeedPosts(readNavUser()?.username ?? null));
+      }
+      setItems((prev) => {
+        if (!before || !prev) return rows;
+        const seen = new Set(prev.map((i) => i.item_id));
+        return [...prev, ...rows.filter((r) => !seen.has(r.item_id))];
+      });
+      /* Rooms only ride on the first page; "more" means a full page of
+         dated items came back. */
+      setHasMore(rows.filter((r) => r.kind !== "live" && r.kind !== "scheduled").length >= PAGE * 0.8);
     });
-    if (seq !== loadSeq.current) return;
-    setLoading(false);
-    setLoadingMore(false);
-    if (err) {
-      setError(err.message.includes("does not exist")
-        ? "The feed isn't set up on this database yet (migration 20260849 pending)."
-        : "Couldn't load your feed — try again.");
-      if (!before) setItems([]);
-      return;
-    }
-    const rows = (data ?? []) as FeedItem[];
-    setItems((prev) => {
-      if (!before || !prev) return rows;
-      const seen = new Set(prev.map((i) => i.item_id));
-      return [...prev, ...rows.filter((r) => !seen.has(r.item_id))];
-    });
-    /* Rooms only ride on the first page; "more" means a full page of
-       dated items came back. */
-    setHasMore(rows.filter((r) => r.kind !== "live" && r.kind !== "scheduled").length >= PAGE * 0.8);
   }, [supabase, filter]);
 
   useEffect(() => {
@@ -314,65 +342,6 @@ export default function FeedPage({ open = true, onClose }: Props) {
         </div>
       );
     }
-    if (it.kind === "replay") {
-      const r = it.payload;
-      const topic = TOPICS.find((t) => t.key === r.topic_key);
-      return (
-        <div
-          key={it.item_id}
-          role="link"
-          tabIndex={0}
-          onClick={() => goTo(replayPath(r))}
-          onKeyDown={(e) => { if (e.key === "Enter") goTo(replayPath(r)); }}
-          className="p-3 mb-3 flex gap-4 items-center cursor-pointer feed-replay"
-          style={{ ...card, padding: 18 }}
-        >
-          <div className="feed-replay-thumb" style={{ position: "relative", width: 208, height: 117, borderRadius: 10, overflow: "hidden", flexShrink: 0, background: "#15151b", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            {r.thumbnail_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={r.thumbnail_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-            ) : (
-              <UserAvatar size={208} radius={0} username={r.host?.username} avatarUrl={r.host?.avatar_url ?? null} seed={r.host?.id} />
-            )}
-            <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.22)" }}>
-              <span style={{ width: 30, height: 30, borderRadius: "50%", background: "rgba(10,10,14,0.72)", border: "0.5px solid rgba(255,255,255,0.4)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <Icon name="play" size={13} style={{ fill: "#fff", marginLeft: 2 }} />
-              </span>
-            </span>
-            {replayLength(roomTimes[r.id]) && (
-              <span className="rp-length">{replayLength(roomTimes[r.id])}</span>
-            )}
-          </div>
-          <div className="flex-1 min-w-0">
-            <Reason text={it.reason} />
-            <p className="m-0 text-[15.5px] font-medium" style={{ color: "#eeeef5", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-              {r.motion}
-            </p>
-            <p className="m-0 mt-1 text-[10.5px] flex items-center gap-1.5" style={{ color: "rgba(238,238,245,0.5)" }}>
-              {r.host && authorChip(r.host.id, r.host.username, r.host.display_name ?? null, r.host.avatar_url, r.host.display_name?.trim() || r.host.username)}
-              {r.community && <><span>·</span><span style={{ color: "#e2b96b" }}>{r.community.name}</span></>}
-            </p>
-            <p className="m-0 mt-1 text-[11px] flex items-center gap-2 flex-wrap">
-              <span style={{ color: "#4a9eff", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <Icon name="play" size={10} strokeWidth={0} style={{ fill: "currentColor" }} />
-                Watch discussion
-              </span>
-              {(() => {
-                const tm = roomTimes[r.id];
-                return (
-                  <span style={{ color: "rgba(238,238,245,0.5)" }}>
-                    {tm ? `${fmtViews(tm.replay_views)} · ` : ""}{fmtAgo(tm?.ended_at ?? it.created_at)}
-                  </span>
-                );
-              })()}
-              {topic && (
-                <TagChip name={topic.label} color={topic.color} small />
-              )}
-            </p>
-          </div>
-        </div>
-      );
-    }
     if (it.kind === "comment") {
       const c = it.payload;
       return (
@@ -402,10 +371,51 @@ export default function FeedPage({ open = true, onClose }: Props) {
     return null;
   };
 
+  /* A past discussion as the /replays page shows one (rp-* in
+     globals.css): the picture large and whole — no play button or dimming
+     over it — its length in the corner, then the title, the host, and
+     views · when. */
+  const videoCard = (it: FeedItem) => {
+    if (it.kind !== "replay") return null;
+    const r = it.payload;
+    const tm = roomTimes[r.id];
+    return (
+      <VideoCard
+        key={it.item_id}
+        href={replayPath(r)}
+        onOpen={() => goTo(replayPath(r))}
+        title={r.motion}
+        thumbnail={r.thumbnail_url}
+        face={r.host?.avatar_url}
+        corner={replayLength(tm)}
+        host={r.host ? { id: r.host.id, username: r.host.username, name: r.host.display_name?.trim() || r.host.username } : null}
+        community={r.community?.name}
+        meta={`${tm ? `${fmtViews(tm.replay_views)} · ` : ""}${fmtAgo(tm?.ended_at ?? it.created_at)}`}
+      />
+    );
+  };
+
+  /* Rows of three past discussions between runs of posts (lib/feedLayout),
+     each run of posts two across — four make a 2×2 block (Jordan,
+     2026-12-06); the people to follow, for someone who follows few,
+     after the first run. */
+  const blocks = layoutFeed(stream, (i) => i.kind === "replay", (i) => i.item_id);
   const streamNodes: React.ReactNode[] = [];
-  stream.forEach((it, idx) => {
-    streamNodes.push(renderItem(it));
-    if (showSuggestionsInline && idx === 4) {
+  let suggestionsPlaced = false;
+  let run: FeedItem[] = [];
+  blocks.forEach((b, idx) => {
+    if (b.kind === "row") {
+      streamNodes.push(<div key={b.key} className="fv-row vc-grid">{b.items.map(videoCard)}</div>);
+    } else {
+      run.push(b.item);
+    }
+    const runEnds = b.kind === "item" && blocks[idx + 1]?.kind !== "item";
+    if (runEnds) {
+      streamNodes.push(<div key={`run-${run[0].item_id}`} className="fp-grid">{run.map(renderItem)}</div>);
+      run = [];
+    }
+    if (showSuggestionsInline && !suggestionsPlaced && (runEnds || idx === blocks.length - 1) && idx >= 1) {
+      suggestionsPlaced = true;
       streamNodes.push(
         <div key="suggestions-inline" className="mb-4">
           <PeopleSuggestions limit={8} layout="row" onLoaded={setSuggestionCount} />
@@ -461,9 +471,11 @@ export default function FeedPage({ open = true, onClose }: Props) {
 
         {userId && (
           <div className="flex gap-5 items-start justify-between feed-body">
-          {/* The feed keeps a reading width however wide the page gets;
-              the rail sits at the far edge, as on the profile. */}
-          <div className="flex-1 min-w-0 max-w-[960px]">
+          {/* The feed fills the page up to the rail: capped at 960px it
+              left a gap the width of a column on a wide screen (Jordan,
+              2026-12-06), and the rows of past discussions grow into the
+              room — three across, each picture as wide as a third of it. */}
+          <div className="flex-1 min-w-0">
             {error && (
               <p className="text-[12px] px-4 py-3 mb-3 rounded-xl" style={{ background: "#111114", border: "1px solid #26262e", color: "#ff8a80" }}>
                 {error}
@@ -530,10 +542,12 @@ export default function FeedPage({ open = true, onClose }: Props) {
             {hasMore && stream.length > 0 && (
               <button
                 onClick={() => {
+                  /* The oldest dated item on screen, past discussions included:
+                     with only those in the feed, "Load more" used to do nothing. */
                   const dated = stream
-                    .filter((i) => i.kind === "post" || i.kind === "repost" || i.kind === "comment")
+                    .filter((i) => i.kind === "post" || i.kind === "repost" || i.kind === "comment" || i.kind === "replay")
                     .map((i) => i.created_at).sort();
-                  if (dated[0]) load(dated[0]);
+                  if (dated[0]) { setLoadingMore(true); load(dated[0]); }
                 }}
                 disabled={loadingMore}
                 className="block w-full cursor-pointer text-[12px] py-2.5 rounded-xl"

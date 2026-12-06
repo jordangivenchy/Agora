@@ -16,6 +16,7 @@ import CommunityPicker from "@/components/community/CommunityPicker";
 import { TagChip } from "@/components/community/PostCard";
 import RichEditor, { type RichEditorHandle } from "@/components/community/RichEditor";
 import useEscapeClose from "@/lib/useEscapeClose";
+import { useVisualViewport } from "@/lib/media";
 import { errorNote, fieldStyle, modalCard, modalClose, modalOverlay, modalTitle, pillDark, pillYellow } from "@/components/messages/groups";
 import { TOPICS } from "@/types/database";
 import { EMPTY_TOPIC, TOPIC_QUEUE_KEYS, type TopicDraft } from "@/lib/postTopics";
@@ -86,7 +87,8 @@ export default function PostComposer({
   const [phone, setPhone] = useState(false);
   /* Phones: the sheet tracks the visual viewport so the keyboard never
      covers the bottom of it. */
-  const [vv, setVv] = useState<{ top: number; height: number } | null>(null);
+  const viewport = useVisualViewport();
+  const vv = phone ? viewport : null;
   useEscapeClose(true, onClose);
 
   useEffect(() => {
@@ -98,24 +100,9 @@ export default function PostComposer({
   }, []);
 
   useEffect(() => {
-    if (!phone) {
-      setVv(null);
-      return;
-    }
+    if (!phone) return;
     document.documentElement.classList.add("composer-sheet-open");
-    const v = window.visualViewport;
-    const apply = () => {
-      if (!v) return;
-      setVv({ top: v.offsetTop, height: v.height });
-    };
-    apply();
-    v?.addEventListener("resize", apply);
-    v?.addEventListener("scroll", apply);
-    return () => {
-      document.documentElement.classList.remove("composer-sheet-open");
-      v?.removeEventListener("resize", apply);
-      v?.removeEventListener("scroll", apply);
-    };
+    return () => document.documentElement.classList.remove("composer-sheet-open");
   }, [phone]);
 
   const nearMax = body.length > maxLength * 0.9;

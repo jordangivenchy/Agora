@@ -27,9 +27,14 @@ import { BODY_MIN, cleanTextError } from "@/lib/cleanText";
 import { useCoarsePointer } from "@/lib/pointer";
 import { fmtAgo, fmtViews, replayLength } from "@/lib/duration";
 import VerifiedMark from "@/components/VerifiedMark";
-import { parseTimeline, videoTime, type TimelineSpan } from "./hlsTimeline";
+import { parseTimeline, timelineEnd, videoTime, type TimelineSpan } from "./hlsTimeline";
 import RichEditor from "@/components/community/RichEditor";
 import RichText from "@/components/community/RichText";
+import { FACT_CHECK_SELECT, VERDICT_COLOR, VERDICT_LABEL, currentCheck, readFactChecks, type FactCheck } from "@/lib/factCheck/verdicts";
+import { firstSpeechAt } from "@/lib/recordingStart";
+import { EXPIRY_NOTE, deletedNote, expiryLabel } from "@/lib/recordingExpiry";
+import { FACT_CHECK_NOTE, FactCheckItem, FactCheckOverlay, InlineCheck, MarkedLine } from "./FactChecks";
+import { checksByLine } from "@/lib/factCheck/inline";
 
 /* Theater view, as on YouTube: the player across the page's whole width,
    the title and everything else right below it. Remembered on this
@@ -77,6 +82,10 @@ export type ReplayRoom = {
   recording_url: string | null;
   recording_started_at: string | null;
   recording_ended_at: string | null;
+  /** When the recording deletes itself (30 days after the room ends). */
+  recording_expires_at?: string | null;
+  /** Set once it has: recording_url is null from then on. */
+  recording_deleted_at?: string | null;
   discussion_post_id: string | null;
   discussion_comment_count: number;
   transcript_count: number;
@@ -226,6 +235,8 @@ async function loadFallback(supabase: Client, roomId: string): Promise<{ room: R
       recording_url: row.recording_url ?? null,
       recording_started_at: startedAt,
       recording_ended_at: row.recording_ended_at ?? null,
+      recording_expires_at: row.recording_expires_at ?? null,
+      recording_deleted_at: row.recording_deleted_at ?? null,
       discussion_post_id: row.discussion_post_id ?? null,
       discussion_comment_count: 0,
       transcript_count: lines.length,
@@ -279,6 +290,11 @@ export default function DebateReplay({
   const [supabase] = useState(() => createClient());
   const [room, setRoom] = useState<ReplayRoom | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
+  /* What was checked in the recording (lib/factCheck): shown as playback
+     reaches each moment, marked on the seek bar, listed in the panel. */
+  const [checks, setChecks] = useState<FactCheck[]>([]);
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
+  const [sideTab, setSideTab] = useState<"transcript" | "checks">("transcript");
   const [comments, setComments] = useState<Comment[]>([]);
   const [loaded, setLoaded] = useState(false);
   /* Views: read with the page, then the total the view bump returns. */
@@ -307,12 +323,15 @@ export default function DebateReplay({
         .getUser()
         .then(({ data }) => setSignedIn(!!data.user))
         .catch(() => setSignedIn(false));
-      const [{ data: replay, error: rErr }, { data: tx }, { data: polishedRow }, { data: viewsRow }] = await Promise.all([
+      const [{ data: replay, error: rErr }, { data: tx }, { data: polishedRow }, { data: viewsRow }, { data: checkRows }] = await Promise.all([
         supabase.rpc("get_debate_replay", { p_room: roomId }),
         supabase.rpc("get_debate_transcript", { p_room: roomId, p_limit: 2000 }),
         supabase.from("replay_transcripts").select("status, lines").eq("room_id", roomId).maybeSingle(),
         supabase.from("debate_rooms").select("replay_views").eq("id", roomId).maybeSingle(),
+        /* Only checked claims are readable (RLS); none before the table exists. */
+        supabase.from("recording_fact_checks").select(FACT_CHECK_SELECT).eq("room_id", roomId).order("offset_seconds", { ascending: true }).limit(200),
       ]);
+      setChecks(readFactChecks(checkRows));
       const views = (viewsRow as { replay_views?: number | null } | null)?.replay_views;
       if (typeof views === "number") setReplayViews((cur) => cur ?? views);
       let r = (replay as ReplayRoom | null) ?? null;
@@ -351,6 +370,12 @@ export default function DebateReplay({
       }
       setRoom(r);
       setLines(txLines.filter((l) => l && l.content));
+      /* ?sample=factchecks on a dev server: sample checks on this
+         recording's moments, to look at the fact-check UI. */
+      if (process.env.NODE_ENV !== "production" && new URLSearchParams(window.location.search).get("sample") === "factchecks") {
+        const { sampleFactChecks } = await import("@/lib/factCheck/sample");
+        setChecks(sampleFactChecks(txLines, r));
+      }
       if (r?.discussion_post_id) {
         const { data: cs } = await supabase.rpc("get_post_comments", {
           p_post: r.discussion_post_id,
@@ -453,6 +478,24 @@ export default function DebateReplay({
     [timeline, startedAtMs]
   );
 
+  /* Where the video ends. A line timed past it has nothing to play — a
+     jump there ran the player off its end (an early transcript, before
+     the transcriber worked in short pieces, stretched its times past the
+     audio). */
+  const videoEnd = timelineEnd(timeline);
+  const playable = useCallback(
+    (sec: number) => videoEnd === null || videoOffset(sec) < videoEnd - 0.5,
+    [videoEnd, videoOffset]
+  );
+
+  /* Open where someone first speaks (lib/recordingStart). Only once the
+     playlist's clock is in: without it an offset is only roughly video
+     time, and the jump could land after the first words. */
+  const openAt = useMemo(
+    () => (timeline.length ? firstSpeechAt(lines, videoOffset) : null),
+    [timeline, lines, videoOffset]
+  );
+
   /* Follow playback: the line whose offset most recently passed is current. */
   const seekable = lines.some((l) => l.offset_seconds !== null);
   const currentId = useMemo(() => {
@@ -466,6 +509,20 @@ export default function DebateReplay({
   }, [lines, currentTime, seekable, recordingUrl, videoOffset]);
 
   const [userScrolled, setUserScrolled] = useState(false);
+  /* Scrolling the transcript by hand stops it following playback; it
+     follows again after a few quiet seconds while the video plays (or at
+     once on a seek), so it never stays behind the speech. */
+  const followTimer = useRef<number | null>(null);
+  const scrolledByHand = useCallback(() => {
+    setUserScrolled(true);
+    if (followTimer.current !== null) window.clearTimeout(followTimer.current);
+    const rest = () => {
+      if (videoRef.current && !videoRef.current.paused) setUserScrolled(false);
+      else followTimer.current = window.setTimeout(rest, 4000);
+    };
+    followTimer.current = window.setTimeout(rest, 6000);
+  }, []);
+  useEffect(() => () => { if (followTimer.current !== null) window.clearTimeout(followTimer.current); }, []);
   useEffect(() => {
     if (!currentId || userScrolled || query) return;
     const el = lineRefs.current.get(currentId);
@@ -474,6 +531,54 @@ export default function DebateReplay({
     const top = el.offsetTop - box.clientHeight / 2 + el.clientHeight / 2;
     box.scrollTo({ top, behavior: "smooth" });
   }, [currentId, userScrolled, query]);
+
+  /* ── Fact checks, following playback the same way ──────────────────
+     The check whose moment is playing shows over the video until a
+     little after it (or until closed); every check is a mark on the
+     seek bar, in its verdict's colour. */
+  const liveCheck = useMemo(
+    () => (recordingUrl ? currentCheck(checks, currentTime, videoOffset) : null),
+    [checks, currentTime, videoOffset, recordingUrl]
+  );
+  const marks = useMemo(
+    () => checks.map((c) => ({ at: videoOffset(c.offset_seconds), color: VERDICT_COLOR[c.verdict], label: `${VERDICT_LABEL[c.verdict]}: ${c.claim}` })),
+    [checks, videoOffset]
+  );
+  /* And in the transcript: each check under the line it was said in. */
+  const checksOnLine = useMemo(() => checksByLine(lines, checks), [lines, checks]);
+  const checksRef = useRef<HTMLDivElement | null>(null);
+  const checkRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const panelRef = useRef<HTMLElement | null>(null);
+  /* From the card over the video: the list, in view — out of full screen
+     first, and down the page where the panel sits under the video. */
+  const openChecks = useCallback(() => {
+    setSideTab("checks");
+    setTranscriptOpen(true);
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    setTimeout(() => panelRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 60);
+  }, []);
+  /* The panel waits behind a button, as on YouTube, unless there's no
+     video — then the transcript is the page. Its list of checks keeps the
+     playing one in view, as the transcript does its line. */
+  const panelShown = transcriptOpen ?? (!recordingUrl && lines.length > 0);
+  const liveCheckId = liveCheck?.id ?? null;
+  useEffect(() => {
+    if (!liveCheckId || sideTab !== "checks" || !panelShown) return;
+    const el = checkRefs.current.get(liveCheckId);
+    const box = checksRef.current;
+    if (!el || !box) return;
+    box.scrollTo({ top: el.offsetTop - box.clientHeight / 2 + el.clientHeight / 2, behavior: "smooth" });
+  }, [liveCheckId, sideTab, panelShown]);
+  const nameFor = useCallback(
+    (id: string | null): string => {
+      if (!id) return "A speaker";
+      const p = room?.speakers.find((s) => s.id === id) ?? (room?.host?.id === id ? room.host : null);
+      if (p) return displayName(p);
+      const l = lines.find((x) => x.user_id === id);
+      return l ? displayName(l) : "A speaker";
+    },
+    [room, lines]
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -669,9 +774,22 @@ export default function DebateReplay({
     startMs && endMs ? fmtDuration(new Date(endMs).getTime() - new Date(startMs).getTime()) : null;
   const when = room.ended_at ?? room.started_at ?? room.created_at;
   const hasTranscript = lines.length > 0;
-  /* The transcript waits behind a button, as on YouTube, so the video gets
-     the width — unless there's no video, when the transcript is the page. */
-  const showTranscript = transcriptOpen ?? (!recorded && hasTranscript);
+  const hasChecks = checks.length > 0;
+  const showPanel = panelShown && (hasTranscript || hasChecks);
+  /* The tab asked for, or the one there is. */
+  const tab: "transcript" | "checks" = sideTab === "checks" && hasChecks ? "checks" : hasTranscript ? "transcript" : "checks";
+  const showTranscript = showPanel && tab === "transcript";
+  const deleted = !recorded && !!room.recording_deleted_at;
+  const expiry = recorded ? expiryLabel(room.recording_expires_at) : null;
+  /* The buttons with the title open the panel on their tab, or close it. */
+  const togglePanel = (which: "transcript" | "checks") => {
+    if (showPanel && tab === which) setTranscriptOpen(false);
+    else {
+      setSideTab(which);
+      setTranscriptOpen(true);
+    }
+  };
+  const overlayCheck = liveCheck && !dismissed.has(liveCheck.id) && !playerError ? liveCheck : null;
   const posterStyle = room.thumbnail_url
     ? { backgroundImage: `url(${room.thumbnail_url})`, backgroundSize: "cover", backgroundPosition: "center" }
     : undefined;
@@ -685,7 +803,7 @@ export default function DebateReplay({
             video across the whole width, everything else just below. The
             player never moves in the page (only its place in the grid
             changes), so switching views never restarts it. */}
-        <div className={`dr-watch${showTranscript || more.length > 0 ? "" : " dr-watch--solo"}`}>
+        <div className={`dr-watch${showPanel || more.length > 0 ? "" : " dr-watch--solo"}`}>
           <div className="dr-stage">
             <div className="dr-player" style={posterStyle}>
               {recorded ? (
@@ -700,6 +818,20 @@ export default function DebateReplay({
                     onError={setPlayerError}
                     theater={theater}
                     onTheaterChange={writeTheater}
+                    marks={marks}
+                    startAt={openAt}
+                    autoPlay
+                    overlay={
+                      overlayCheck ? (
+                        <FactCheckOverlay
+                          key={overlayCheck.id}
+                          check={overlayCheck}
+                          speaker={nameFor(overlayCheck.speaker_id)}
+                          onOpen={openChecks}
+                          onDismiss={() => setDismissed((d) => new Set(d).add(overlayCheck.id))}
+                        />
+                      ) : null
+                    }
                     errorFallback={
                       <div className="dr-player-error">
                         This recording couldn&apos;t be loaded. It may still be finalizing — try again in a minute.
@@ -713,12 +845,21 @@ export default function DebateReplay({
                   {room.host && (
                     <UserAvatar username={room.host.username} avatarUrl={room.host.avatar_url} seed={room.host.id} size={56} />
                   )}
-                  <strong>This discussion wasn&apos;t recorded</strong>
-                  <span>
-                    {hasTranscript
-                      ? "The host didn't stream it, but the stage transcript is here — and the discussion is open."
-                      : "The host didn't stream it, and no transcript was captured. The discussion is still open."}
-                  </span>
+                  {deleted ? (
+                    <>
+                      <strong>The recording has been deleted</strong>
+                      <span>{deletedNote(room.recording_deleted_at)}</span>
+                    </>
+                  ) : (
+                    <>
+                      <strong>This discussion wasn&apos;t recorded</strong>
+                      <span>
+                        {hasTranscript
+                          ? "The host didn't stream it, but the stage transcript is here — and the discussion is open."
+                          : "The host didn't stream it, and no transcript was captured. The discussion is still open."}
+                      </span>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -734,7 +875,7 @@ export default function DebateReplay({
                 {fmtAgo(when)}
               </span>
               <span className="dr-tag">
-                <span className="dr-tag-dot" /> {recorded ? "Past discussion" : "Ended · no recording"}
+                <span className="dr-tag-dot" /> {recorded ? "Past discussion" : deleted ? "Recording deleted" : "Ended · no recording"}
               </span>
               {topic && (
                 <span className="dr-chip" style={{ borderColor: `${topic.color}55` }}>
@@ -744,6 +885,11 @@ export default function DebateReplay({
               {recorded && durationLabel && (
                 <span>
                   <Icon name="video" size={12} /> Recorded · {durationLabel}
+                </span>
+              )}
+              {expiry && (
+                <span title={EXPIRY_NOTE}>
+                  <Icon name="hourglass" size={12} /> {expiry}
                 </span>
               )}
               {!recorded && durationLabel && <span>Lasted {durationLabel}</span>}
@@ -786,10 +932,20 @@ export default function DebateReplay({
                 <button className="dr-btn" onClick={share} title="Copy the link">
                   <Icon name="share" size={13} /> Share
                 </button>
+                {recorded && hasChecks && (
+                  <button
+                    className={`dr-btn${showPanel && tab === "checks" ? " is-on" : ""}`}
+                    onClick={() => togglePanel("checks")}
+                    aria-expanded={showPanel && tab === "checks"}
+                    title={showPanel && tab === "checks" ? "Hide the fact checks" : "What was said, checked"}
+                  >
+                    <Icon name="scale" size={13} /> Fact checks · {checks.length}
+                  </button>
+                )}
                 {recorded && hasTranscript && (
                   <button
                     className={`dr-btn${showTranscript ? " is-on" : ""}`}
-                    onClick={() => setTranscriptOpen(!showTranscript)}
+                    onClick={() => togglePanel("transcript")}
                     aria-expanded={showTranscript}
                     title={showTranscript ? "Hide the transcript" : "Show the transcript"}
                   >
@@ -866,11 +1022,24 @@ export default function DebateReplay({
 
 
           <div className="dr-side">
-            {showTranscript && (
-            <aside className="dr-panel">
+            {showPanel && (
+            <aside className="dr-panel" ref={panelRef}>
               <div className="dr-panel-head">
-                <span className="dr-panel-title">Transcript{lines.length ? ` · ${lines.length}` : ""}</span>
-                {hasTranscript && (
+                {hasChecks && hasTranscript ? (
+                  <div className="dr-tabs" role="tablist" aria-label="Beside the video">
+                    <button role="tab" aria-selected={tab === "checks"} className={`dr-tab${tab === "checks" ? " is-on" : ""}`} onClick={() => setSideTab("checks")}>
+                      Fact checks · {checks.length}
+                    </button>
+                    <button role="tab" aria-selected={tab === "transcript"} className={`dr-tab${tab === "transcript" ? " is-on" : ""}`} onClick={() => setSideTab("transcript")}>
+                      Transcript
+                    </button>
+                  </div>
+                ) : (
+                  <span className="dr-panel-title">
+                    {tab === "checks" ? `Fact checks · ${checks.length}` : `Transcript${lines.length ? ` · ${lines.length}` : ""}`}
+                  </span>
+                )}
+                {showTranscript && hasTranscript && (
                   <label className="dr-search">
                     <Icon name="search" size={12} />
                     <input
@@ -883,11 +1052,29 @@ export default function DebateReplay({
                 )}
               </div>
               <div className="dr-panel-body">
+              {tab === "checks" ? (
+                <div className="fc-list" ref={checksRef}>
+                  {checks.map((c) => (
+                    <FactCheckItem
+                      key={c.id}
+                      check={c}
+                      speaker={nameFor(c.speaker_id)}
+                      time={fmtClock(videoOffset(c.offset_seconds))}
+                      current={c.id === liveCheckId}
+                      onSeek={recorded && !playerError && playable(c.offset_seconds) ? () => seekTo(c.offset_seconds) : undefined}
+                      itemRef={(el) => {
+                        if (el) checkRefs.current.set(c.id, el);
+                        else checkRefs.current.delete(c.id);
+                      }}
+                    />
+                  ))}
+                </div>
+              ) : (
               <div
                 className="dr-transcript"
                 ref={transcriptRef}
-                onWheel={() => setUserScrolled(true)}
-                onTouchMove={() => setUserScrolled(true)}
+                onWheel={scrolledByHand}
+                onTouchMove={scrolledByHand}
               >
                 {!hasTranscript && (
                   <div className="dr-empty">
@@ -900,7 +1087,11 @@ export default function DebateReplay({
                   <div className="dr-empty">Nothing matches &ldquo;{query}&rdquo;.</div>
                 )}
                 {filtered.map((l) => {
-                  const canSeek = recorded && l.offset_seconds !== null && !playerError;
+                  /* Timed past the end of the video: shown, but nothing to play. */
+                  const afterEnd = recorded && l.offset_seconds !== null && !playable(l.offset_seconds);
+                  const canSeek = recorded && l.offset_seconds !== null && !playerError && !afterEnd;
+                  const lineChecks = checksOnLine.get(l.id) ?? [];
+                  const q = query.trim();
                   return (
                     <div
                       key={l.id}
@@ -911,25 +1102,32 @@ export default function DebateReplay({
                       className={`dr-line${canSeek ? " seekable" : ""}${l.id === currentId ? " current" : ""}`}
                       onClick={canSeek ? () => seekTo(l.offset_seconds!) : undefined}
                       role={canSeek ? "button" : undefined}
-                      title={canSeek ? "Jump to this moment" : undefined}
+                      title={canSeek ? "Jump to this moment" : afterEnd ? "This line's time is past the end of the recording" : undefined}
                     >
                       <UserAvatar username={l.username} avatarUrl={l.avatar_url} seed={l.user_id ?? l.username} size={24} />
                       <div>
                         <div className="dr-line-name">{displayName(l)}<VerifiedMark id={l.user_id} username={l.username} /></div>
-                        <div className="dr-line-text">{highlight(l.content, query.trim())}</div>
+                        <div className="dr-line-text">
+                          {q ? highlight(l.content, q) : <MarkedLine text={l.content} checks={lineChecks} />}
+                        </div>
+                        {lineChecks.map((c) => <InlineCheck key={c.id} check={c} />)}
                       </div>
                       <span className="dr-line-time">
-                        {l.offset_seconds !== null
-                          ? fmtClock(videoOffset(l.offset_seconds))
-                          : new Date(l.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                        {afterEnd
+                          ? "–"
+                          : l.offset_seconds !== null
+                            ? fmtClock(videoOffset(l.offset_seconds))
+                            : new Date(l.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
                       </span>
                     </div>
                   );
                 })}
               </div>
+              )}
               </div>
+              {tab === "checks" && <p className="fc-note">{FACT_CHECK_NOTE}</p>}
               {recorded && (
-                <button className="dr-panel-close" onClick={() => setTranscriptOpen(false)} aria-label="Hide the transcript" title="Hide the transcript">
+                <button className="dr-panel-close" onClick={() => setTranscriptOpen(false)} aria-label="Hide the panel" title="Hide">
                   <Icon name="x" size={14} />
                 </button>
               )}

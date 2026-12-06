@@ -9,7 +9,7 @@
      ^(sup) / ^x   Superscript mark
      @username     Mention node (serialises to plain `@username`) */
 
-import { Extension, Mark, mergeAttributes, type AnyExtension } from "@tiptap/core";
+import { Extension, Mark, mergeAttributes, type AnyExtension, type Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
 import Superscript from "@tiptap/extension-superscript";
@@ -133,7 +133,16 @@ const SafeLink = Link.extend({
   isAllowedUri: (url, ctx) => ctx.defaultValidate(url) && /^https?:\/\//i.test(url),
 });
 
-/* ---- Keyboard: Tab/Shift+Tab in lists, ⌘/Ctrl+Enter submit ---- */
+/* ---- Keyboard: Tab/Shift+Tab in lists, ⌘/Ctrl+Enter submit ----
+   The submit handler comes either as an option, fixed when the editor is
+   built, or through setSubmitHandler, which a component calls after each
+   render (RichEditor) so the latest handler runs without rebuilding the
+   editor. Keyed by editor, so every composer on a page runs its own. */
+const submitHandlers = new WeakMap<Editor, () => void>();
+export function setSubmitHandler(editor: Editor, run: () => void): void {
+  submitHandlers.set(editor, run);
+}
+
 export type ComposerKeysOptions = { onSubmit?: () => void };
 export const ComposerKeys = Extension.create<ComposerKeysOptions>({
   name: "composerKeys",
@@ -142,8 +151,9 @@ export const ComposerKeys = Extension.create<ComposerKeysOptions>({
   },
   addKeyboardShortcuts() {
     const submit = () => {
-      if (!this.options.onSubmit) return false;
-      this.options.onSubmit();
+      const run = submitHandlers.get(this.editor) ?? this.options.onSubmit;
+      if (!run) return false;
+      run();
       return true;
     };
     return {

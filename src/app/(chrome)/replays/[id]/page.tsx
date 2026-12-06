@@ -17,15 +17,19 @@ export default function ReplayPage({ params }: { params: Promise<{ id: string }>
   const router = useRouter();
   const [supabase] = useState(() => createClient());
   const parsed = useMemo(() => parseRoomParam(rawParam), [rawParam]);
-  const [roomId, setRoomId] = useState<string | null>(parsed.uuid ?? null);
+  /* A full id needs no lookup. A short one is resolved, and the answer is
+     kept with the prefix it belongs to, so an older answer never shows. */
+  const [resolved, setResolved] = useState<{ prefix: string; id: string } | null>(null);
+  const roomId = parsed.uuid ?? (resolved && resolved.prefix === parsed.prefix ? resolved.id : null);
 
   useEffect(() => {
-    if (parsed.uuid) { setRoomId(parsed.uuid); return; }
-    if (!parsed.prefix) { router.replace("/"); return; }
+    if (parsed.uuid) return;
+    const prefix = parsed.prefix;
+    if (!prefix) { router.replace("/"); return; }
     let alive = true;
-    supabase.rpc("resolve_room_prefix", { p_prefix: parsed.prefix }).then(({ data }) => {
+    supabase.rpc("resolve_room_prefix", { p_prefix: prefix }).then(({ data }) => {
       if (!alive) return;
-      if (data) setRoomId(data as string);
+      if (data) setResolved({ prefix, id: data as string });
       else router.replace("/");
     });
     return () => { alive = false; };

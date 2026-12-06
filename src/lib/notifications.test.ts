@@ -46,7 +46,7 @@ describe("notifText", () => {
   });
   it("debate events", () => {
     expect(notifText(row({ type: "followed_live", room_motion: "M" }))).toBe("ada went live: “M”");
-    expect(notifText(row({ type: "debate_replay_ready", room_motion: "M" }))).toBe("Replay of “M” is ready");
+    expect(notifText(row({ type: "debate_replay_ready", room_motion: "M" }))).toBe("Recorded and ready to watch: “M”");
     expect(notifText(row({ type: "discussion_opened", room_motion: "M" })))
       .toBe("ada started the discussion on “M”");
   });
@@ -159,7 +159,7 @@ describe("notifAlert (system notifications)", () => {
     expect(notifAlert(row({ type: "room_starting_soon", actor_id: null, room_motion: "Tax the robots" })))
       .toEqual({ title: "Starting in 30 minutes", body: "“Tax the robots” — doors are open, take your seat." });
     expect(notifAlert(row({ type: "debate_replay_ready", actor_id: null, room_motion: "Tax the robots" })))
-      .toEqual({ title: "Your replay is ready", body: "“Tax the robots” — watch it back." });
+      .toEqual({ title: "Your recorded discussion is ready", body: "“Tax the robots” — watch it back." });
   });
   it("has words for every kind the preferences list", () => {
     for (const g of PREF_GROUPS) for (const item of g.items) {

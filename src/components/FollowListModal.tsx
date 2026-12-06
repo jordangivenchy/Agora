@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase-browser";
 import useEscapeClose from "@/lib/useEscapeClose";
 import { displayName } from "@/lib/names";
@@ -43,40 +43,35 @@ function initials(name: string) {
     : name.slice(0, 2).toUpperCase();
 }
 
-export default function FollowListModal({
-  open, userId, mode, onClose, onOpenProfile,
+/* The list mounts each time the modal opens (and for each person and
+   direction), so every opening starts empty and loads afresh. */
+export default function FollowListModal(props: Props) {
+  if (!props.open) return null;
+  return <FollowList key={`${props.mode}:${props.userId}`} {...props} />;
+}
+
+function FollowList({
+  userId, mode, onClose, onOpenProfile,
 }: Props) {
   const supabase = createClient();
-  useEscapeClose(open, onClose);
+  useEscapeClose(true, onClose);
   const [rows, setRows] = useState<Row[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const fn = mode === "followers" ? "get_followers" : "get_following";
-    const { data, error: rpcErr } = await supabase.rpc(fn, { p_user: userId });
-    if (rpcErr) {
-      setError(rpcErr.message || "Could not load list");
-      setRows([]);
-    } else {
-      setRows((data as Row[]) || []);
-    }
-    setLoading(false);
-  }, [mode, userId, supabase]);
-
   useEffect(() => {
-    if (open) load();
-    else {
-      setRows([]);
-      setQuery("");
-      setError(null);
-    }
-  }, [open, load]);
-
-  if (!open) return null;
+    const fn = mode === "followers" ? "get_followers" : "get_following";
+    supabase.rpc(fn, { p_user: userId }).then(({ data, error: rpcErr }) => {
+      if (rpcErr) {
+        setError(rpcErr.message || "Could not load list");
+        setRows([]);
+      } else {
+        setRows((data as Row[]) || []);
+      }
+      setLoading(false);
+    });
+  }, [mode, userId, supabase]);
 
   const q = query.trim().toLowerCase();
   const filtered = q
