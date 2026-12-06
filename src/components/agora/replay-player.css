@@ -1,0 +1,201 @@
+/* The recording player's controls on a computer (ReplayPlayer; Jordan,
+   2026-12-06: "the time looks weird and the play button looks cheap").
+   As YouTube's desktop player lays them out, in the site's colours: a
+   thin seek bar that thickens under the pointer and shows the time
+   there, a filled play/pause a size up from the rest, icons that
+   brighten on hover rather than sitting on a tinted box, the volume
+   sliding out of its speaker, and the time in the page's own type with
+   digits of one width. Phones keep their rules in globals.css (.rp-*). */
+
+.rp-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 44px 14px 8px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.82));
+  transition: opacity 0.25s ease;
+}
+
+/* ── Seek ── */
+.rp-seek {
+  position: relative;
+  padding: 8px 0;
+  cursor: pointer;
+  touch-action: none;
+}
+.rp-seek-track {
+  position: relative;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.22);
+  transition: height 0.12s ease;
+}
+.rp-seek:hover .rp-seek-track,
+.rp-seek.is-dragging .rp-seek-track { height: 5px; }
+.rp-seek-buffered,
+.rp-seek-played {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+}
+.rp-seek-buffered { background: rgba(255, 255, 255, 0.38); }
+.rp-seek-played { background: #e2b96b; }
+.rp-seek-thumb {
+  position: absolute;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #e2b96b;
+  transform: translate(-50%, -50%) scale(0);
+  transition: transform 0.12s ease;
+  pointer-events: none;
+}
+.rp-seek:hover .rp-seek-thumb,
+.rp-seek.is-dragging .rp-seek-thumb { transform: translate(-50%, -50%) scale(1); }
+/* The time under the pointer, over the bar. */
+.rp-seek-tip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: #000;
+  border: 0.5px solid #3a3a44;
+  color: #f5f5f0;
+  font: 600 12px/1.3 "DM Sans", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ── The row of controls ── */
+.rp-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+.rp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
+  cursor: pointer;
+  transition: color 0.12s ease, transform 0.12s ease;
+}
+.rp-btn:hover { color: #fff; }
+.rp-btn:active { transform: scale(0.92); }
+.rp-btn:focus-visible { outline: 2px solid #ffb700; outline-offset: 1px; border-radius: 6px; }
+.rp-btn.is-on { color: #e2b96b; }
+.rp-btn svg { width: 20px; height: 20px; }
+/* Play/pause leads, a size up and filled. */
+.rp-btn.rp-play svg { width: 24px; height: 24px; fill: currentColor; }
+
+/* The volume slides out of its speaker. */
+.rp-volume {
+  display: inline-flex;
+  align-items: center;
+}
+.rp-vol {
+  width: 0;
+  opacity: 0;
+  margin: 0;
+  transition: width 0.18s ease, opacity 0.18s ease, margin 0.18s ease;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #fff var(--rp-vol, 100%), rgba(255, 255, 255, 0.3) var(--rp-vol, 100%));
+  cursor: pointer;
+}
+.rp-volume:hover .rp-vol,
+.rp-vol:focus-visible { width: 68px; opacity: 1; margin: 0 8px 0 2px; }
+.rp-vol::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  border: 0;
+}
+.rp-vol::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  border: 0;
+}
+
+/* "0:50 / 2:48" in the page's type: the time played bright, the length dimmer. */
+.rp-time {
+  margin-left: 6px;
+  font: 500 13px/1 "DM Sans", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  color: #fff;
+  white-space: nowrap;
+}
+.rp-time-total { color: rgba(255, 255, 255, 0.62); }
+.rp-rate {
+  font: 600 13px/1 "DM Sans", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Before a video has started, where it doesn't start by itself (one
+   embedded in a post): a solid disc to press. It never shows while
+   autoplay is starting, and it doesn't come back on pause. */
+.rp-start {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: #0b0b0d;
+  color: #fff;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.rp-start:hover { background: #ffb700; color: #1a0e00; }
+.rp-start svg { width: 28px; height: 28px; fill: currentColor; margin-left: 4px; }
+
+/* The speed menu. */
+.rp-rate-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border-radius: 10px;
+  background: #0b0b0d;
+  border: 1px solid #2a2a33;
+  z-index: 3;
+}
+.rp-rate-item {
+  padding: 7px 16px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #e5e5ec;
+  font: 500 13px/1.2 "DM Sans", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  cursor: pointer;
+}
+.rp-rate-item:hover { color: #fff; }
+.rp-rate-item.is-on { color: #e2b96b; font-weight: 700; }
