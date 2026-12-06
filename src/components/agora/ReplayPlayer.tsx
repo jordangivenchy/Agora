@@ -63,6 +63,10 @@ export interface ReplayPlayerProps {
       per source; the whole recording stays on the seek bar. Not with a
       range, which opens at its own start. */
   startAt?: number | null;
+  /** Start playing as soon as it can (a recording or clip opened on its
+      own page; not one embedded in a post). Where the browser won't play
+      sound before a click, it starts muted with a "Click for sound". */
+  autoPlay?: boolean;
   /** Enable the ✂ control: viewers mark [start, end] at the current
       position and the range is saved to the clips table for this room. */
   clipRoomId?: string | null;
@@ -80,7 +84,7 @@ export interface ReplayPlayerProps {
 }
 
 const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
-  function ReplayPlayer({ src, poster, onTimeUpdate, onSeeking, errorFallback, onError, range, startAt, clipRoomId, theater = false, onTheaterChange, marks, overlay, style }, fwdRef) {
+  function ReplayPlayer({ src, poster, onTimeUpdate, onSeeking, errorFallback, onError, range, startAt, autoPlay = false, clipRoomId, theater = false, onTheaterChange, marks, overlay, style }, fwdRef) {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const wrapRef = useRef<HTMLDivElement | null>(null);
     const barRef = useRef<HTMLDivElement | null>(null);
@@ -122,6 +126,23 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
       if (v.currentTime < openAt) v.currentTime = Math.min(openAt, Math.max(0, (v.duration || openAt) - 1));
     }, [openAt, src]);
     useEffect(() => { openAtStart(); }, [openAtStart]);
+
+    /* Autoplay (Jordan, 2026-12-06: "videos should auto play when you
+       click one"). Opened by a click inside the site, the browser lets it
+       play with sound; opened cold (a pasted link, a new tab) it won't, so
+       it plays muted and offers the sound. Once per source. */
+    const [soundBlocked, setSoundBlocked] = useState(false);
+    const autoplayedRef = useRef<string | null>(null);
+    const startPlaying = useCallback(() => {
+      const v = videoRef.current;
+      if (!autoPlay || !v || !src || autoplayedRef.current === src) return;
+      autoplayedRef.current = src;
+      v.play().catch((err: unknown) => {
+        if (!(err instanceof DOMException) || err.name !== "NotAllowedError") return;
+        v.muted = true;
+        v.play().then(() => setSoundBlocked(true)).catch(() => {});
+      });
+    }, [autoPlay, src]);
 
     /* ✂ opens the Twitch-style editor over the video: the last ~30s are
        pre-selected and the viewer trims with drag handles while the
@@ -339,12 +360,35 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
             // a recording opens where someone first speaks
             openAtStart();
           }}
+          onLoadedMetadata={startPlaying}
           onSeeking={onSeeking}
-          onVolumeChange={(e) => { setMuted(e.currentTarget.muted); setVol(e.currentTarget.volume); }}
+          onVolumeChange={(e) => {
+            setMuted(e.currentTarget.muted);
+            setVol(e.currentTarget.volume);
+            if (!e.currentTarget.muted) setSoundBlocked(false);
+          }}
           style={{ display: "block", width: "100%", height: fs ? "100%" : undefined, aspectRatio: fs ? undefined : "16 / 9", objectFit: "contain" }}
         />
 
         {overlay && editorAt === null && overlay}
+
+        {/* Autoplay had to start muted: the sound is a click away. Solid
+            black, top right, clear of the fact-check card on the left. */}
+        {soundBlocked && editorAt === null && (
+          <button
+            onClick={(e) => { e.stopPropagation(); setVolume(vol || 1); setSoundBlocked(false); }}
+            className="cursor-pointer"
+            style={{
+              position: "absolute", top: 12, right: 12, zIndex: 3,
+              display: "inline-flex", alignItems: "center", gap: 7,
+              padding: "7px 12px", borderRadius: 8,
+              background: "#000", border: "0.5px solid #3a3a44", color: "#f5f5f0",
+              fontFamily: "inherit", fontSize: 12.5, fontWeight: 600,
+            }}
+          >
+            <Icon name="volume-x" size={15} /> Click for sound
+          </button>
+        )}
 
         {/* Big center play affordance while paused */}
         {!playing && editorAt === null && (

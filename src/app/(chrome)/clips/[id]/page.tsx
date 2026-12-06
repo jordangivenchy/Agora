@@ -240,6 +240,7 @@ export default function ClipPage({ params }: { params: Promise<{ id: string }> }
         <ReplayPlayer
           src={src}
           range={range}
+          autoPlay
           errorFallback={
             <div style={{ aspectRatio: "16 / 9", display: "flex", alignItems: "center", justifyContent: "center", background: "#101014", borderRadius: 12, color: "#8b8b94", fontSize: 13 }}>
               This clip&apos;s recording isn&apos;t available.

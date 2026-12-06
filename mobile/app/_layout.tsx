@@ -116,8 +116,12 @@ export default function RootLayout() {
                     <Stack.Screen name="messages/[username]" options={{ headerShown: false }} />
                     <Stack.Screen name="messages/g/[id]" options={{ headerShown: false }} />
                     <Stack.Screen name="clips/index" options={{ title: "Clips", headerBackTitle: "Back" }} />
-                    <Stack.Screen name="clips/[id]" options={{ headerShown: false }} />
-                    <Stack.Screen name="replay/[id]" options={{ headerShown: false }} />
+                    {/* No swipe back where a video is scrubbed: a drag that starts
+                        near the left end of the seek bar took the page away
+                        (Jordan, 2026-12-06). The Back button over the video
+                        stays. */}
+                    <Stack.Screen name="clips/[id]" options={{ headerShown: false, gestureEnabled: false }} />
+                    <Stack.Screen name="replay/[id]" options={{ headerShown: false, gestureEnabled: false }} />
                     <Stack.Screen name="c/[id]" options={{ headerShown: false }} />
                     <Stack.Screen name="c/mod/[id]" options={{ title: "Mod tools", headerBackTitle: "Back" }} />
                     <Stack.Screen name="posts/[id]" options={{ title: "Thread", headerBackTitle: "Back" }} />

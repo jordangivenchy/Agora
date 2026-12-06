@@ -2,9 +2,16 @@
    comments — the avatar row, the text beneath, the actions to the right
    (reply, share, the ⋯ sheet; press and hold opens it too), replies
    hanging off a rail — and the dock to take the floor. A link to one
-   comment (#comment-id) opens the way to it and lights it. */
+   comment (#comment-id) opens the way to it and lights it.
+
+   Loading, as Reddit does it (Jordan, 2026-12-06): the post is there the
+   moment the thread opens — the list it was tapped in hands it over,
+   picture and all (src/threadCache) — and a small loader holds the place
+   of the comments until they come. A thread read before opens whole and
+   refreshes behind. Comments come 60 top-level ones at a time, each with
+   its replies; more load as the list nears its end. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { FlatList, Image, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Image, Text, View } from "react-native";
 import { Pressable } from "../../src/pressable";
 import { Img } from "../../src/img";
 import { Stack, router, useLocalSearchParams } from "expo-router";
@@ -13,7 +20,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase } from "../../src/supabase";
 import { useSession } from "../../src/session";
 import { useMe } from "../../src/me";
-import { buildTree, createComment, fetchAvatars, fetchComments, fetchPost, timeAgo, voteComment, votePost, type CommentRow, type CommentSort, type PostRow } from "../../src/communities";
+import { COMMENT_PAGE, buildTree, createComment, fetchAvatars, fetchComments, fetchPost, timeAgo, voteComment, votePost, type CommentRow, type CommentSort, type PostRow } from "../../src/communities";
+import { rememberThread, seenPost, seenThread } from "../../src/threadCache";
 import { Badge, META, PostCard, RoleBadge, SortChips } from "../../src/postCard";
 import { RichText, plainPreview } from "../../src/richText";
 import { ComposerSheet } from "../../src/composer";
@@ -35,14 +43,20 @@ export default function ThreadScreen() {
   const uid = session?.user.id ?? null;
   const me = useMe();
   const insets = useSafeAreaInsets();
-  const [post, setPost] = useState<PostRow | null>(null);
-  const [art, setArt] = useState<Art | null>(null);
-  const [comments, setComments] = useState<CommentRow[]>([]);
-  const [avatars, setAvatars] = useState<Map<string, string | null>>(new Map());
+  /* What's known before asking: the thread as last read, or the post as
+     the list showed it. */
+  const [known] = useState(() => ({ thread: seenThread(id), post: seenPost(id) }));
+  const [post, setPost] = useState<PostRow | null>(known.thread?.post ?? known.post?.post ?? null);
+  const [art, setArt] = useState<Art | null>(known.thread?.art ?? known.post?.art ?? null);
+  const [comments, setComments] = useState<CommentRow[]>(known.thread?.comments ?? []);
+  const [avatars, setAvatars] = useState<Map<string, string | null>>(known.thread?.avatars ?? new Map());
+  /* The comments have come (or there are none): the loader under the post goes. */
+  const [commentsIn, setCommentsIn] = useState(!!known.thread);
+  /* The last page of top-level comments was full: there may be more. */
+  const [more, setMore] = useState(known.thread?.more ?? false);
   const [sort, setSort] = useState<CommentSort>("top");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [reply, setReply] = useState<{ open: boolean; parent: CommentRow | null }>({ open: false, parent: null });
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
@@ -53,29 +67,65 @@ export default function ThreadScreen() {
   const focused = useRef<string | null>(null);
 
   const opened = useScreenOpened();
-  /* Everything arrives together and lands in one render, once the thread
-     has slid in: the post, its comments, the faces and the community's
-     art each used to re-render the whole thread as they came. */
+  /* Top-level comments loaded so far: a refresh fetches as many pages
+     again, so reading on and then commenting doesn't drop the later ones. */
+  const rootsLoaded = useRef(known.thread?.comments.filter((c) => !c.parent_id).length ?? 0);
+  /* The comments, their faces and the community's art land in one
+     render, once the thread has slid in: each used to re-render the
+     whole thread as it came. The post may already be on screen. */
   const load = useCallback(async () => {
     try {
-      const [p, cs] = await Promise.all([fetchPost(supabase, id), fetchComments(supabase, id)]);
+      const pages = Math.max(1, Math.ceil(rootsLoaded.current / COMMENT_PAGE));
+      const [p, ...pageRows] = await Promise.all([
+        fetchPost(supabase, id),
+        ...Array.from({ length: pages }, (_, k) => fetchComments(supabase, id, k * COMMENT_PAGE)),
+      ]);
+      const seenIds = new Set<string>();
+      const cs = pageRows.flat().filter((c) => (seenIds.has(c.id) ? false : (seenIds.add(c.id), true)));
+      const lastRoots = pageRows[pageRows.length - 1].filter((c) => !c.parent_id).length;
       const [faces, artRow] = await Promise.all([
         fetchAvatars(supabase, cs.map((c) => c.author_id)),
         p ? supabase.from("communities").select("name, color, avatar_url").eq("id", p.community_id).maybeSingle().then(({ data }) => data as Art | null) : Promise.resolve(null),
       ]);
       await opened();
+      rootsLoaded.current = cs.filter((c) => !c.parent_id).length;
       setPost(same(p));
       setComments(same(cs));
       setAvatars((cur) => (JSON.stringify([...cur]) === JSON.stringify([...faces]) ? cur : faces));
       if (artRow) setArt(same(artRow));
+      setMore(lastRoots >= COMMENT_PAGE);
       setError(null);
+      rememberThread(id, { post: p, art: artRow ?? null, comments: cs, avatars: faces, more: lastRoots >= COMMENT_PAGE });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load this thread.");
     } finally {
-      setLoading(false);
+      setCommentsIn(true);
     }
   }, [id, opened]);
   useEffect(() => { void load(); }, [load]);
+
+  /* Near the end of the list: the next 60 top-level comments, with their replies. */
+  const fetchingMore = useRef(false);
+  const loadMore = useCallback(async () => {
+    if (!more || fetchingMore.current) return;
+    fetchingMore.current = true;
+    try {
+      const next = await fetchComments(supabase, id, rootsLoaded.current);
+      const faces = await fetchAvatars(supabase, next.map((c) => c.author_id));
+      const nextRoots = next.filter((c) => !c.parent_id).length;
+      rootsLoaded.current += nextRoots;
+      setComments((cs) => {
+        const have = new Set(cs.map((c) => c.id));
+        return [...cs, ...next.filter((c) => !have.has(c.id))];
+      });
+      setAvatars(faces);
+      setMore(nextRoots >= COMMENT_PAGE);
+    } catch {
+      /* Next time the end comes into view. */
+    } finally {
+      fetchingMore.current = false;
+    }
+  }, [more, id]);
 
   const tree = useMemo(() => buildTree(comments, sort), [comments, sort]);
 
@@ -240,6 +290,9 @@ export default function ThreadScreen() {
         initialNumToRender={8}
         maxToRenderPerBatch={8}
         windowSize={7}
+        onEndReached={() => void loadMore()}
+        onEndReachedThreshold={1.5}
+        ListFooterComponent={more ? <ActivityIndicator color={colors.yellow} style={{ paddingVertical: 20 }} accessibilityLabel="Loading more comments" /> : null}
         onScrollToIndexFailed={({ index }) => {
           /* Off the rendered window: nudge towards it and try once more. */
           listRef.current?.scrollToOffset({ offset: index * 120, animated: false });
@@ -247,6 +300,10 @@ export default function ThreadScreen() {
         }}
         ListHeaderComponent={
           <View>
+            {/* Opened from a link, with nothing to show yet: the loader alone. */}
+            {!post && !commentsIn && !error && (
+              <ActivityIndicator color={colors.yellow} style={{ paddingTop: 72 }} accessibilityLabel="Loading this thread" />
+            )}
             {post && (
               <PostCard
                 post={post}
@@ -260,6 +317,10 @@ export default function ThreadScreen() {
               />
             )}
             {error && <Note tone="error">{error}</Note>}
+            {/* The post is up; its comments are on the way. */}
+            {post && !commentsIn && (
+              <ActivityIndicator color={colors.yellow} style={{ paddingVertical: 28 }} accessibilityLabel="Loading comments" />
+            )}
             {n > 0 && (
               <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 2 }}>
                 <Text style={{ color: META, fontFamily: fonts.semi, fontSize: 12 }}>{n} comment{n === 1 ? "" : "s"}</Text>
@@ -267,7 +328,7 @@ export default function ThreadScreen() {
                 <SortChips quiet value={sort} options={SORTS} onChange={setSort} />
               </View>
             )}
-            {!loading && n === 0 && (
+            {commentsIn && !error && n === 0 && (
               <Text style={{ color: "rgba(238,238,245,0.5)", fontFamily: fonts.body, fontSize: 12, textAlign: "center", paddingVertical: 24 }}>No comments yet — start the discussion.</Text>
             )}
           </View>
@@ -290,8 +351,20 @@ export default function ThreadScreen() {
         onSubmit={async ({ body, imageUrl }) => {
           if (!uid) return "Sign in to comment.";
           try {
-            await createComment(supabase, { postId: id, parentId: reply.parent?.id ?? null, authorId: uid, body, imageUrl });
-            await load();
+            const parentId = reply.parent?.id ?? null;
+            const made = await createComment(supabase, { postId: id, parentId, authorId: uid, body, imageUrl });
+            /* Yours shows at once; the refresh behind brings the server's copy. */
+            const mine: CommentRow = {
+              id: made.id, post_id: id, parent_id: parentId, author_id: uid,
+              author_username: me?.username ?? "you", author_display_name: me?.display_name ?? null,
+              body, created_at: made.created_at, score: 0, my_vote: 0, author_role: null,
+              image_url: imageUrl ?? null, pinned_at: null,
+            };
+            setComments((cs) => [...cs, mine]);
+            setAvatars((m) => new Map(m).set(uid, me?.avatar_url ?? null));
+            setPost((cur) => (cur ? { ...cur, comment_count: cur.comment_count + 1 } : cur));
+            if (parentId) setCollapsed((c) => { const next = new Set(c); next.delete(parentId); return next; });
+            void load();
             return null;
           } catch (e) {
             return e instanceof Error ? e.message : "Couldn't comment.";

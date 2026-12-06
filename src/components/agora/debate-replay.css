@@ -505,6 +505,8 @@
   /* Above it: the site's bar and the gap under it. */
   --dr-top: calc(var(--nav-height, 60px) + var(--page-gap-top, 12px));
   --dr-player-max-h: max(280px, calc(100vh - var(--dr-top) - var(--dr-under)));
+  /* The tallest the picture itself may be: the screen under the site's bar. */
+  --dr-player-fit-h: max(280px, calc(100vh - var(--dr-top) - 16px));
   --dr-theater-max-h: max(320px, calc(100vh - var(--dr-top) - 132px));
   /* The column beside the video gives way on smaller windows. */
   --dr-side-w: clamp(300px, 26vw, 400px);
@@ -527,10 +529,13 @@
 .dr-player:has(.dr-player-empty) { aspect-ratio: auto; min-height: 200px; }
 
 @media (min-width: 1000px) {
-  /* The video's column is as wide as the height it may take allows, so
-     the column and the player are one width; the side column hugs it. */
+  /* The video takes the width the side column leaves, up to as wide as
+     the screen's height allows the picture itself (the title row may sit
+     just under the fold, as on YouTube). It used to stop where the title
+     row fit under it too, which left the right of a wide screen empty
+     (Jordan, 2026-12-06: "just make the video larger"). */
   .dr-watch {
-    grid-template-columns: minmax(0, calc(var(--dr-player-max-h) * 16 / 9)) var(--dr-side-w);
+    grid-template-columns: minmax(0, calc(var(--dr-player-fit-h) * 16 / 9)) var(--dr-side-w);
     /* The side column's height goes to the last row, never between the
        video and its title. */
     grid-template-rows: auto auto 1fr;
@@ -547,7 +552,7 @@
   }
   .dr-side .dr-panel { height: min(var(--dr-player-max-h), 640px); }
   .dr-watch--solo {
-    grid-template-columns: minmax(0, calc(var(--dr-player-max-h) * 16 / 9));
+    grid-template-columns: minmax(0, calc(var(--dr-player-fit-h) * 16 / 9));
     grid-template-areas: "player" "head" "disc";
   }
 

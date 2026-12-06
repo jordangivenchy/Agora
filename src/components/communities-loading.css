@@ -1,0 +1,22 @@
+/* A thread's comments on their way (CommunitiesPage): the post is already
+   up above — the list handed it over — and this holds their place, as
+   Reddit does (Jordan, 2026-12-06). The app's is the same yellow. */
+.cm-comments-loading {
+  display: flex;
+  justify-content: center;
+  padding: 26px 0;
+}
+.cm-spinner {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-top-color: #ffb700;
+  animation: cm-spin 0.9s linear infinite;
+}
+@keyframes cm-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cm-spinner { animation-duration: 2.4s; }
+}

@@ -46,7 +46,16 @@ export class RateLimitedError extends Error {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/* Gemini 3's Flash models think at length before answering unless told
+   otherwise ("high" by default): the first runs in production, on
+   2026-11-16, spent all of a 110 s request picking claims from a 16-line
+   transcript. "low" is the least every current Flash model takes; a
+   model that won't take the setting at all is asked again without it. */
+const THINKING = { thinkingLevel: "low" } as const;
+const noThinkingSetting = new Set<string>();
+
 async function askOnce(model: string, system: string, user: string, timeoutMs: number): Promise<{ text: string; model: string }> {
+  const thinking = !noThinkingSetting.has(model);
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY! },
@@ -54,9 +63,21 @@ async function askOnce(model: string, system: string, user: string, timeoutMs: n
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: "user", parts: [{ text: user }] }],
-      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 16_384 },
+      generationConfig: {
+        responseMimeType: "application/json",
+        maxOutputTokens: 16_384,
+        ...(thinking ? { thinkingConfig: THINKING } : {}),
+      },
     }),
   });
+  if (res.status === 400 && thinking) {
+    const why = await res.text().catch(() => "");
+    if (/thinking/i.test(why)) {
+      noThinkingSetting.add(model);
+      return askOnce(model, system, user, timeoutMs);
+    }
+    throw new Error(`gemini_400: ${why.slice(0, 300)}`);
+  }
   if (!res.ok) throw new Error(`gemini_${res.status}: ${(await res.text().catch(() => "")).slice(0, 300)}`);
   const data = (await res.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> }; finishReason?: string }>;
@@ -72,8 +93,9 @@ async function askOnce(model: string, system: string, user: string, timeoutMs: n
 }
 
 /** One request, through momentary capacity trouble: a short wait and
-    again, then the fallback model. A spent free tier (429 on both) is
-    handed back as RateLimitedError. */
+    again, then the fallback model — which is also asked when a request
+    runs out of time (as the transcript job does). A spent free tier (429
+    on both) is handed back as RateLimitedError. */
 async function ask(system: string, user: string, msLeft: () => number): Promise<{ text: string; model: string }> {
   let last: unknown;
   let limited = false;
@@ -89,6 +111,8 @@ async function ask(system: string, user: string, msLeft: () => number): Promise<
         const msg = String(e instanceof Error ? e.message : e);
         if (/gemini_429/.test(msg)) limited = true;
         if (/gemini_404/.test(msg)) break; // this model isn't there for the key: the next one
+        // ran out of time: no second try at the same model, the next one
+        if ((e instanceof Error && e.name === "TimeoutError") || /aborted due to timeout/.test(msg)) break;
         if (!/gemini_(429|500|502|503|504)/.test(msg)) throw e;
         await sleep(4_000 * (attempt + 1));
       }

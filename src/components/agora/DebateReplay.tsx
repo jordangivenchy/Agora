@@ -820,6 +820,7 @@ export default function DebateReplay({
                     onTheaterChange={writeTheater}
                     marks={marks}
                     startAt={openAt}
+                    autoPlay
                     overlay={
                       overlayCheck ? (
                         <FactCheckOverlay

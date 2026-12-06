@@ -57,6 +57,7 @@ import { useIsClient, useMediaQuery } from "@/lib/media";
 import { readNavUser } from "@/lib/navUserCache";
 import { BODY_MIN, NAME_MIN, cleanTextError } from "@/lib/cleanText";
 import VerifiedMark from "@/components/VerifiedMark";
+import "./communities-loading.css";
 
 interface Props {
   /** Always open as a route; false only when hosted as an overlay. */
@@ -339,6 +340,10 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   const [comments, setComments] = useState<Comment[]>([]);
   const [hasMoreComments, setHasMoreComments] = useState(false);
   const [loadingMoreComments, setLoadingMoreComments] = useState(false);
+  /* A thread just opened: its post is up, its first page of comments
+     isn't in yet. A small loader holds their place (not "No comments
+     yet", which used to show until they came). */
+  const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentText, setCommentText] = useState("");
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
@@ -651,6 +656,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     if (openPostIdRef.current !== postId) return; // user moved on
     const rows = (data ?? []) as Comment[];
     localRootIdsRef.current = new Set();
+    setCommentsLoading(false);
     setComments(rows);
     setHasMoreComments(rows.filter((c) => !c.parent_id).length === COMMENT_PAGE);
     fetchAvatars(rows.map((c) => c.author_id));
@@ -751,6 +757,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     backTargetRef.current = selected;
     setOpenPost(p);
     setComments([]);
+    setCommentsLoading(true);
     setHasMoreComments(false);
     setLoadingMoreComments(false);
     localRootIdsRef.current = new Set();
@@ -765,6 +772,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     openPostIdRef.current = null;
     setOpenPost(null);
     setComments([]);
+    setCommentsLoading(false);
     setHasMoreComments(false);
     setLoadingMoreComments(false);
     localRootIdsRef.current = new Set();
@@ -2794,7 +2802,11 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                     </span>
                   </div>
                 )}
-                {commentTree.roots.length === 0 ? (
+                {commentTree.roots.length === 0 && commentsLoading ? (
+                  <div className="cm-comments-loading" role="status" aria-label="Loading comments">
+                    <span className="cm-spinner" />
+                  </div>
+                ) : commentTree.roots.length === 0 ? (
                   <p className="text-[12px] text-center py-6" style={{ color: "rgba(238,238,245,0.5)" }}>
                     No comments yet — start the discussion.
                   </p>

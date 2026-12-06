@@ -1,8 +1,10 @@
 "use client";
 
 /* Trending tab — desktop-YouTube-style feed. The video grid is real rooms
-   (live first, then recent past discussions). There is no short-form
-   shelf: the dormant Shorts player and its clip upload are gone. */
+   (live first, then open ones, then past discussions by how watched they
+   are for their age: lib/trending), three across in the home feed's
+   cards (VideoCard), filtered by topic. There is no short-form shelf:
+   the dormant Shorts player and its clip upload are gone. */
 
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase-browser";
@@ -10,9 +12,10 @@ import { Icon } from "@/components/icons";
 import useEscapeClose from "@/lib/useEscapeClose";
 import { displayName } from "@/lib/names";
 import { replayPath } from "@/lib/urls";
-import UserAvatar from "@/components/UserAvatar";
 import { fmtAgo, fmtViews, replayLength } from "@/lib/duration";
-import VerifiedMark from "@/components/VerifiedMark";
+import { trendingOrder } from "@/lib/trending";
+import { TOPICS } from "@/types/database";
+import VideoCard from "@/components/VideoCard";
 import { useRouter } from "next/navigation";
 import { navigateTo } from "@/lib/progress";
 
@@ -26,6 +29,7 @@ interface Props {
 type GridRoom = {
   id: string;
   motion: string;
+  topic_key?: string | null;
   viewer_count: number;
   /** Watches of the recording (raw, every watch), for ended rooms. */
   replay_views?: number | null;
@@ -40,16 +44,13 @@ type GridRoom = {
   host?: { id?: string; username: string; display_name?: string | null; avatar_url?: string | null } | null;
 };
 
-const CHIP_FILTERS = ["All", "Politics", "Economics", "Science & Tech", "Philosophy", "Culture"];
+/* The topics, as the home page's Browse has them; a chip filters the
+   grid to its rooms (they used to filter nothing). */
+const CHIPS: { key: string; label: string }[] = [{ key: "all", label: "All" }, ...TOPICS.map((t) => ({ key: t.key, label: t.label }))];
 
-const GRID_GRADIENTS = [
-  "linear-gradient(135deg,#0d1b4b,#2d1b69)",
-  "linear-gradient(135deg,#0a2e1a,#1a4d3a)",
-  "linear-gradient(135deg,#1a0a00,#3d2200)",
-  "linear-gradient(135deg,#0d0a2e,#2a1a5a)",
-  "linear-gradient(135deg,#2d0a1a,#1a1500)",
-  "linear-gradient(135deg,#001e2e,#0d001a)",
-];
+/* Rooms looked at for the grid, and how many it shows. */
+const LOOK_AT = 60;
+const SHOW = 30;
 
 function fmt(n: number): string {
   return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "K" : String(n);
@@ -73,31 +74,32 @@ export default function TrendingPage({ open = true, onClose }: Props) {
   const router = useRouter();
   const close = onClose ?? (() => navigateTo(router, "/"));
   const [supabase] = useState(() => createClient());
-  const [rooms, setRooms] = useState<GridRoom[]>([]);
-  const [activeChip, setActiveChip] = useState("All");
+  /* null until the first answer: the page used to say "Nothing trending
+     yet" while it was still asking. */
+  const [rooms, setRooms] = useState<GridRoom[] | null>(null);
+  const [activeChip, setActiveChip] = useState("all");
 
+  /* The newest rooms worth a tile, ranked (lib/trending): live, then
+     open, then past discussions by views for their age. */
   const load = useCallback(
     () =>
       supabase
         .from("debate_rooms")
-        .select("id, motion, viewer_count, replay_views, status, created_at, started_at, ended_at, recording_started_at, recording_ended_at, thumbnail_url, recording_url, host:users!debate_rooms_host_id_fkey(id, username, display_name, avatar_url)")
+        .select("id, motion, topic_key, viewer_count, replay_views, status, created_at, started_at, ended_at, recording_started_at, recording_ended_at, thumbnail_url, recording_url, host:users!debate_rooms_host_id_fkey(id, username, display_name, avatar_url)")
         .in("status", ["live", "created", "ended"])
         .eq("is_private", false)
         /* Ended rooms are only worth a tile when the replay exists —
            an unrecorded ended room is a dead end dressed as a video. */
         .or("status.neq.ended,recording_url.not.is.null")
         .order("created_at", { ascending: false })
-        .limit(12)
+        .limit(LOOK_AT)
         .then(({ data: roomRows }) => {
-          if (!roomRows) return;
-          const sorted = [...roomRows].sort((a, b) => {
-            const rank = (s: string) => (s === "live" ? 0 : s === "created" ? 1 : 2);
-            return rank(a.status) - rank(b.status);
-          });
-          setRooms(sorted as unknown as GridRoom[]);
+          setRooms(trendingOrder((roomRows ?? []) as unknown as GridRoom[]));
         }),
     [supabase]
   );
+  const shown = (rooms ?? []).filter((r) => activeChip === "all" || r.topic_key === activeChip).slice(0, SHOW);
+  const chipLabel = CHIPS.find((c) => c.key === activeChip)?.label ?? "";
 
   useEffect(() => {
     if (open) load();
@@ -123,18 +125,19 @@ export default function TrendingPage({ open = true, onClose }: Props) {
         <div className="page-head trend-head">
           <h1 className="page-title">Trending</h1>
           <div className="flex gap-2 flex-1 flex-wrap trend-chips">
-            {CHIP_FILTERS.map((c) => (
+            {CHIPS.map((c) => (
               <button
-                key={c}
-                onClick={() => setActiveChip(c)}
+                key={c.key}
+                onClick={() => setActiveChip(c.key)}
+                aria-pressed={activeChip === c.key}
                 className="cursor-pointer text-[12px] px-3.5 py-1 rounded-lg"
                 style={
-                  activeChip === c
+                  activeChip === c.key
                     ? { background: "#ffb700", border: "1px solid #ffb700", color: "#1a0e00", fontWeight: 700 }
                     : { background: "#0b0b0d", border: "0.5px solid rgba(255,255,255,0.14)", color: "#c0c0c8" }
                 }
               >
-                {c}
+                {c.label}
               </button>
             ))}
           </div>
@@ -144,10 +147,12 @@ export default function TrendingPage({ open = true, onClose }: Props) {
         </div>
 
         {/* Video grid — real rooms */}
-        {rooms.length === 0 ? (
+        {rooms === null ? (
+          <p className="text-[12px] text-center py-8 m-0" style={{ color: "#8b8b94" }}>Loading…</p>
+        ) : shown.length === 0 ? (
           <div className="p-4 text-center" style={card}>
             <p className="m-0 mb-2 text-[14px]" style={{ color: "#f5f5f0", fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700 }}>
-              Nothing trending yet
+              {activeChip === "all" ? "Nothing trending yet" : `Nothing trending in ${chipLabel} yet`}
             </p>
             <p className="m-0 mb-3 text-[12px]" style={{ color: "#8b8b94" }}>
               Discussions appear here the moment they go live.
@@ -161,76 +166,31 @@ export default function TrendingPage({ open = true, onClose }: Props) {
             </button>
           </div>
         ) : (
-          <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(280px, 100%), 1fr))" }}>
-            {rooms.map((r, i) => (
-              <a
-                key={r.id}
-                /* Ended tiles open the dedicated replay surface —
-                   no live-room machinery between click and video. */
-                href={r.status === "ended" ? replayPath(r) : `/agora/${r.id}`}
-                className="no-underline"
-              >
-                <div
-                  className="relative mb-2 overflow-hidden"
-                  style={{ aspectRatio: "16/9", borderRadius: 12, background: GRID_GRADIENTS[i % GRID_GRADIENTS.length], border: "0.5px solid #3a3a44" }}
-                >
-                  {/* Host-picked thumbnail, else the host's profile
-                      picture fills the tile; the gradient stays as
-                      the fallback for hosts with neither. */}
-                  {(r.thumbnail_url || r.host?.avatar_url) && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={(r.thumbnail_url || r.host?.avatar_url)!}
-                      alt=""
-                      className="absolute inset-0"
-                      style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 30%" }}
-                    />
-                  )}
-                  {r.status === "live" ? (
-                    <span className="absolute top-2 left-2 text-[10px] font-medium px-2.5 py-0.5 rounded-full" style={{ background: "#e24b4a", color: "#fcebeb" }}>
-                      <span className="feed-live-dot" aria-hidden="true" style={{ background: "#fff", boxShadow: "none", width: 6, height: 6, marginRight: 4 }} />LIVE
-                    </span>
-                  ) : r.status === "created" ? (
-                    <span className="absolute top-2 left-2 text-[10px] font-medium px-2.5 py-0.5 rounded-full" style={{ background: "#111114", border: "0.5px solid #3a3a42", color: "#f4d47c" }}>
-                      OPEN — JOIN
-                    </span>
-                  ) : (
-                    <span className="absolute top-2 left-2 text-[10px] px-2.5 py-0.5 rounded-full" style={{ background: "rgba(0,0,0,0.55)", color: "#c0c0c8" }}>
-                      ENDED
-                    </span>
-                  )}
-                  {/* A past discussion carries its length on the corner, as a
-                      video does; a live or open room, how many are there. */}
-                  {r.status === "ended" ? (
-                    replayLength(r) && <span className="rp-length">{replayLength(r)}</span>
-                  ) : (
-                    <span className="absolute bottom-2 right-2 text-[10px] px-2.5 py-0.5 rounded-full" style={{ background: "rgba(0,0,0,0.55)", color: "#e5e5ec" }}>
-                      <Icon name="eye" size={11} /> {fmt(r.viewer_count ?? 0)}
-                    </span>
-                  )}
-                </div>
-                <div className="flex gap-2.5">
-                  <UserAvatar
-                    size={32}
-                    username={r.host?.username}
-                    avatarUrl={r.host?.avatar_url}
-                  />
-                  <div>
-                    <p className="text-[13px] m-0" style={{ color: "#f5f5f0", lineHeight: 1.35 }}>{r.motion}</p>
-                    <p className="text-[11px] mt-0.5 m-0" style={{ color: "#8b8b94" }}>
-                      {displayName(r.host) || "Unknown"}
-                      <VerifiedMark id={r.host?.id} username={r.host?.username} />
-                      {r.status === "ended" ? null : ` · ${r.status === "live" ? "watching now" : ago(r.created_at)}`}
-                    </p>
-                    {r.status === "ended" && (
-                      <p className="text-[11px] m-0" style={{ color: "#8b8b94" }}>
-                        {fmtViews(r.replay_views)} · {fmtAgo(r.ended_at ?? r.created_at)}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </a>
-            ))}
+          /* Three across, as the home feed's rows (VideoCard): the picture
+             large and whole — no ENDED over every past one; LIVE and OPEN
+             mark a room that is on now. A past discussion carries its
+             length in the corner, a live or open room how many are in it. */
+          <div className="vc-grid">
+            {shown.map((r) => {
+              const ended = r.status === "ended";
+              /* Ended tiles open the dedicated replay surface — no
+                 live-room machinery between click and video. */
+              const href = ended ? replayPath(r) : `/agora/${r.id}`;
+              return (
+                <VideoCard
+                  key={r.id}
+                  href={href}
+                  onOpen={() => navigateTo(router, href)}
+                  title={r.motion}
+                  thumbnail={r.thumbnail_url}
+                  face={r.host?.avatar_url}
+                  badge={r.status === "live" ? "live" : r.status === "created" ? "open" : null}
+                  corner={ended ? replayLength(r) : <><Icon name="eye" size={11} /> {fmt(r.viewer_count ?? 0)}</>}
+                  host={r.host ? { id: r.host.id, username: r.host.username, name: displayName(r.host) || r.host.username } : null}
+                  meta={ended ? `${fmtViews(r.replay_views)} · ${fmtAgo(r.ended_at ?? r.created_at)}` : r.status === "live" ? "watching now" : ago(r.created_at)}
+                />
+              );
+            })}
           </div>
         )}
       </div>

@@ -1,0 +1,38 @@
+/* Video cards (VideoCard) and their grid: three across, as on YouTube
+   (Jordan, 2026-12-06), two on a narrow window, one on a phone — the
+   picture always the card's width. Shared by the home feed's rows and
+   the Trending page. */
+.vc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px 16px;
+}
+.vc-card .rp-motion { font-size: 15px; }
+.vc-card:focus-visible { outline: 2px solid #ffb700; outline-offset: 4px; border-radius: 10px; }
+.vc-community { color: #8b8b94; }
+
+/* A room on now: LIVE in red, OPEN to join in yellow on black. Solid,
+   small, in the corner — nothing else lies over the picture. */
+.vc-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+}
+.vc-badge.is-live { background: #e24b4a; color: #fff; }
+.vc-badge.is-open { background: #000; color: #f4d47c; }
+
+@media (max-width: 860px) {
+  .vc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .vc-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
