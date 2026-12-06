@@ -19,6 +19,11 @@ jobs:
       # Set these as repository *variables* (Settings → Secrets and variables → Actions → Variables).
       NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      # onnxruntime-node (kokoro-js → @huggingface/transformers) downloads
+      # CUDA binaries on Linux x64 at install, and the v1.21.0 GPU archive
+      # it asks GitHub for now 404s, failing `npm ci`. Nothing here has a
+      # GPU; the CPU runtime ships in the package. vercel.json skips it too.
+      ONNXRUNTIME_NODE_INSTALL_CUDA: skip
     steps:
       - uses: actions/checkout@v4
 
