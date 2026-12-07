@@ -37,21 +37,27 @@ import { TrendingList } from "../../src/trendingList";
 
 const card = { backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline, borderRadius: 14 } as const;
 
-/* The page's title is its switch: "Your feed" and "Trending" side by
-   side, the one you're on in full and underlined in yellow, the other
-   waiting, faint. Trending used to be a tab of its own; the bar became
-   Apple's and holds five things, and what's trending is the other half
-   of "what should I look at", so it lives here. */
+/* The page's title is its switch: "Your feed" and "Trending", each in
+   the middle of its own half of the screen, both in white, the one
+   you're on underlined in yellow (Jordan, 2026-12-07; the other used to
+   be faint, and the two sat together on the left). Trending used to be
+   a tab of its own; the bar holds five things, and what's trending is
+   the other half of "what should I look at", so it lives here. The
+   lists under it are inset 16 a side; the switch reaches past that to
+   the screen's edges, so the halves are the screen's. */
 type FeedView = "feed" | "trending";
 function FeedSwitch({ view, onChange }: { view: FeedView; onChange: (v: FeedView) => void }) {
   return (
-    <View accessibilityRole="tablist" style={{ flexDirection: "row", alignItems: "flex-start", gap: 20, marginTop: 8 }}>
+    <View accessibilityRole="tablist" style={{ flexDirection: "row", marginHorizontal: -16, marginTop: 8 }}>
       {([["feed", "Your feed"], ["trending", "Trending"]] as const).map(([id, label]) => {
         const on = id === view;
         return (
-          <Pressable key={id} onPress={() => onChange(id)} accessibilityRole="tab" accessibilityState={{ selected: on }} hitSlop={6}>
-            <Text style={{ color: on ? colors.text : colors.faint, fontFamily: fonts.title, fontSize: 24, lineHeight: 36, letterSpacing: -0.3 }}>{label}</Text>
-            <View style={{ height: 3, borderRadius: 2, backgroundColor: on ? colors.yellow : "transparent" }} />
+          <Pressable key={id} onPress={() => onChange(id)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label} style={{ flex: 1, alignItems: "center", paddingVertical: 2 }}>
+            {/* As wide as the word, so the line under it is too. */}
+            <View>
+              <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 24, lineHeight: 36, letterSpacing: -0.3 }}>{label}</Text>
+              <View style={{ height: 3, borderRadius: 2, backgroundColor: on ? colors.yellow : "transparent" }} />
+            </View>
           </Pressable>
         );
       })}
