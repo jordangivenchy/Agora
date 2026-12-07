@@ -15,7 +15,7 @@
    thumbnail follows once the room exists. The card lives in create.tsx's
    modal, trading places with the community card from the header's tabs. */
 import { useMemo, useState } from "react";
-import { Image, KeyboardAvoidingView, LayoutAnimation, Platform, ScrollView, Text, TextInput, View } from "react-native";
+import { Image, LayoutAnimation, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { Pressable } from "./pressable";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -28,6 +28,7 @@ import { pickImage, type PickedImage } from "./postImages";
 import { uploadRoomThumbnail } from "./roomThumbnail";
 import { ThumbCropModal } from "./thumbCrop";
 import { joinWithCode } from "./roomData";
+import { KeyboardLift } from "./sheetModal";
 import { cleanTextError, NAME_MIN } from "./cleanText";
 import { copyToClipboard } from "./clipboard";
 import { showToast } from "./toast";
@@ -195,12 +196,12 @@ export function NewRoomCard({ prefill, onClose, onCreateCommunity }: { prefill: 
 
   return (
     /* The keyboard lifts the card's floor and the card gives up height to
-       fit (flexShrink), header and footer staying on screen. KeyboardAvoidingView
-       replaces its own bottom padding, so the safe-area padding sits on the
-       view inside it, and the keyboard covers the home indicator's share. A
+       fit (flexShrink), header and footer staying on screen (KeyboardLift,
+       sheetModal.tsx): the safe-area padding sits on the view inside it,
+       and the keyboard covers the home indicator's share. A
        percentage maxHeight clamped the card but Yoga still centred it by its
        full height, which sent the header off the top of the screen. */
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={-insets.bottom} pointerEvents="box-none" style={{ flex: 1 }}>
+    <KeyboardLift cover pointerEvents="box-none" style={{ flex: 1 }}>
       <ThumbCropModal image={fitting} onCancel={() => setFitting(null)} onDone={(cut) => { setThumb(cut); setFitting(null); }} />
       <View pointerEvents="box-none" style={{ flex: 1, justifyContent: "flex-end" }}>
         {view === "form" ? (
@@ -426,7 +427,7 @@ export function NewRoomCard({ prefill, onClose, onCreateCommunity }: { prefill: 
           </View>
         ) : null}
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardLift>
   );
 }
 

@@ -3,14 +3,13 @@
    the composer; the ⋯ up top with the site's chat options. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, View } from "react-native";
-import { Pressable } from "../../src/pressable";
 import { router, useLocalSearchParams } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "../../src/supabase";
 import { useSession } from "../../src/session";
 import { acceptInvite, displayName, dmDeleteForMe, dmDeleteThread, fetchDmReactions, fetchDms, fetchInviteMeta, markDmRead, resolvePeer, sendDm, setDmReaction, unsendDm, UNSEND_WINDOW_MS, type Dm, type InviteMeta, type Peer, type Reaction } from "../../src/messages";
 import { ChatHeader, ChatThread } from "../../src/chatThread";
+import { GlassButton } from "../../src/glassHeader";
 import { Avatar } from "../../src/avatar";
 import { ActionSheet, type SheetAction } from "../../src/actionSheet";
 import { ReportSheet, type ReportTarget } from "../../src/report";
@@ -181,7 +180,7 @@ function DmThreadScreen({ me, peer }: { me: string; peer: Peer }) {
         titlePerson={peer}
         sub={`@${peer.username}`}
         onTitle={() => router.push({ pathname: "/u/[username]", params: { username: peer.username } })}
-        right={<Pressable onPress={() => { setOptions(true); if (!rel) void loadRel(); }} hitSlop={8} accessibilityLabel="Chat options" style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}><Ionicons name="ellipsis-horizontal" size={20} color="rgba(255,255,255,0.7)" /></Pressable>}
+        right={<GlassButton icon="ellipsis-horizontal" label="Chat options" iconSize={20} onPress={() => { setOptions(true); if (!rel) void loadRel(); }} />}
       />
       <ChatThread
         me={me}

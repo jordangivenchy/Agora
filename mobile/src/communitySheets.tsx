@@ -2,7 +2,8 @@
    (components/CommunitiesPage.tsx): apply to join a private community,
    invite friends, and ban a member with a reason. */
 import { useEffect, useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Modal, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { KeyboardLift } from "./sheetModal";
 import { Pressable } from "./pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -20,7 +21,7 @@ function Sheet({ open, onClose, title, action, children }: { open: boolean; onCl
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)" }} accessibilityLabel="Close" />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardLift>
         <View style={{ backgroundColor: colors.surface2, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderBottomWidth: 0, borderColor: "#23232b", paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 + insets.bottom, maxHeight: Math.round(height * 0.86) }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 36 }}>
             <Pressable onPress={onClose} hitSlop={8}><Text style={{ color: "#c3c3ce", fontFamily: fonts.body, fontSize: 15 }}>{action ? "Cancel" : "Close"}</Text></Pressable>
@@ -33,7 +34,7 @@ function Sheet({ open, onClose, title, action, children }: { open: boolean; onCl
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" bounces={false} style={{ marginTop: 8 }}>{children}</ScrollView>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Modal>
   );
 }

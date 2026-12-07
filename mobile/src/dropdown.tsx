@@ -2,8 +2,9 @@
    near-black panel that drops from under the avatar, top right, with
    your name (and your verified mark) up top, the items, a divider, and
    Log out in red. Tap anywhere else to close. */
-import { useEffect, useRef, type ComponentProps } from "react";
-import { Animated, Modal, StyleSheet, Text, View } from "react-native";
+import { useEffect, type ComponentProps } from "react";
+import { Modal, StyleSheet, Text, View } from "react-native";
+import Reanimated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { Pressable } from "./pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { VerifiedMark } from "./verifiedMark";
@@ -24,23 +25,22 @@ export function Dropdown({ open, onClose, top, right = 16, name, sub, person, it
   person?: { id?: string | null; username?: string | null } | null;
   items: DropdownItem[];
 }) {
-  const t = useRef(new Animated.Value(0)).current;
+  /* Reanimated, at the phone's 120 Hz (sheetModal.tsx has why). */
+  const t = useSharedValue(0);
   useEffect(() => {
-    if (!open) { t.setValue(0); return; }
-    Animated.timing(t, { toValue: 1, duration: 200, useNativeDriver: true }).start();
+    if (!open) { t.value = 0; return; }
+    t.value = withTiming(1, { duration: 200, easing: Easing.inOut(Easing.ease) });
   }, [open, t]);
-  const scale = t.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] });
-  const translateY = t.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] });
+  const motion = useAnimatedStyle(() => ({ opacity: t.value, transform: [{ scale: interpolate(t.value, [0, 1], [0.92, 1]) }, { translateY: interpolate(t.value, [0, 1], [-6, 0]) }] }));
   return (
     <Modal visible={open} transparent animationType="none" onRequestClose={onClose}>
       <Pressable onPress={onClose} style={StyleSheet.absoluteFill} />
-      <Animated.View
-        style={{
+      <Reanimated.View
+        style={[{
           position: "absolute", top, right, width: 230, borderRadius: 14, padding: 6,
           backgroundColor: colors.surface, borderWidth: 1, borderColor: "#23232b",
           shadowColor: "#000", shadowOpacity: 0.6, shadowRadius: 24, shadowOffset: { width: 0, height: 18 },
-          opacity: t, transform: [{ scale }, { translateY }],
-        }}
+        }, motion]}
       >
         <View style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: 11, borderBottomWidth: 1, borderColor: colors.hairline, marginBottom: 5 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -68,7 +68,7 @@ export function Dropdown({ open, onClose, top, right = 16, name, sub, person, it
             </Pressable>
           </View>
         ))}
-      </Animated.View>
+      </Reanimated.View>
     </Modal>
   );
 }

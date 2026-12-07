@@ -10,8 +10,9 @@
    database says so, not the app), so friends come first. Anyone else
    found by searching is shown honestly: you can open their profile and
    follow them, and message them once they follow back. */
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Easing, FlatList, InteractionManager, Modal, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FlatList, InteractionManager, Modal, Text, TextInput, View, useWindowDimensions } from "react-native";
+import Reanimated, { Easing, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { Pressable } from "./pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -50,20 +51,22 @@ export function NewMessageSheet({ open, onClose, meId, onPick, onNewGroup, onOpe
      other; and the search field grabbed focus on mount, which raised
      the keyboard while the panel was still moving. Both of those read
      as jitter. The field is focused when the drop lands. */
-  const drop = useRef(new Animated.Value(0)).current;
+  /* Reanimated, at the phone's 120 Hz (sheetModal.tsx has why). */
+  const drop = useSharedValue(0);
   const [mounted, setMounted] = useState(open);
   const field = useRef<TextInput>(null);
+  const focusField = useCallback(() => field.current?.focus(), []);
   useEffect(() => {
     if (open) {
       setMounted(true);
-      drop.setValue(0);
-      Animated.timing(drop, { toValue: 1, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true })
-        .start(({ finished }) => { if (finished) field.current?.focus(); });
+      drop.value = 0;
+      drop.value = withTiming(1, { duration: 200, easing: Easing.out(Easing.cubic) }, (finished) => { if (finished) runOnJS(focusField)(); });
       return;
     }
-    Animated.timing(drop, { toValue: 0, duration: 140, easing: Easing.in(Easing.quad), useNativeDriver: true })
-      .start(({ finished }) => { if (finished) setMounted(false); });
-  }, [open, drop]);
+    drop.value = withTiming(0, { duration: 140, easing: Easing.in(Easing.quad) }, (finished) => { if (finished) runOnJS(setMounted)(false); });
+  }, [open, drop, focusField]);
+  const scrimStyle = useAnimatedStyle(() => ({ opacity: drop.value }));
+  const panelStyle = useAnimatedStyle(() => ({ opacity: drop.value, transform: [{ translateY: interpolate(drop.value, [0, 1], [-26, 0]) }] }));
   /* One height, whatever the search turns up. Sizing to the rows meant
      the panel closed up on itself as you typed and the list got shorter
      — the row you were reaching for moved while you reached. */
@@ -135,15 +138,13 @@ export function NewMessageSheet({ open, onClose, meId, onPick, onNewGroup, onOpe
 
   return (
     <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose}>
-      <Animated.View style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, opacity: drop }}>
+      <Reanimated.View style={[{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }, scrimStyle]}>
         <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} accessibilityLabel="Close" />
-      </Animated.View>
-      <Animated.View
-        style={{
+      </Reanimated.View>
+      <Reanimated.View
+        style={[{
           position: "absolute", left: 10, right: 10, top: insets.top + 6, height: panelH,
-          opacity: drop,
-          transform: [{ translateY: drop.interpolate({ inputRange: [0, 1], outputRange: [-26, 0] }) }],
-        }}
+        }, panelStyle]}
       >
         <View style={{ flex: 1, backgroundColor: "#000", borderRadius: 18, borderWidth: 1, borderColor: "#2e2e38", paddingHorizontal: 20, paddingTop: 16, paddingBottom: 14, overflow: "hidden" }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
@@ -200,7 +201,7 @@ export function NewMessageSheet({ open, onClose, meId, onPick, onNewGroup, onOpe
             />
           )}
         </View>
-      </Animated.View>
+      </Reanimated.View>
     </Modal>
   );
 }

@@ -126,9 +126,10 @@ export default function RootLayout() {
                         Each page carries its own title. */}
                     <Stack.Screen name="explore" options={{ title: "", headerBackTitle: "Back" }} />
                     <Stack.Screen name="trending" options={{ title: "", headerBackTitle: "Back" }} />
-                    <Stack.Screen name="search" options={{ title: "Search", headerBackTitle: "Back" }} />
-                    <Stack.Screen name="notifications" options={{ title: "Notifications", headerBackTitle: "Back" }} />
-                    <Stack.Screen name="messages/index" options={{ title: "Messages", headerBackTitle: "Back" }} />
+                    {/* Search, Notifications and Messages open in place, no slide, as YouTube's do (Jordan, 2026-12-06). A conversation still slides in from the list. */}
+                    <Stack.Screen name="search" options={{ headerShown: false, animation: "none" }} />
+                    <Stack.Screen name="notifications" options={{ title: "Notifications", animation: "none" }} />
+                    <Stack.Screen name="messages/index" options={{ title: "Messages", animation: "none" }} />
                     <Stack.Screen name="messages/[username]" options={{ headerShown: false }} />
                     <Stack.Screen name="messages/g/[id]" options={{ headerShown: false }} />
                     <Stack.Screen name="clips/index" options={{ title: "Clips", headerBackTitle: "Back" }} />
@@ -138,7 +139,12 @@ export default function RootLayout() {
                         up from the bottom instead, and go back down with the
                         round Back or a pull down from the top (pullToLeave.ts). */}
                     <Stack.Screen name="clips/[id]" options={{ headerShown: false, gestureEnabled: false, animation: "slide_from_bottom" }} />
-                    <Stack.Screen name="replay/[id]" options={{ headerShown: false, gestureEnabled: false, animation: "slide_from_bottom" }} />
+                    {/* A recording is a see-through layer over the app, as YouTube's watch
+                        page is: the page under it is drawn all the while, so its
+                        video can shrink into that page's corner and the page show
+                        through (app/replay/[id].tsx draws its own backdrop and does
+                        its own coming and going: no slide up, no dip to black). */}
+                    <Stack.Screen name="replay/[id]" options={{ headerShown: false, gestureEnabled: false, presentation: "transparentModal", animation: "none", contentStyle: { backgroundColor: "transparent" } }} />
                     <Stack.Screen name="c/[id]" options={{ headerShown: false }} />
                     <Stack.Screen name="c/mod/[id]" options={{ title: "Mod tools", headerBackTitle: "Back" }} />
                     <Stack.Screen name="posts/[id]" options={{ title: "Thread", headerBackTitle: "Back" }} />

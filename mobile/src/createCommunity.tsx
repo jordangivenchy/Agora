@@ -14,12 +14,14 @@
    shown instead of the form when it would refuse. The card lives in
    create.tsx's modal, trading places with the discussion card. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Easing, Image, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, ScrollView, Text, TextInput, View } from "react-native";
+import { Image, LayoutAnimation, Linking, ScrollView, Text, TextInput, View } from "react-native";
+import Reanimated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { Pressable } from "./pressable";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase } from "./supabase";
+import { KeyboardLift } from "./sheetModal";
 import { useSession } from "./session";
 import { pickImage, uploadPostImage, uploadSquareImage, type PickedImage } from "./postImages";
 import { InviteFriends } from "./inviteFriends";
@@ -28,7 +30,6 @@ import { useReduceMotion } from "./motion";
 import { useRevealField } from "./revealField";
 import { DISCORD_INVITE } from "./links";
 import { colors, fonts } from "./theme";
-import { felt } from "./haptics";
 
 export const COMMUNITY_KINDS: { key: string; label: string; icon: React.ComponentProps<typeof Ionicons>["name"]; hint: string }[] = [
   { key: "topic-circle", label: "Topic circle", icon: "people-circle-outline", hint: "People around an interest" },
@@ -182,7 +183,7 @@ export function CreateCommunityCard({ onClose, onCreateDiscussion }: { onClose: 
 
   return (
     /* A sheet from the bottom to just under the status bar; the keyboard lifts its floor and the step scrolls. */
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={-insets.bottom} pointerEvents="box-none" style={{ flex: 1 }}>
+    <KeyboardLift cover pointerEvents="box-none" style={{ flex: 1 }}>
       <View pointerEvents="box-none" style={{ flex: 1, justifyContent: "flex-end" }}>
         <View style={{ flex: 1, marginTop: insets.top + 10, backgroundColor: SHEET, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderBottomWidth: 0, borderColor: LINE, overflow: "hidden" }}>
           <View style={{ alignItems: "center", paddingTop: 8 }}>
@@ -231,7 +232,7 @@ export function CreateCommunityCard({ onClose, onCreateDiscussion }: { onClose: 
                 </Text>
                 <Text style={{ color: "rgba(238,238,245,0.55)", fontFamily: fonts.body, fontSize: 13, lineHeight: 19.5, textAlign: "center", marginTop: 6, maxWidth: 340 }}>
                   {gate.reason === "email_unverified" ? `We sent a link to ${email ?? "your inbox"}. Open it, then come back — communities need a verified address.`
-                    : gate.reason === "not_verified" ? <>During the beta, only verified accounts can create a community. Join the ones that exist, post, and ask the team in <Text onPress={felt(() => void Linking.openURL(DISCORD_INVITE))} style={{ color: colors.yellow, textDecorationLine: "underline" }}>the Discord</Text> if you&apos;d like to run one.</>
+                    : gate.reason === "not_verified" ? <>During the beta, only verified accounts can create a community. Join the ones that exist, post, and ask the team in <Text onPress={() => void Linking.openURL(DISCORD_INVITE)} style={{ color: colors.yellow, textDecorationLine: "underline" }}>the Discord</Text> if you&apos;d like to run one.</>
                     : gate.reason === "account_too_new" ? `Communities open up after your first day (${Math.max(0, 24 - (gate.account_age_hours ?? 0))}h to go). Join a few communities and post in the meantime.`
                     : gate.reason === "community_limit" ? `You've created ${gate.count} of ${gate.cap ?? 3}. Owner upgrades with more communities are coming; for now, grow the ones you have.`
                     : "Communities are created from an account."}
@@ -415,7 +416,7 @@ export function CreateCommunityCard({ onClose, onCreateDiscussion }: { onClose: 
           </View>
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardLift>
   );
 }
 
@@ -424,14 +425,16 @@ export function CreateCommunityCard({ onClose, onCreateDiscussion }: { onClose: 
 /* The new step slides in from the side it came from (globals.css ccmStepFwd / ccmStepBack). */
 function StepIn({ dir, children }: { dir: 1 | -1; children: ReactNode }) {
   const reduce = useReduceMotion();
-  const t = useRef(new Animated.Value(reduce ? 1 : 0)).current;
+  const t = useSharedValue(reduce ? 1 : 0);
   useEffect(() => {
     if (reduce) return;
-    /* A frame after mounting: a native-driven view animated as it mounts never drew (toast.tsx). */
-    const frame = requestAnimationFrame(() => Animated.timing(t, { toValue: 1, duration: 220, easing: Easing.bezier(0.2, 0.7, 0.2, 1), useNativeDriver: true }).start());
+    /* A frame after mounting, so the step is laid out before it moves (Reanimated, for 120 Hz: sheetModal.tsx). */
+    const frame = requestAnimationFrame(() => { t.value = withTiming(1, { duration: 220, easing: Easing.bezier(0.2, 0.7, 0.2, 1) }); });
     return () => cancelAnimationFrame(frame);
   }, [reduce, t]);
-  return <Animated.View style={{ gap: 20, opacity: t, transform: [{ translateX: t.interpolate({ inputRange: [0, 1], outputRange: [18 * dir, 0] }) }] }}>{children}</Animated.View>;
+  const shift = 18 * dir;
+  const style = useAnimatedStyle(() => ({ opacity: t.value, transform: [{ translateX: interpolate(t.value, [0, 1], [shift, 0]) }] }));
+  return <Reanimated.View style={[{ gap: 20 }, style]}>{children}</Reanimated.View>;
 }
 
 function Label({ text, optional, tight }: { text: string; optional?: boolean; tight?: boolean }) {

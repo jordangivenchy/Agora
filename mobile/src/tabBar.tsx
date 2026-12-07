@@ -17,8 +17,9 @@
    Also here: where the bar's top is, for what rides above it (the call's
    bar, the queue's pill, the Create menu, a replay's small video), and a
    tab that waits to be opened. */
-import { useEffect, useRef, useState, type ComponentType } from "react";
-import { Animated, Easing, StyleSheet, View, useWindowDimensions } from "react-native";
+import { useEffect, useState, type ComponentType } from "react";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
+import Reanimated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useIsFocused } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -86,16 +87,20 @@ const PILL_INSET_X = 4;
 const PILL_RADIUS = (TAB_BAR_HEIGHT - PILL_INSET_Y * 2) / 2;
 
 /* One slot: the pill behind the icon, nearly the slot's whole size. Its
-   name is for a screen reader only. */
+   name is for a screen reader only. It taps under the finger: the tab
+   bar is one of the few things in the app that does (haptics.ts). */
 function Slot({ label, icon, on, selected, onPress }: { label: string; icon: IconName; on: IconName; selected: boolean; onPress: () => void }) {
-  const lit = useRef(new Animated.Value(selected ? 1 : 0)).current;
+  /* Reanimated, at the phone's 120 Hz (sheetModal.tsx has why). */
+  const lit = useSharedValue(selected ? 1 : 0);
   useEffect(() => {
-    Animated.timing(lit, { toValue: selected ? 1 : 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    lit.value = withTiming(selected ? 1 : 0, { duration: 220, easing: Easing.out(Easing.cubic) });
   }, [lit, selected]);
+  const pillStyle = useAnimatedStyle(() => ({ opacity: lit.value, transform: [{ scaleX: interpolate(lit.value, [0, 1], [0.5, 1]) }] }));
   const pill = { position: "absolute" as const, left: PILL_INSET_X, right: PILL_INSET_X, top: PILL_INSET_Y, bottom: PILL_INSET_Y, borderRadius: PILL_RADIUS };
   return (
     <Pressable
       onPress={onPress}
+      haptic
       accessibilityRole="tab"
       accessibilityLabel={label}
       accessibilityState={{ selected }}
@@ -103,7 +108,7 @@ function Slot({ label, icon, on, selected, onPress }: { label: string; icon: Ico
     >
       {({ pressed }) => (
         <>
-          <Animated.View style={[pill, { backgroundColor: PILL_FILL, opacity: lit, transform: [{ scaleX: lit.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }) }] }]} />
+          <Reanimated.View style={[pill, { backgroundColor: PILL_FILL }, pillStyle]} />
           {/* Pressed: the pill's place lights a little. */}
           {pressed && <View style={[pill, { backgroundColor: "rgba(255,255,255,0.08)" }]} />}
           <Ionicons name={selected ? on : icon} size={25} color={INK} />

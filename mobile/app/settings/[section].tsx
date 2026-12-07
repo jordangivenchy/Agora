@@ -3,7 +3,8 @@
    discussion defaults, recordings, notifications, appearance, privacy,
    data & coach, blocked users, the danger zone. */
 import { useCallback, useEffect, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, Share, Text, View } from "react-native";
+import { Alert, ScrollView, Share, Text, View } from "react-native";
+import { KeyboardLift } from "../../src/sheetModal";
 import { Pressable } from "../../src/pressable";
 import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { supabase } from "../../src/supabase";
@@ -716,12 +717,12 @@ export default function SettingsSection() {
   return (
     <Screen style={{ paddingHorizontal: 16 }}>
       <Stack.Screen options={{ title: meta?.label ?? "Settings", headerRight: () => (saved ? <Text style={{ color: "#97c459", fontFamily: fonts.semi, fontSize: 13 }}>✓ Saved</Text> : null) }} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }} keyboardVerticalOffset={90}>
+      <KeyboardLift style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ paddingTop: 10, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
           {toggleError && <View style={{ marginBottom: 16 }}><ErrorBox>{toggleError}</ErrorBox></View>}
           {body()}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Screen>
   );
 }

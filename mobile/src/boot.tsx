@@ -14,7 +14,8 @@
    (sky.tsx draws at three-quarter size, at most 60 redraws a second),
    the half-second fade to the page a steady 40 fps, home by ~1.8 s. */
 import { useEffect, useRef, useState } from "react";
-import { Animated, StyleSheet } from "react-native";
+import { StyleSheet } from "react-native";
+import Reanimated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import * as SplashScreen from "expo-splash-screen";
 import { LoadingScreen } from "./sky";
 
@@ -48,7 +49,8 @@ export function BootSplash({ ready, screenIn }: { ready: boolean; screenIn: bool
   const [laid, setLaid] = useState(false);
   const [shown, setShown] = useState(false);
   const [held, setHeld] = useState(holds > 0);
-  const opacity = useRef(new Animated.Value(1)).current;
+  const opacity = useSharedValue(1);
+  const fade = useAnimatedStyle(() => ({ opacity: opacity.value }));
   const shownAt = useRef(0);
   const laidAt = useRef(0);
   const fading = useRef(false);
@@ -88,14 +90,15 @@ export function BootSplash({ ready, screenIn }: { ready: boolean; screenIn: bool
     const t = setTimeout(() => {
       fading.current = true;
       settled = true;
-      Animated.timing(opacity, { toValue: 0, duration: FADE_MS, useNativeDriver: true }).start(() => setGone(true));
+      /* Reanimated, at the phone's 120 Hz (sheetModal.tsx has why). */
+      opacity.value = withTiming(0, { duration: FADE_MS, easing: Easing.inOut(Easing.ease) }, () => { runOnJS(setGone)(true); });
     }, wait);
     return () => clearTimeout(t);
   }, [ready, shown, held, gone, opacity]);
   if (gone) return null;
   return (
-    <Animated.View onLayout={() => setLaid(true)} pointerEvents={ready ? "none" : "auto"} style={[StyleSheet.absoluteFill, { opacity, zIndex: 1000, elevation: 1000 }]}>
+    <Reanimated.View onLayout={() => setLaid(true)} pointerEvents={ready ? "none" : "auto"} style={[StyleSheet.absoluteFill, { zIndex: 1000, elevation: 1000 }, fade]}>
       <LoadingScreen markAt={700} start={shown} />
-    </Animated.View>
+    </Reanimated.View>
   );
 }

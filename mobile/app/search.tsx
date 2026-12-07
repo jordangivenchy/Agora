@@ -21,6 +21,8 @@ import { TOPICS } from "../src/topics";
 import { LoadingLine } from "../src/sky";
 import { timeAgo } from "../src/communities";
 import { colors, fonts } from "../src/theme";
+import { GlassBack } from "../src/glassHeader";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const DEBOUNCE = 120;
 
@@ -34,6 +36,7 @@ function Highlight({ text, query, style }: { text: string; query: string; style?
 }
 
 export default function Search() {
+  const insets = useSafeAreaInsets();
   const { session } = useSession();
   const uid = session?.user.id ?? null;
   /* A search link from a post (/search?q=…) arrives with its words. */
@@ -204,9 +207,13 @@ export default function Search() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <Stack.Screen options={{ title: "Search", headerBackTitle: "Back" }} />
-      <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 10 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", height: 42, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, gap: 8 }}>
+      {/* As YouTube's: no title, the black glass Back and the field on one
+          row at the top (glassHeader.tsx), and the page opens without a
+          slide (app/_layout.tsx). */}
+      <Stack.Screen options={{ headerShown: false }} />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 12, paddingRight: 16, paddingTop: insets.top + 8, paddingBottom: 10 }}>
+        <GlassBack />
+        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", height: 42, borderRadius: 21, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, gap: 8 }}>
           <Ionicons name="search-outline" size={17} color={colors.muted} />
           <TextInput ref={inputRef} value={raw} onChangeText={setRaw} placeholder="Search AgoraSphere" placeholderTextColor={colors.faint} autoFocus autoCapitalize="none" autoCorrect={false} returnKeyType="search" style={{ flex: 1, color: colors.text, fontFamily: fonts.body, fontSize: 15 }} />
           {!!raw && <Pressable onPress={() => { setRaw(""); inputRef.current?.focus(); }} hitSlop={8}><Ionicons name="close-circle" size={18} color={colors.faint} /></Pressable>}

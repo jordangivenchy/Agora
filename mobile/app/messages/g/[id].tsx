@@ -3,14 +3,13 @@
    the composer; the group's info up top — rename, members, add, leave. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import { Pressable } from "../../../src/pressable";
 import { router, useLocalSearchParams } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "../../../src/supabase";
 import { useSession } from "../../../src/session";
 import { displayName, fetchGroupMembers, fetchGroupMessages, fetchGroups, markGroupRead, sendGroupMessage, unsendGroupMessage, UNSEND_WINDOW_MS, type GroupMember, type GroupMemberRow, type GroupMsg, type GroupRow } from "../../../src/messages";
 import { ChatHeader, ChatThread } from "../../../src/chatThread";
+import { GlassButton } from "../../../src/glassHeader";
 import { GroupTile } from "../../../src/groupTile";
 import { GroupInfoSheet } from "../../../src/groupInfo";
 import { uploadPostImage } from "../../../src/postImages";
@@ -140,7 +139,7 @@ export default function GroupScreen() {
           ? others.map((m, i) => <Text key={m.id}>{i ? ", " : ""}{displayName(m)}<VerifiedMark inline id={m.id} username={m.username} size={12} /></Text>)
           : `${memberCount} member${memberCount === 1 ? "" : "s"}`}
         onTitle={() => setInfo(true)}
-        right={<Pressable onPress={() => setInfo(true)} hitSlop={8} accessibilityLabel="Group info" style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}><Ionicons name="information-circle-outline" size={22} color="rgba(255,255,255,0.7)" /></Pressable>}
+        right={<GlassButton icon="information-circle-outline" label="Group info" onPress={() => setInfo(true)} />}
       />
       <ChatThread
         me={me}

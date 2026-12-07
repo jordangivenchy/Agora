@@ -13,7 +13,6 @@ import { VerifiedMark } from "../src/verifiedMark";
 import { colors, fonts } from "../src/theme";
 import { Screen } from "../src/ui";
 import { goHome } from "../src/goHome";
-import { felt } from "../src/haptics";
 
 interface Report {
   id: string; reason: string; context: string; description: string | null; message_content: string | null;
@@ -123,7 +122,7 @@ export default function Mod() {
                 <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 11 }}>in {r.context} · {timeAgo(r.created_at)}</Text>
               </View>
               <Text style={{ color: colors.text, fontFamily: fonts.body, fontSize: 13 }}>
-                <Text onPress={felt(() => router.push({ pathname: "/u/[username]", params: { username: r.reported_username } }))} style={{ color: "#9cc4f0" }}>@{r.reported_username}</Text>
+                <Text onPress={() => router.push({ pathname: "/u/[username]", params: { username: r.reported_username } })} style={{ color: "#9cc4f0" }}>@{r.reported_username}</Text>
                 <VerifiedMark inline username={r.reported_username} size={13} />
                 <Text style={{ color: colors.muted }}> reported by </Text>@{r.reporter_username}
                 <VerifiedMark inline username={r.reporter_username} size={13} />

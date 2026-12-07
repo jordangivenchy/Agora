@@ -9,9 +9,9 @@
    beneath the opening, a page's data arriving — never stalls the turn.
    A build without react-native-svg, or reduce motion, shows the still
    sky with the mark at once. */
-import { memo, useCallback, useEffect, useMemo, useRef, type ComponentType } from "react";
-import { Animated, Easing, Image, Platform, StyleSheet, Text, TurboModuleRegistry, UIManager, View, useWindowDimensions } from "react-native";
-import Reanimated, { Easing as REasing, useAnimatedProps, useAnimatedStyle, useFrameCallback, useSharedValue, withDelay, withTiming, type FrameInfo, type SharedValue } from "react-native-reanimated";
+import { memo, useCallback, useEffect, useMemo, type ComponentType } from "react";
+import { Image, Platform, StyleSheet, Text, TurboModuleRegistry, UIManager, View, useWindowDimensions } from "react-native";
+import Reanimated, { Easing as REasing, cancelAnimation, useAnimatedProps, useAnimatedStyle, useFrameCallback, useSharedValue, withDelay, withRepeat, withSequence, withTiming, type FrameInfo, type SharedValue } from "react-native-reanimated";
 import { useReduceMotion } from "./motion";
 
 type Star = { r: number; a: number; w: number; style: string };
@@ -162,7 +162,9 @@ export function Sky({ still = false, start = true, seed }: { still?: boolean; st
   const stars = useMemo(() => scatterSky(seed ?? ((Math.random() * 4294967296) >>> 0), w, h), [seed, w, h]);
   const trails = useMemo(() => trailsOf(stars), [stars]);
   const theta = useSharedValue(0);
-  const rot = useRef(new Animated.Value(0)).current;
+  /* The turn without arcs, on Reanimated like the rest (120 Hz: sheetModal.tsx). */
+  const rot = useSharedValue(0);
+  const rotStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${rot.value}rad` }] }));
   const cx = w / 2, cy = h / 2;
   /* The turn keeps its own clock: useFrameCallback registers the callback
      afresh whenever it changes, and a fresh registration counts
@@ -194,13 +196,12 @@ export function Sky({ still = false, start = true, seed }: { still?: boolean; st
       return () => turn.setActive(false);
     }
     /* No arcs: the heads turn as one picture, easing in then steady. */
-    rot.setValue(0);
-    const anim = Animated.sequence([
-      Animated.timing(rot, { toValue: 0.3, duration: 450, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-      Animated.timing(rot, { toValue: 0.3 + 6 * TAU, duration: (6 * TAU / 1.3) * 1000, easing: Easing.linear, useNativeDriver: true }),
-    ]);
-    anim.start();
-    return () => anim.stop();
+    rot.value = 0;
+    rot.value = withSequence(
+      withTiming(0.3, { duration: 450, easing: REasing.in(REasing.quad) }),
+      withTiming(0.3 + 6 * TAU, { duration: (6 * TAU / 1.3) * 1000, easing: REasing.linear }),
+    );
+    return () => cancelAnimation(rot);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [still, start, svg, rot]);
 
@@ -225,41 +226,41 @@ export function Sky({ still = false, start = true, seed }: { still?: boolean; st
       </View>
     );
   }
-  const rotate = rot.interpolate({ inputRange: [0, TAU], outputRange: ["0rad", `${TAU}rad`] });
   return (
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { transform: [{ rotate }] }]}>
+    <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, rotStyle]}>
       {stars.map((s, i) => {
         const size = Math.max(1.5, s.w * 1.8);
         return <View key={i} style={{ position: "absolute", left: cx + s.r * Math.cos(s.a) - size / 2, top: cy + s.r * Math.sin(s.a) - size / 2, width: size, height: size, borderRadius: size / 2, backgroundColor: s.style }} />;
       })}
-    </Animated.View>
+    </Reanimated.View>
   );
 }
 
 /* The ticking ellipsis after a label: three dots, one after another. */
 export function Ellipsis({ color = "#9aa0ac" }: { color?: string }) {
-  const dots = useRef([new Animated.Value(0.3), new Animated.Value(0.3), new Animated.Value(0.3)]).current;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "flex-end", marginLeft: 3, paddingBottom: 3 }}>
+      {[0, 1, 2].map((i) => <EllipsisDot key={i} i={i} color={color} />)}
+    </View>
+  );
+}
+
+/* One dot: up and back in its turn, a 1.4 s beat. */
+function EllipsisDot({ i, color }: { i: number; color: string }) {
+  const v = useSharedValue(0.3);
   const reduce = useReduceMotion();
   useEffect(() => {
     if (reduce) return;
-    const anims = dots.map((v, i) =>
-      Animated.loop(
-        Animated.sequence([
-          Animated.delay(i * 200),
-          Animated.timing(v, { toValue: 1, duration: 500, useNativeDriver: true }),
-          Animated.timing(v, { toValue: 0.3, duration: 500, useNativeDriver: true }),
-          Animated.delay(400 - i * 200),
-        ])
-      )
-    );
-    anims.forEach((a) => a.start());
-    return () => anims.forEach((a) => a.stop());
-  }, [dots, reduce]);
-  return (
-    <View style={{ flexDirection: "row", alignItems: "flex-end", marginLeft: 3, paddingBottom: 3 }}>
-      {dots.map((v, i) => <Animated.View key={i} style={{ width: 3, height: 3, borderRadius: 1.5, marginLeft: 3, backgroundColor: color, opacity: v }} />)}
-    </View>
-  );
+    const ease = REasing.inOut(REasing.ease);
+    v.value = withRepeat(withSequence(
+      withDelay(i * 200, withTiming(1, { duration: 500, easing: ease })),
+      withTiming(0.3, { duration: 500, easing: ease }),
+      withDelay(400 - i * 200, withTiming(0.3, { duration: 0 })),
+    ), -1);
+    return () => cancelAnimation(v);
+  }, [i, reduce, v]);
+  const style = useAnimatedStyle(() => ({ opacity: v.value }));
+  return <Reanimated.View style={[{ width: 3, height: 3, borderRadius: 1.5, marginLeft: 3, backgroundColor: color }, style]} />;
 }
 
 /** An in-page wait: a line with the ticking ellipsis, never a spinner. */

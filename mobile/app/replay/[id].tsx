@@ -12,10 +12,11 @@
    its discussion. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEvent, useEventListener } from "expo";
-import { Animated, Image, Modal, Platform, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Image, Modal, Platform, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import Reanimated, { Easing, Extrapolation, interpolate, runOnJS, useAnimatedRef, useAnimatedStyle, useScrollOffset, useSharedValue, withTiming } from "react-native-reanimated";
 import { Pressable } from "../../src/pressable";
 import { Img } from "../../src/img";
-import { Stack, router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
+import { Stack, router, useFocusEffect, useLocalSearchParams, useNavigation, useRoute } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { VideoView } from "expo-video";
@@ -50,7 +51,8 @@ import { showToast } from "../../src/toast";
 import { colors, fonts } from "../../src/theme";
 import { FloatingBack } from "../../src/floatingBack";
 import { usePullToLeave } from "../../src/pullToLeave";
-import { useReplayDock } from "../../src/replayDock";
+import { dockShowsOn, useDockTargetFor, useReplayDock } from "../../src/replayDock";
+import { CommonActions } from "expo-router/react-navigation";
 import { Glass } from "../../src/glass";
 
 const nameOf = (p: { display_name?: string | null; username: string }) => p.display_name?.trim() || p.username;
@@ -79,7 +81,8 @@ function Btn({ icon, label, on, disabled, onPress }: { icon: React.ComponentProp
 }
 
 export default function ReplayScreen() {
-  const { id, sample } = useLocalSearchParams<{ id: string; sample?: string }>();
+  /* `grow`: opened from the small video, so the page grows back out of it. */
+  const { id, sample, grow } = useLocalSearchParams<{ id: string; sample?: string; grow?: string }>();
   /* ?sample=factchecks in a dev build: sample checks on this recording's
      moments, to look at the fact-check UI (src/lib/factCheck/sample). */
   const sampleChecks = __DEV__ && sample === "factchecks";
@@ -109,6 +112,10 @@ export default function ReplayScreen() {
      down. The same player and the same controls, on a black screen. */
   const [fullscreen, setFullscreen] = useState(false);
   const [userScrolled, setUserScrolled] = useState(false);
+  /* A finger on the seek bar: the page holds still, so a scrub that
+     wanders up or down is never a scroll or the pull that shrinks the
+     video away (replayControls.tsx). */
+  const [scrubbing, setScrubbing] = useState(false);
   const [more, setMore] = useState<MoreReplay[]>([]);
   const [clips, setClips] = useState<ClipTileData[]>([]);
   const [editor, setEditor] = useState<{ at: number } | null>(null);
@@ -174,6 +181,14 @@ export default function ReplayScreen() {
   }, [item, claimed, claim, current, id]));
   const navigation = useNavigation();
   useEffect(() => navigation.addListener("beforeRemove", () => { leaving.current = true; }), [navigation]);
+  /* The page this one goes back to, where the small video will sit once
+     it has gone (replayDock.tsx): none means the tabs. */
+  const beneath = (() => {
+    const st = navigation.getState() as { index: number; routes: { name: string }[] } | undefined;
+    return st && st.index > 0 ? st.routes[st.index - 1]?.name : undefined;
+  })();
+  const targetFor = useDockTargetFor();
+  const route = useRoute();
   /* Another replay has the player (it is in the bar): this one waits behind a play button. */
   const elsewhere = recorded && claimed && !!dock.now && dock.now.id !== id;
   /* Full screen turns with the phone; everywhere else the app is portrait
@@ -312,7 +327,7 @@ export default function ReplayScreen() {
   };
   /* The card opens the list where it is: out of full screen, the list
      open, the page scrolled to it. */
-  const pageRef = useRef<ScrollView>(null);
+  const pageRef = useAnimatedRef<Reanimated.ScrollView>();
   const checksY = useRef(0);
   const openChecks = () => {
     setFullscreen(false);
@@ -371,11 +386,164 @@ export default function ReplayScreen() {
   const videoH = Math.round((width * 9) / 16);
   /* The solid title bar takes over once the video has scrolled away, as the community and profile pages do. */
   const BAR = insets.top + 44;
-  const scrollY = useRef(new Animated.Value(0)).current;
-  /* Pulled down from the top and let go, the page goes down and its
-     video carries on in the corner. */
-  const pull = usePullToLeave("/");
-  const barOpacity = scrollY.interpolate({ inputRange: [insets.top + videoH - BAR - 24, insets.top + videoH - BAR], outputRange: [0, 1], extrapolate: "clamp" });
+  /* Reanimated follows the page's scroll (its timed parts run at the
+     phone's 120 Hz: sheetModal.tsx has why); the page's own onScroll
+     still goes to the pull (pullToLeave.ts). */
+  const scrollY = useScrollOffset(pageRef);
+  /* ── Coming and going, as YouTube's watch page does (Jordan, 2026-12-06:
+     "i want youtubes swipe down, ours is jump and doesnt shrink into the
+     bottom right", then why it came up from the bottom and dipped to
+     black). This page is a see-through layer over the app (app/_layout.tsx:
+     transparentModal, no stock animation), so the page under it is drawn
+     all the while; it draws its own backdrop.
+
+     Leaving: pulled down from the top, the video comes away with the
+     finger, shrinking toward the corner where the small video sits
+     (replayDock.tsx), while the backdrop thins and the page under it shows
+     through. Let go past the line, or flick it, and it finishes the trip,
+     hands off to the small video already in that very spot, and goes
+     without a stock animation, so nothing jumps; short of the line it
+     springs back. The down arrow does the same from rest.
+
+     Opening another page from here (a profile, a thread, a clip): it is
+     pushed under this layer, so the video shrinks into that page's corner
+     the same way and this page then takes itself out of the stack, as
+     YouTube minimises its player to open a channel. Another recording
+     replaces this one in place (the "More" cards).
+
+     Opening from the small video (`grow`): the same, run backwards.
+
+     It is all driven by the page's own stretch past the top (scrollY), so
+     no gesture of ours fights the seek bar or the scroll. The video's
+     place: x moves by p·(cx1 − cx0); y by p·(scrollY + cy1 − cy0), which
+     follows the finger at first (the stretch carries the page down) and
+     lands on the corner at p = 1; the scale goes from 1 to the small
+     video's width. */
+  /* How far past the top the video reaches the corner, and how much of
+     that does nothing at all, so a bounce at the top or a small tug
+     doesn't start it (Jordan, 2026-12-06: "the drag might be too
+     sensitive"). */
+  const PULL_FULL = 230;
+  const DEAD = 24;
+  /* Opened from the small video, with it still playing this recording. */
+  const growing = useRef(grow === "1" && resumed);
+  const [pulling, setPulling] = useState(false);
+  const [committing, setCommitting] = useState(growing.current);
+  const pullingRef = useRef(false);
+  const overNow = useRef(0);
+  /* p, 0 (in place) to 1 (in the corner): the pull's while the finger has
+     it, then the timed run's (commitP) once letting go commits. */
+  const commitP = useSharedValue(growing.current ? 1 : 0);
+  /* Where the video lands: the corner on the page under this one, or on a page just opened over it. */
+  const [landingOn, setLandingOn] = useState<string | null>(null);
+  const landing = targetFor(landingOn ?? beneath);
+  const cx0 = width / 2;
+  const cy0 = insets.top + videoH / 2;
+  const cx1 = landing.x + landing.w / 2;
+  const cy1 = landing.y + landing.h / 2;
+  const away = pulling || committing;
+  /* Before the room has loaded, the video the small player was showing stands in. */
+  const early = room === undefined && dock.now?.id === id && !!dock.now?.url;
+  const ownsVideo = (recorded || early) && dock.now?.id === id;
+  const endScale = landing.w / width;
+  const shrinkStyle = useAnimatedStyle(() => {
+    if (!ownsVideo) return { transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] };
+    const p = committing ? commitP.value : interpolate(scrollY.value, [-PULL_FULL, -DEAD, 0], [1, 0, 0], Extrapolation.CLAMP);
+    return { transform: [{ translateX: p * (cx1 - cx0) }, { translateY: p * (scrollY.value + cy1 - cy0) }, { scale: 1 + (endScale - 1) * p }] };
+  });
+  /* The page's words go first; the backdrop thins all the way, showing the page under it. */
+  const restStyle = useAnimatedStyle(() => {
+    const p = committing ? commitP.value : interpolate(scrollY.value, [-PULL_FULL, -DEAD, 0], [1, 0, 0], Extrapolation.CLAMP);
+    return { opacity: interpolate(p, [0, 0.25], [1, 0], Extrapolation.CLAMP) };
+  });
+  const backdropStyle = useAnimatedStyle(() => {
+    const p = committing ? commitP.value : interpolate(scrollY.value, [-PULL_FULL, -DEAD, 0], [1, 0, 0], Extrapolation.CLAMP);
+    return { opacity: interpolate(p, [0, 0.85], [1, 0], Extrapolation.CLAMP) };
+  });
+  const ownsRef = useRef(ownsVideo);
+  ownsRef.current = ownsVideo;
+  const goBack = useCallback(() => (router.canGoBack() ? router.back() : router.navigate("/")), []);
+  const { handOff, setArriving } = dock;
+  /* Set once this page is on its way out, so nothing starts it again. */
+  const exiting = useRef(false);
+  const removeSelf = useCallback(() => {
+    exiting.current = true;
+    const st = navigation.getState() as unknown as { index: number; routes: { key: string }[] } | undefined;
+    if (!st) return;
+    const routes = st.routes.filter((r) => r.key !== route.key);
+    if (routes.length === st.routes.length) return;
+    navigation.dispatch(CommonActions.reset({ ...(st as object), routes, index: routes.length - 1 } as never));
+  }, [navigation, route.key]);
+  const shrinkAway = useCallback(() => {
+    if (exiting.current) return;
+    /* Not this page's video playing (or none): just go back. */
+    if (!ownsRef.current) { exiting.current = true; goBack(); return; }
+    exiting.current = true;
+    const from = Math.min(1, Math.max(0, (overNow.current - DEAD) / (PULL_FULL - DEAD)));
+    commitP.value = from;
+    setCommitting(true);
+    setArriving(true);
+    const landed = () => { handOff(); goBack(); };
+    commitP.value = withTiming(1, { duration: Math.round(90 + 260 * (1 - from)), easing: Easing.out(Easing.cubic) }, () => { runOnJS(landed)(); });
+  }, [goBack, commitP, handOff, setArriving]);
+  /* Grown back out of the small video: run the shrink backwards, once. */
+  useEffect(() => {
+    if (!growing.current) return;
+    growing.current = false;
+    commitP.value = withTiming(0, { duration: 320, easing: Easing.out(Easing.cubic) }, () => { runOnJS(setCommitting)(false); });
+  }, [commitP]);
+  /* Opening another page from here, YouTube's way: the video shrinks into
+     the corner of the page under this one, this page steps away (the small
+     video takes over there), and only then does the new page open, in the
+     ordinary way. While this page is in front it takes over the app's
+     router (every link here goes through router.push / navigate); a page
+     opened over a see-through one would otherwise rise over it like a
+     sheet and hide the shrink. */
+  const leaveThen = useCallback((run: () => void) => {
+    if (exiting.current) { run(); return; }
+    exiting.current = true;
+    if (!ownsRef.current) { goBack(); setTimeout(run, 30); return; }
+    commitP.value = 0;
+    setCommitting(true);
+    setArriving(true);
+    const landed = () => { handOff(); goBack(); setTimeout(run, 30); };
+    commitP.value = withTiming(1, { duration: 280, easing: Easing.out(Easing.cubic) }, () => { runOnJS(landed)(); });
+  }, [goBack, commitP, handOff, setArriving]);
+  useFocusEffect(useCallback(() => {
+    type Go = (...args: unknown[]) => void;
+    const r = router as unknown as { push: Go; navigate: Go };
+    const orig = { push: r.push, navigate: r.navigate };
+    const wrap = (fn: Go): Go => (...args) => (exiting.current ? fn(...args) : leaveThen(() => fn(...args)));
+    r.push = wrap(orig.push);
+    r.navigate = wrap(orig.navigate);
+    return () => { r.push = orig.push; r.navigate = orig.navigate; };
+  }, [leaveThen]));
+  /* A safety net, for a page opened some other way: it lands over this layer; shrink into its corner, then step out from under it. */
+  useEffect(() => navigation.addListener("blur", () => {
+    if (exiting.current) return;
+    const st = navigation.getState() as unknown as { index: number; routes: { key: string; name: string }[] } | undefined;
+    const top = st?.routes[st.index];
+    if (!top || top.key === route.key) return;
+    if (!ownsRef.current || top.name === "replay/[id]" || !dockShowsOn(top.name)) { removeSelf(); return; }
+    exiting.current = true;
+    setLandingOn(top.name);
+    commitP.value = 0;
+    setCommitting(true);
+    setArriving(true);
+    const landed = () => { handOff(); removeSelf(); };
+    commitP.value = withTiming(1, { duration: 300, easing: Easing.out(Easing.cubic) }, () => { runOnJS(landed)(); });
+  }), [navigation, route.key, removeSelf, commitP, handOff, setArriving]);
+  const pull = usePullToLeave("/", {
+    at: 110,
+    leave: shrinkAway,
+    onPull: (over) => {
+      overNow.current = over;
+      const on = over > DEAD;
+      if (on !== pullingRef.current) { pullingRef.current = on; setPulling(on); }
+    },
+  });
+  const barFrom = insets.top + videoH - BAR;
+  const barStyle = useAnimatedStyle(() => ({ opacity: interpolate(scrollY.value, [barFrom - 24, barFrom], [0, 1], Extrapolation.CLAMP) }));
   const host = room?.host ?? null;
   const topic = TOPICS.find((t) => t.key === room?.topic_key) ?? null;
   const startMs = room?.recording_started_at ?? room?.started_at ?? null;
@@ -397,23 +565,32 @@ export default function ReplayScreen() {
   const metaText = { color: "#9a9aa6", fontFamily: fonts.body, fontSize: 12.5 } as const;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+    <View style={{ flex: 1 }}>
       <Stack.Screen options={{ headerShown: false }} />
-      <Animated.ScrollView
+      {/* The page's own backdrop: it thins as the video goes to the corner, showing the page under this layer. */}
+      <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg }, backdropStyle]} />
+      <Reanimated.ScrollView
         ref={pageRef}
         contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}
         keyboardShouldPersistTaps="handled"
-        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true, listener: pull.onScroll })}
+        onScroll={pull.onScroll}
         onScrollEndDrag={pull.onScrollEndDrag}
+        /* No scroll bar, as on YouTube's watch page: it flashed at the edge as the video came away. */
+        showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
+        scrollEnabled={!scrubbing}
       >
-        <View style={{ paddingTop: insets.top, backgroundColor: "#000" }}>
-          {recorded ? (
+        <Reanimated.View style={[{ height: insets.top, backgroundColor: "#000" }, restStyle]} />
+        {/* The video shrinks toward the corner over everything else here. */}
+        <Reanimated.View style={[{ backgroundColor: "#000", zIndex: ownsVideo ? 3 : 0 }, shrinkStyle]}>
+          {recorded || early ? (
             <View>
-              {fullscreen || !owns ? (
+              {fullscreen || !ownsVideo ? (
                 <View style={{ width, height: videoH, backgroundColor: "#000" }} />
               ) : (
-                <VideoView ref={viewRef} player={player} style={{ width, height: videoH }} nativeControls={false} fullscreenOptions={{ enable: false }} allowsPictureInPicture contentFit="contain" />
+                /* No Live Text: paused over the recording's watermark, iOS put its
+                   own text button under our full-screen one. */
+                <VideoView ref={viewRef} player={player} style={{ width, height: videoH }} nativeControls={false} fullscreenOptions={{ enable: false }} allowsPictureInPicture allowsVideoFrameAnalysis={false} contentFit="contain" />
               )}
               {elsewhere && (
                 <Pressable onPress={() => { if (item) claim(item, lastAt.current); }} accessibilityLabel="Play this recording here" style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
@@ -422,10 +599,10 @@ export default function ReplayScreen() {
                   </Glass>
                 </Pressable>
               )}
-              {owns && !playerError && !fullscreen && (
-                <ReplayControls player={player} viewRef={viewRef} currentTime={currentTime} onSeek={() => setUserScrolled(false)} onFullscreen={() => setFullscreen(true)} marks={marks} />
+              {owns && !playerError && !fullscreen && !away && (
+                <ReplayControls player={player} viewRef={viewRef} currentTime={currentTime} onSeek={() => setUserScrolled(false)} onScrub={setScrubbing} onFullscreen={() => setFullscreen(true)} marks={marks} />
               )}
-              {owns && shownCheck && !fullscreen && (
+              {owns && shownCheck && !fullscreen && !away && (
                 /* Under the top row (the down arrow on the left, the tools on
                    the right, 6–42 pt down the video), the video's width. */
                 <View pointerEvents="box-none" style={{ position: "absolute", top: 50, left: 8, right: 8 }}>
@@ -455,8 +632,10 @@ export default function ReplayScreen() {
               )}
             </View>
           )}
-        </View>
+        </Reanimated.View>
 
+        {/* Everything under the video fades first as it goes. */}
+        <Reanimated.View style={restStyle}>
         {room && (
           <View style={{ paddingHorizontal: 20, paddingTop: 16 }}>
             <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 22, lineHeight: 28, letterSpacing: -0.3 }}>{room.motion || "Discussion"}</Text>
@@ -562,14 +741,13 @@ export default function ReplayScreen() {
             <View style={{ marginTop: checks.length > 0 ? 12 : 18, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: "#2c2c34", backgroundColor: "#121217", overflow: "hidden" }}>
               <Pressable
                 onPress={() => setTranscriptOpen(!showTranscript)}
-                disabled={!hasTranscript}
                 accessibilityRole="button"
                 accessibilityState={{ expanded: showTranscript }}
                 accessibilityLabel={showTranscript ? "Hide the transcript" : "Show the transcript"}
                 style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: showTranscript ? StyleSheet.hairlineWidth : 0, borderColor: "#2c2c34" }}
               >
                 <View style={{ flex: 1 }}>{label(`Transcript${lines.length ? ` · ${lines.length}` : ""}`)}</View>
-                {hasTranscript && <Ionicons name={showTranscript ? "chevron-up" : "chevron-down"} size={16} color="#9a9aa6" />}
+                <Ionicons name={showTranscript ? "chevron-up" : "chevron-down"} size={16} color="#9a9aa6" />
               </Pressable>
               {showTranscript && hasTranscript && (
                 <View style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: 4 }}>
@@ -580,9 +758,10 @@ export default function ReplayScreen() {
                   </View>
                 </View>
               )}
-              {!hasTranscript ? (
-                <Text style={{ color: "#8b8b94", fontFamily: fonts.body, fontSize: 13, lineHeight: 19, textAlign: "center", paddingVertical: 22, paddingHorizontal: 18, borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#2c2c34" }}>No transcript for this discussion.{"\n"}Transcripts are captured when speakers have live listening on.</Text>
-              ) : !showTranscript ? null : filtered.length === 0 ? (
+              {/* Shut, it is only its row, with or without lines behind it (Jordan, 2026-12-07: "transcript should be collapsed"). */}
+              {!showTranscript ? null : !hasTranscript ? (
+                <Text style={{ color: "#8b8b94", fontFamily: fonts.body, fontSize: 13, lineHeight: 19, textAlign: "center", paddingVertical: 22, paddingHorizontal: 18 }}>No transcript for this discussion.{"\n"}Transcripts are captured when speakers have live listening on.</Text>
+              ) : filtered.length === 0 ? (
                 <Text style={{ color: "#8b8b94", fontFamily: fonts.body, fontSize: 13, textAlign: "center", paddingVertical: 22 }}>Nothing matches “{query.trim()}”.</Text>
               ) : (
                 <ScrollView
@@ -701,16 +880,17 @@ export default function ReplayScreen() {
               <View style={{ marginTop: 28 }}>
                 <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 17 }}>More past discussions</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14, marginTop: 12 }}>
-                  {more.map((m) => <ReplayCard key={m.id} room={m} width={(width - 40 - 14) / 2} onPress={() => router.push({ pathname: "/replay/[id]", params: { id: m.id } })} />)}
+                  {more.map((m) => <ReplayCard key={m.id} room={m} width={(width - 40 - 14) / 2} onPress={() => router.replace({ pathname: "/replay/[id]", params: { id: m.id } })} />)}
                 </View>
               </View>
             )}
           </View>
         )}
-      </Animated.ScrollView>
-      <Animated.View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, height: BAR, paddingTop: insets.top, backgroundColor: colors.bg, opacity: barOpacity, alignItems: "center", justifyContent: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline }}>
+        </Reanimated.View>
+      </Reanimated.ScrollView>
+      {!away && <Reanimated.View pointerEvents="none" style={[barStyle, { position: "absolute", top: 0, left: 0, right: 0, height: BAR, paddingTop: insets.top, backgroundColor: colors.bg, alignItems: "center", justifyContent: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline }]}>
         <Text numberOfLines={1} style={{ color: colors.text, fontFamily: fonts.title, fontSize: 17, paddingHorizontal: 60 }}>{room?.motion ?? ""}</Text>
-      </Animated.View>
+      </Reanimated.View>}
       {/* Which community it goes to: the ones the host is in. */}
       <Modal visible={threadPick} transparent animationType="slide" onRequestClose={() => setThreadPick(false)}>
         <Pressable onPress={() => setThreadPick(false)} style={{ flex: 1 }} accessibilityLabel="Close" />
@@ -767,7 +947,7 @@ export default function ReplayScreen() {
       />
       <Modal visible={fullscreen} animationType="fade" statusBarTranslucent supportedOrientations={["portrait", "landscape"]} onRequestClose={() => setFullscreen(false)}>
         <View style={{ flex: 1, backgroundColor: "#000" }}>
-          <VideoView ref={fsRef} player={player} style={{ flex: 1 }} nativeControls={false} fullscreenOptions={{ enable: false }} allowsPictureInPicture contentFit="contain" />
+          <VideoView ref={fsRef} player={player} style={{ flex: 1 }} nativeControls={false} fullscreenOptions={{ enable: false }} allowsPictureInPicture allowsVideoFrameAnalysis={false} contentFit="contain" />
           <ReplayControls player={player} viewRef={fsRef} currentTime={currentTime} onSeek={() => setUserScrolled(false)} onFullscreen={() => setFullscreen(false)} fullscreen safeArea={insets} marks={marks} />
           {shownCheck && (
             /* Under the corner's tools (replayControls.tsx: 6 pt in from the safe area, 36 pt discs). */
@@ -779,7 +959,7 @@ export default function ReplayScreen() {
       </Modal>
       {/* A down arrow, not a back one: the page goes down into the small
           video, as the pull does. Level with the player's corner tools. */}
-      <FloatingBack top={insets.top + 6} icon="chevron-down" label={recorded ? "Shrink the video into the corner" : "Back"} />
+      {!away && <FloatingBack top={insets.top + 6} icon="chevron-down" label={recorded ? "Shrink the video into the corner" : "Back"} onPress={recorded ? shrinkAway : undefined} />}
     </View>
   );
 }

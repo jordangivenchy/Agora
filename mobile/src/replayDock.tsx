@@ -19,7 +19,8 @@
    out) stops it. Opening the room it is playing carries on without a
    break. A clip's page pauses it while the clip plays. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Animated, Keyboard, PanResponder, Platform, View, useWindowDimensions } from "react-native";
+import { Keyboard, PanResponder, Platform, View, useWindowDimensions } from "react-native";
+import Reanimated, { Easing, cancelAnimation, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { router, usePathname, useSegments } from "expo-router";
 import { useEvent } from "expo";
 import { Ionicons } from "@expo/vector-icons";
@@ -53,6 +54,13 @@ interface Dock {
   stop: () => void;
   corner: Corner;
   setCorner: (c: Corner) => void;
+  /** The replay page shrank its own video into the corner (app/replay/[id].tsx): the small one appears there as it is, without growing in. */
+  handOff: () => void;
+  /** When that last happened. */
+  handedAt: () => number;
+  /** The replay page's video is on its way to the corner: the small one stays hidden until it hands off (never two at once). */
+  arriving: boolean;
+  setArriving: (on: boolean) => void;
 }
 
 const DockCtx = createContext<Dock | null>(null);
@@ -101,7 +109,18 @@ export function ReplayDockProvider({ children }: { children: ReactNode }) {
   }, [player, set]);
 
   const current = useCallback(() => nowRef.current, []);
-  const dock = useMemo<Dock>(() => ({ player, now, current, claim, stop, corner, setCorner }), [player, now, current, claim, stop, corner]);
+  const handed = useRef(0);
+  const [arriving, setArrivingState] = useState(false);
+  const arriveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /* Never stuck hidden: an arrival that doesn't hand off within 1.5 s is called off. */
+  const setArriving = useCallback((on: boolean) => {
+    if (arriveTimer.current) clearTimeout(arriveTimer.current);
+    setArrivingState(on);
+    if (on) arriveTimer.current = setTimeout(() => setArrivingState(false), 1500);
+  }, []);
+  const handOff = useCallback(() => { handed.current = Date.now(); setArriving(false); }, [setArriving]);
+  const handedAt = useCallback(() => handed.current, []);
+  const dock = useMemo<Dock>(() => ({ player, now, current, claim, stop, corner, setCorner, handOff, handedAt, arriving, setArriving }), [player, now, current, claim, stop, corner, handOff, handedAt, arriving, setArriving]);
   return <DockCtx.Provider value={dock}>{children}</DockCtx.Provider>;
 }
 
@@ -129,11 +148,11 @@ function useKeyboardUp(): boolean {
 
 /** Whether the small video shows on this page. */
 export function useDockShown(): boolean {
-  const { now } = useReplayDock();
+  const { now, arriving } = useReplayDock();
   const pathname = usePathname();
   const keyboard = useKeyboardUp();
   const menu = useCreateMenuOpen();
-  if (!now || keyboard || menu) return false;
+  if (!now || keyboard || menu || arriving) return false;
   if (pathname === `/replay/${now.id}`) return false;
   return !NO_VIDEO.some((p) => pathname.startsWith(p));
 }
@@ -151,6 +170,32 @@ export function useQueueLift(): number {
   const { corner } = useReplayDock();
   const { h } = useVideoSize();
   return shown && corner.bottom && corner.right ? h + 12 : 0;
+}
+
+/** Whether the small video shows on a page, by its route name in the root stack ("clips/[id]", "(tabs)"…). */
+export function dockShowsOn(routeName: string | undefined): boolean {
+  if (!routeName || routeName === "(tabs)") return true;
+  return !NO_VIDEO.some((p) => `/${routeName}`.startsWith(p));
+}
+
+type Spot = { x: number; y: number; w: number; h: number };
+
+/** Where the small video sits on a page, given that page's route name in
+    the root stack (none means the tabs). The replay page shrinks its video
+    to exactly here, so the small one takes over without a jump
+    (app/replay/[id].tsx). */
+export function useDockTargetFor(): (routeName: string | undefined) => Spot {
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const { active } = useCall();
+  const { corner } = useReplayDock();
+  const { w, h } = useVideoSize();
+  return useCallback((routeName: string | undefined) => {
+    const tabs = !routeName || routeName === "(tabs)";
+    const box = !tabs && FOOT_BOX.some((p) => `/${routeName}`.startsWith(p));
+    const floor = tabs ? tabBarTop(insets.bottom) + (active ? CALL_BAR_HEIGHT : 0) + 10 : insets.bottom + 8 + (box ? FOOT_BOX_HEIGHT : 0);
+    return { x: corner.right ? width - w - MARGIN : MARGIN, y: corner.bottom ? height - floor - h : insets.top + 56, w, h };
+  }, [width, height, insets.bottom, insets.top, active, corner.right, corner.bottom, w, h]);
 }
 
 /* From the screen's foot to where the video's foot may go on this page. */
@@ -200,51 +245,60 @@ function Floating({ dock, item }: { dock: Dock; item: DockItem }) {
     y: c.bottom ? height - floor - h : insets.top + 56,
   }), [width, height, w, h, floor, insets.top]);
 
-  const pos = useRef(new Animated.ValueXY(spot(corner))).current;
-  const at = useRef(spot(corner));
-  useEffect(() => {
-    const id = pos.addListener((v) => { at.current = v; });
-    return () => pos.removeListener(id);
-  }, [pos]);
-  /* It grows into its corner as the page it came from goes down. Scale,
-     not fade: the glass in it can't sit in anything faded (glass.tsx). */
-  const grow = useRef(new Animated.Value(0.6)).current;
-  useEffect(() => { Animated.spring(grow, { toValue: 1, friction: 7, tension: 90, useNativeDriver: false }).start(); }, [grow]);
+  /* Its motion is Reanimated's, at the phone's 120 Hz (sheetModal.tsx has
+     why). The springs are React Native's old ones, carried over:
+     friction/tension f/t is damping (f − 8)·3 + 25, stiffness (t − 30)·3.62 + 194. */
+  const px = useSharedValue(spot(corner).x);
+  const py = useSharedValue(spot(corner).y);
+  /* It grows into its corner, scale not fade: the glass in it can't sit in
+     anything faded (glass.tsx). Unless the replay page has just shrunk its
+     own video to this very spot (handOff): then it is simply there. */
+  const [handed] = useState(() => Date.now() - dock.handedAt() < 1500);
+  const grow = useSharedValue(handed ? 1 : 0.6);
+  useEffect(() => { if (!handed) grow.value = withSpring(1, { damping: 22, stiffness: 411.2, mass: 1 }); }, [grow, handed]);
 
   /* A new page moves the floor (the tab bar, a reply box): it follows. */
   const dragging = useRef(false);
   const target = spot(corner);
   useEffect(() => {
     if (dragging.current) return;
-    Animated.spring(pos, { toValue: target, friction: 9, tension: 70, useNativeDriver: false }).start();
-  }, [pos, target.x, target.y]); // eslint-disable-line react-hooks/exhaustive-deps
+    const follow = { damping: 28, stiffness: 338.8, mass: 1 };
+    px.value = withSpring(target.x, follow);
+    py.value = withSpring(target.y, follow);
+  }, [px, py, target.x, target.y]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const gone = useRef(false);
+  const stop = dock.stop;
   const land = useCallback((vx: number, vy: number) => {
-    const { x, y } = at.current;
+    const x = px.value, y = py.value;
     const cx = x + w / 2;
     /* Thrown or dragged off a side: closed, as YouTube's is. */
     const thrown = cx + vx * 150;
     if (thrown < 0 || thrown > width) {
       gone.current = true;
-      Animated.timing(pos.x, { toValue: thrown < 0 ? -w - 30 : width + 30, duration: 170, useNativeDriver: false }).start(() => dock.stop());
+      px.value = withTiming(thrown < 0 ? -w - 30 : width + 30, { duration: 170, easing: Easing.inOut(Easing.ease) }, () => { runOnJS(stop)(); });
       return;
     }
     const c = { right: thrown > width / 2, bottom: y + h / 2 + vy * 150 > height / 2 };
     setCorner(c);
-    Animated.spring(pos, { toValue: spot(c), velocity: { x: vx, y: vy }, friction: 8, tension: 70, useNativeDriver: false }).start();
-  }, [w, h, width, height, pos, spot, setCorner, dock]);
+    const to = spot(c);
+    px.value = withSpring(to.x, { damping: 25, stiffness: 338.8, mass: 1, velocity: vx });
+    py.value = withSpring(to.y, { damping: 25, stiffness: 338.8, mass: 1, velocity: vy });
+  }, [w, h, width, height, px, py, spot, setCorner, stop]);
 
+  /* Where the drag began; the window follows the finger from there. */
+  const from = useRef({ x: 0, y: 0 });
   const pan = useMemo(() => PanResponder.create({
     /* Taps go to the video and its buttons; a drag of a few points is the window's. */
     onStartShouldSetPanResponder: () => false,
     onMoveShouldSetPanResponderCapture: (_e, g) => !gone.current && (Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6),
-    onPanResponderGrant: () => { dragging.current = true; pos.stopAnimation(); pos.extractOffset(); },
-    onPanResponderMove: Animated.event([null, { dx: pos.x, dy: pos.y }], { useNativeDriver: false }),
-    onPanResponderRelease: (_e, g) => { dragging.current = false; pos.flattenOffset(); land(g.vx, g.vy); },
-    onPanResponderTerminate: () => { dragging.current = false; pos.flattenOffset(); land(0, 0); },
+    onPanResponderGrant: () => { dragging.current = true; cancelAnimation(px); cancelAnimation(py); from.current = { x: px.value, y: py.value }; },
+    onPanResponderMove: (_e, g) => { px.value = from.current.x + g.dx; py.value = from.current.y + g.dy; },
+    onPanResponderRelease: (_e, g) => { dragging.current = false; land(g.vx, g.vy); },
+    onPanResponderTerminate: () => { dragging.current = false; land(0, 0); },
     onPanResponderTerminationRequest: () => false,
-  }), [pos, land]);
+  }), [px, py, land]);
+  const place = useAnimatedStyle(() => ({ transform: [{ translateX: px.value }, { translateY: py.value }, { scale: grow.value }] }));
 
   /* Its two buttons, as on YouTube's: play/pause in the top left, × in the
      top right, plain dark discs over the picture (nothing dims it). They
@@ -260,7 +314,8 @@ function Floating({ dock, item }: { dock: Dock; item: DockItem }) {
   }, []);
   useEffect(() => () => { if (hideTimer.current) clearTimeout(hideTimer.current); }, []);
   const buttons = poked || !isPlaying;
-  const open = () => router.push({ pathname: "/replay/[id]", params: { id: item.id } });
+  /* The page grows back out of this very spot (app/replay/[id].tsx, `grow`). */
+  const open = () => router.push({ pathname: "/replay/[id]", params: { id: item.id, grow: "1" } });
   const tapVideo = () => {
     if (buttons) open();
     else keepButtons();
@@ -271,17 +326,16 @@ function Floating({ dock, item }: { dock: Dock; item: DockItem }) {
   const disc = (size: number) => ({ width: size, height: size, borderRadius: size / 2, alignItems: "center" as const, justifyContent: "center" as const, backgroundColor: "rgba(0,0,0,0.55)" });
 
   return (
-    <Animated.View
+    <Reanimated.View
       {...pan.panHandlers}
-      style={{
+      style={[{
         position: "absolute", left: 0, top: 0, width: w, height: h,
-        transform: [{ translateX: pos.x }, { translateY: pos.y }, { scale: grow }],
         borderRadius: 12, backgroundColor: "#000",
         shadowColor: "#000", shadowOpacity: 0.55, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 10,
-      }}
+      }, place]}
     >
       <View style={{ flex: 1, borderRadius: 12, overflow: "hidden" }}>
-        <VideoView player={player} style={{ flex: 1 }} nativeControls={false} contentFit="cover" allowsPictureInPicture={false} fullscreenOptions={{ enable: false }} />
+        <VideoView player={player} style={{ flex: 1 }} nativeControls={false} contentFit="cover" allowsPictureInPicture={false} allowsVideoFrameAnalysis={false} fullscreenOptions={{ enable: false }} />
         <Pressable onPress={tapVideo} accessibilityLabel={`${item.title}. Open the replay`} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }}>
           {buttons && (
             <>
@@ -298,6 +352,6 @@ function Floating({ dock, item }: { dock: Dock; item: DockItem }) {
           <View style={{ width: `${pct * 100}%`, height: 3, backgroundColor: colors.yellow }} />
         </View>
       </View>
-    </Animated.View>
+    </Reanimated.View>
   );
 }

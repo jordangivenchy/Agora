@@ -6,11 +6,11 @@
    stay above the keyboard. The list runs to the screen's edge, its last
    row clear of the home bar. */
 import { useEffect, useMemo, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Platform, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { FlatList, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { Pressable } from "./pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { SheetModal } from "./sheetModal";
+import { KeyboardLift, SheetModal } from "./sheetModal";
 import { colors, fonts } from "./theme";
 import { searchPlaces, type Place } from "../../src/components/agora/places";
 
@@ -50,7 +50,7 @@ export function PlacePicker({ open, title, places, first, value, onPick, onClose
 
   return (
     <SheetModal open={open} onClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} pointerEvents="box-none" style={{ flex: 1, justifyContent: "flex-end", paddingTop: insets.top + 8 }}>
+      <KeyboardLift pointerEvents="box-none" style={{ flex: 1, justifyContent: "flex-end", paddingTop: insets.top + 8 }}>
         <View style={{ height: panelH, maxHeight: "100%", backgroundColor: "#000", borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, borderBottomWidth: 0, borderColor: colors.border, paddingTop: 8 }}>
           <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#3a3a42", alignSelf: "center", marginTop: 2, marginBottom: 12 }} />
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, marginBottom: 12 }}>
@@ -104,7 +104,7 @@ export function PlacePicker({ open, title, places, first, value, onPick, onClose
             }}
           />
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </SheetModal>
   );
 }

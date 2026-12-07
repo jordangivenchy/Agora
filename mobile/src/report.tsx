@@ -1,7 +1,8 @@
 /* Report a person, the site's modal (components/ReportModal.tsx): a
    reason, a note, submit_report. Confidential. */
 import { useEffect, useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, View } from "react-native";
+import { Modal, ScrollView, Text, TextInput, View } from "react-native";
+import { KeyboardLift } from "./sheetModal";
 import { Pressable } from "./pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -71,7 +72,7 @@ export function ReportSheet({ target, onClose }: { target: ReportTarget | null; 
   return (
     <Modal visible={!!target} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardLift>
         <View style={{ backgroundColor: "#121215", borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, borderBottomWidth: 0, borderColor: colors.border, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 16 + insets.bottom }}>
           {done ? (
             <View style={{ alignItems: "center" }}>
@@ -131,7 +132,7 @@ export function ReportSheet({ target, onClose }: { target: ReportTarget | null; 
             </ScrollView>
           )}
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Modal>
   );
 }

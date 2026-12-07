@@ -26,7 +26,7 @@ import { PostTopicQueue } from "./postTopic";
 import { openPostMenu, startRepost, type PostHandlers } from "./postMenu";
 import { VerifiedMark } from "./verifiedMark";
 import { colors, fonts } from "./theme";
-import { felt } from "./haptics";
+
 import { rememberPost } from "./threadCache";
 
 export const META = "rgba(238,238,245,0.5)";
@@ -143,7 +143,7 @@ export function PostCard({ post: p, communityArt, showCommunity, full, large, on
             <Ionicons name="repeat-outline" size={10} color={META} /> from <Text style={{ color: colors.gold }}>{p.orig_community_name}</Text> · @{p.orig_author_username}
             <VerifiedMark inline username={p.orig_author_username} size={10} />
           </Text>
-          {!!p.orig_title && <Text onPress={felt(() => router.push({ pathname: "/posts/[id]", params: { id: p.repost_of! } }))} style={{ color: "rgba(238,238,245,0.88)", fontFamily: fonts.medium, fontSize: 12.5, marginTop: 5 }}>{p.orig_title}</Text>}
+          {!!p.orig_title && <Text onPress={() => router.push({ pathname: "/posts/[id]", params: { id: p.repost_of! } })} style={{ color: "rgba(238,238,245,0.88)", fontFamily: fonts.medium, fontSize: 12.5, marginTop: 5 }}>{p.orig_title}</Text>}
           {!!origBody && <RichText text={origBody} numberOfLines={2} style={{ color: "rgba(238,238,245,0.55)", fontFamily: fonts.body, fontSize: 11.5, lineHeight: 16, marginTop: 3 }} />}
           <ClipChip clipId={clipIdInBody(p.orig_body)} small />
           {p.orig_image_url && <Pressable onPress={() => openImage(p.orig_image_url!)}><Image source={{ uri: p.orig_image_url }} style={{ marginTop: 6, borderRadius: 8, width: "100%", height: big ? 190 : 140 }} resizeMode="cover" /></Pressable>}
@@ -171,7 +171,7 @@ export function PostCard({ post: p, communityArt, showCommunity, full, large, on
       {actions}
     </>
   );
-  const openAuthor = felt(() => router.push({ pathname: "/u/[username]", params: { username: p.author_username } }));
+  const openAuthor = () => router.push({ pathname: "/u/[username]", params: { username: p.author_username } });
   if (large && !full) {
     return (
       <Pressable onPress={open} onLongPress={menu} delayLongPress={350} style={({ pressed }) => [CARD, { marginBottom: 16, overflow: "hidden", opacity: pressed && onOpen ? 0.92 : 1 }]}>
@@ -183,7 +183,7 @@ export function PostCard({ post: p, communityArt, showCommunity, full, large, on
               </Pressable>
             )}
             <View style={{ flex: 1, minWidth: 0 }}>
-              {showCommunity && <Text numberOfLines={1} onPress={felt(onOpenCommunity)} style={{ color: colors.gold, fontFamily: fonts.semi, fontSize: 13.5 }}>{p.community_name}</Text>}
+              {showCommunity && <Text numberOfLines={1} onPress={onOpenCommunity} style={{ color: colors.gold, fontFamily: fonts.semi, fontSize: 13.5 }}>{p.community_name}</Text>}
               <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, marginTop: 1 }}>
                 <Text style={{ color: META, fontFamily: fonts.body, fontSize: 12 }}>
                   <Text onPress={openAuthor}>@{p.author_username}</Text>
@@ -241,8 +241,8 @@ export function PostCard({ post: p, communityArt, showCommunity, full, large, on
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
           <View style={{ flex: 1, flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
             <Text style={{ color: META, fontFamily: fonts.body, fontSize: 10.5 }}>
-              {showCommunity && <Text style={{ color: colors.gold }} onPress={felt(onOpenCommunity)}>{p.community_name} · </Text>}
-              <Text onPress={felt(() => router.push({ pathname: "/u/[username]", params: { username: p.author_username } }))}>@{p.author_username}</Text>
+              {showCommunity && <Text style={{ color: colors.gold }} onPress={onOpenCommunity}>{p.community_name} · </Text>}
+              <Text onPress={() => router.push({ pathname: "/u/[username]", params: { username: p.author_username } })}>@{p.author_username}</Text>
               <VerifiedMark inline id={p.author_id} username={p.author_username} size={11} /> · {timeAgo(p.created_at)}{p.edited_at ? " · edited" : ""}
             </Text>
             <RoleBadge role={p.author_role} />

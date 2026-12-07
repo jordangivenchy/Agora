@@ -10,7 +10,8 @@
    community_comments, whose policies let authors and moderators through.
    Mounted once at the root; cards and threads open it through postMenu. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Alert, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Alert, Image, Modal, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { KeyboardLift } from "./sheetModal";
 import { Pressable } from "./pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
@@ -319,7 +320,7 @@ function RepostSheet({ target, uid, onClose }: { target: { post: MenuPost; h?: P
   return (
     <Modal visible={!!target} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)" }} accessibilityLabel="Close" />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardLift>
         <View style={{ backgroundColor: colors.surface2, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderBottomWidth: 0, borderColor: "#23232b", paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 + insets.bottom, maxHeight: Math.round(height * 0.86) }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 36 }}>
             <Pressable onPress={onClose} hitSlop={8}><Text style={{ color: "#c3c3ce", fontFamily: fonts.body, fontSize: 15 }}>Cancel</Text></Pressable>
@@ -367,7 +368,7 @@ function RepostSheet({ target, uid, onClose }: { target: { post: MenuPost; h?: P
             {error && <Text style={{ color: "#ff9d92", fontFamily: fonts.body, fontSize: 12.5, marginTop: 8 }}>{error}</Text>}
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Modal>
   );
 }

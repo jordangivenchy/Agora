@@ -4,7 +4,8 @@
    player's own position; the player loops the selection while it's
    open; title it, save, and the clip's link is ready. */
 import { useEffect, useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Share, Text, TextInput, View } from "react-native";
+import { Modal, Share, Text, TextInput, View } from "react-native";
+import { KeyboardLift } from "./sheetModal";
 import { Pressable } from "./pressable";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -67,7 +68,7 @@ export function ClipEditorSheet({ open, player, duration, captureAt, roomId, uid
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable onPress={onClose} style={{ flex: 1 }} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardLift>
         <View style={{ backgroundColor: "#0e0e11", borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderBottomWidth: 0, borderColor: "#2e2e38", paddingHorizontal: 16, paddingTop: 14, paddingBottom: insets.bottom + 12 }}>
           {savedId ? (
             <View style={{ gap: 12 }}>
@@ -109,7 +110,7 @@ export function ClipEditorSheet({ open, player, duration, captureAt, roomId, uid
             </View>
           )}
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Modal>
   );
 }

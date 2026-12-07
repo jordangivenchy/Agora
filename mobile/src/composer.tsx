@@ -19,12 +19,12 @@
    switch, and the tools over a wide yellow button at the foot. A post
    takes nearly the whole height; a comment only what it needs. */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Pressable } from "./pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase } from "./supabase";
-import { SheetModal } from "./sheetModal";
+import { KeyboardLift, SheetModal } from "./sheetModal";
 import { EmojiPicker } from "./emojiPicker";
 import { GifPicker, giphyEnabled } from "./gifPicker";
 import { pickImage, uploadPostImage, type PickedImage } from "./postImages";
@@ -217,7 +217,7 @@ export function ComposerPanel({ kind, initialBody, context, contextName, communi
       {/* As Start a discussion's sheet: the keyboard lifts the sheet's
           floor and the form gives up height, the header and the button
           staying on screen; the keyboard covers the home indicator's share. */}
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={-insets.bottom} pointerEvents="box-none" style={{ flex: 1 }}>
+      <KeyboardLift cover pointerEvents="box-none" style={{ flex: 1 }}>
         <View pointerEvents="box-none" style={{ flex: 1, justifyContent: "flex-end" }}>
           <View style={[SHEET_STYLE, compact ? { flexShrink: 1 } : { flex: 1 }, { marginTop: insets.top + 10 }]}>
             <Grabber />
@@ -329,7 +329,7 @@ export function ComposerPanel({ kind, initialBody, context, contextName, communi
             </View>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
       <EmojiPicker open={picker === "emoji"} onClose={() => setPicker(null)} onPick={(e) => { insert(e); setPicker(null); }} />
       <GifPicker open={picker === "gif"} onClose={() => setPicker(null)} onPick={(u) => { setGif(u); setAttach(null); }} />
     </>

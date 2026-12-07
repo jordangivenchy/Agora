@@ -1,5 +1,5 @@
 /* A focused field kept in sight inside a card's scrolling body. The create
-   cards give up height to the keyboard (KeyboardAvoidingView), so a field
+   cards give up height to the keyboard (KeyboardLift, sheetModal.tsx), so a field
    lower in the body — a community's description or rules — could end up
    below the part still showing while you typed into it. Once the keyboard
    is up and the card has settled, the body scrolls just far enough to show

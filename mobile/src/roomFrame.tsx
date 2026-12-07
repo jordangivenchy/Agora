@@ -2,7 +2,8 @@
    about, written by the host. Changes ride on the room row, so realtime
    brings them to everyone. */
 import { useEffect, useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Modal, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { KeyboardLift } from "./sheetModal";
 import { Pressable } from "./pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -62,7 +63,7 @@ export function RoomFrameSheet({ open, onClose, room, seats, myRole, onChange }:
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable onPress={onClose} style={{ flex: 1 }} accessibilityLabel="Close" />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardLift>
         <View style={{ maxHeight: Math.round(height * 0.8), backgroundColor: "#0b0b0d", borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderBottomWidth: 0, borderColor: "#26262e" }}>
           <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8 }}>
             <Ionicons name="information-circle-outline" size={16} color={colors.gold} />
@@ -106,7 +107,7 @@ export function RoomFrameSheet({ open, onClose, room, seats, myRole, onChange }:
             {error && <Text style={{ color: "#fca5a5", fontFamily: fonts.body, fontSize: 12, marginTop: 12 }}>{error}</Text>}
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Modal>
   );
 }

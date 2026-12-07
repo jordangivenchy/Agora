@@ -2,7 +2,8 @@
    — a photo, a display name, the @handle, a bio — then follow a few
    people. Skippable at every step. */
 import { useEffect, useRef, useState } from "react";
-import { Image, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
+import { Image, ScrollView, Text, TextInput, View } from "react-native";
+import { KeyboardLift } from "../src/sheetModal";
 import { Pressable } from "../src/pressable";
 import { Stack, router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -129,7 +130,7 @@ export default function Welcome() {
   return (
     <Screen>
       <Stack.Screen options={{ headerShown: false }} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+      <KeyboardLift style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", paddingVertical: 60 }} keyboardShouldPersistTaps="handled">
           <View style={{ maxWidth: 420, width: "100%", alignSelf: "center" }}>
             {step === "follow" ? (
@@ -188,7 +189,7 @@ export default function Welcome() {
             )}
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Screen>
   );
 }

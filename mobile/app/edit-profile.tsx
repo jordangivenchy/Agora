@@ -13,7 +13,10 @@
    yellow Save at the foot. It is still its own route (/edit-profile), a
    see-through modal that draws its own scrim and slides its sheet up. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Easing, Image, Keyboard, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Image, Keyboard, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import Reanimated, { Easing, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { KeyboardLift } from "../src/sheetModal";
+import { useRevealField } from "../src/revealField";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Pressable } from "../src/pressable";
 import { router } from "expo-router";
@@ -77,20 +80,33 @@ export default function EditProfile() {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const [focus, setFocus] = useState<string | null>(null);
+  /* A field the keyboard would cover scrolls into sight once it is up, as New community's do (revealField.ts). */
+  const scrollRef = useRef<ScrollView>(null);
+  const nameRef = useRef<TextInput>(null);
+  const handleRef = useRef<TextInput>(null);
+  const bioRef = useRef<TextInput>(null);
+  /* One box per link field, kept from render to render. */
+  const linkBoxes = useRef<Array<{ current: TextInput | null }>>([]);
+  const linkBox = (i: number) => (linkBoxes.current[i] ??= { current: null });
+  const reveal = useRevealField(scrollRef);
 
   /* In and out: the scrim fades while the sheet rises (sheetModal.tsx's
      timing); leaving plays it back, then the route goes. */
-  const t = useRef(new Animated.Value(0)).current;
+  /* Reanimated, at the phone's 120 Hz (sheetModal.tsx has why). */
+  const t = useSharedValue(0);
   const leaving = useRef(false);
   useEffect(() => {
-    Animated.timing(t, { toValue: 1, duration: 250, easing: Easing.bezier(0.25, 0.46, 0.45, 0.94), useNativeDriver: true }).start();
+    t.value = withTiming(1, { duration: 250, easing: Easing.bezier(0.25, 0.46, 0.45, 0.94) });
   }, [t]);
+  const goBack = () => router.back();
   const leave = () => {
     if (leaving.current) return;
     leaving.current = true;
     Keyboard.dismiss();
-    Animated.timing(t, { toValue: 0, duration: 180, easing: Easing.in(Easing.quad), useNativeDriver: true }).start(() => router.back());
+    t.value = withTiming(0, { duration: 180, easing: Easing.in(Easing.quad) }, () => { runOnJS(goBack)(); });
   };
+  const scrimStyle = useAnimatedStyle(() => ({ opacity: t.value }));
+  const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: interpolate(t.value, [0, 1], [height, 0]) }] }));
 
   useEffect(() => {
     if (!uid) return;
@@ -209,17 +225,17 @@ export default function EditProfile() {
 
   return (
     <View style={{ flex: 1 }}>
-      <Animated.View style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.78)", opacity: t }}>
+      <Reanimated.View style={[{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.78)" }, scrimStyle]}>
         <Pressable quiet onPress={leave} accessibilityLabel="Close" style={{ flex: 1 }} />
-      </Animated.View>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={-insets.bottom} pointerEvents="box-none" style={{ flex: 1 }}>
-        <Animated.View pointerEvents="box-none" style={{ flex: 1, justifyContent: "flex-end", transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }) }] }}>
+      </Reanimated.View>
+      <KeyboardLift cover pointerEvents="box-none" style={{ flex: 1 }}>
+        <Reanimated.View pointerEvents="box-none" style={[{ flex: 1, justifyContent: "flex-end" }, sheetStyle]}>
           <View style={[SHEET_STYLE, { flex: 1, marginTop: insets.top + 10 }]}>
             <Grabber />
             <SheetHeader title="Edit profile" onClose={leave} />
             {!row ? <View style={{ paddingHorizontal: 20 }}><LoadingLine /></View> : (
               <>
-                <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 18, gap: 18 }}>
+                <ScrollView ref={scrollRef} onScroll={reveal.onScroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 18, gap: 18 }}>
                   {error && <ErrorBox>{error}</ErrorBox>}
 
                   {/* The banner across the top, the photo over its lower left, as the profile shows them. */}
@@ -254,21 +270,21 @@ export default function EditProfile() {
                   </View>
 
                   <Group label="Display name">
-                    <TextInput value={displayName} onChangeText={(v) => setDisplayName(v.slice(0, DISPLAY_NAME_MAX))} onFocus={() => setFocus("name")} onBlur={() => { setFocus(null); setDisplayName((v) => normalizeDisplayName(v)); }} maxLength={DISPLAY_NAME_MAX} placeholder="e.g. Jordan J." placeholderTextColor={DIM} style={field("name", displayNameBlocked)} />
+                    <TextInput ref={nameRef} value={displayName} onChangeText={(v) => setDisplayName(v.slice(0, DISPLAY_NAME_MAX))} onFocus={() => { setFocus("name"); reveal.focused(nameRef); }} onBlur={() => { setFocus(null); reveal.blurred(nameRef); setDisplayName((v) => normalizeDisplayName(v)); }} maxLength={DISPLAY_NAME_MAX} placeholder="e.g. Jordan J." placeholderTextColor={DIM} style={field("name", displayNameBlocked)} />
                     {hint(displayNameBlocked ? "Display name contains a blocked term" : "Shown next to your @handle. Change it anytime.", count(displayName.length, DISPLAY_NAME_MAX, displayNameBlocked), displayNameBlocked ? "#fca5a5" : undefined)}
                   </Group>
 
                   <Group label="Username">
                     <View>
                       <Text style={{ position: "absolute", left: 14, top: 14, color: DIM, fontFamily: fonts.medium, fontSize: 15.5, zIndex: 1 }}>@</Text>
-                      <TextInput value={username} editable={!usernameLocked} onChangeText={(v) => setUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20))} onFocus={() => setFocus("handle")} onBlur={() => setFocus(null)} autoCapitalize="none" autoCorrect={false} placeholder="your_handle" placeholderTextColor={DIM} style={[field("handle"), { paddingLeft: 32, opacity: usernameLocked ? 0.55 : 1 }]} />
+                      <TextInput ref={handleRef} value={username} editable={!usernameLocked} onChangeText={(v) => setUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20))} onFocus={() => { setFocus("handle"); reveal.focused(handleRef); }} onBlur={() => { setFocus(null); reveal.blurred(handleRef); }} autoCapitalize="none" autoCorrect={false} placeholder="your_handle" placeholderTextColor={DIM} style={[field("handle"), { paddingLeft: 32, opacity: usernameLocked ? 0.55 : 1 }]} />
                       {usernameLocked && <Ionicons name="lock-closed-outline" size={15} color={DIM} style={{ position: "absolute", right: 14, top: 17 }} />}
                     </View>
                     {hint(handleNote, undefined, handleTone)}
                   </Group>
 
                   <Group label="Bio" optional>
-                    <TextInput value={bio} onChangeText={(v) => setBio(v.slice(0, BIO_MAX))} onFocus={() => setFocus("bio")} onBlur={() => { setFocus(null); setBio((v) => normalizeBio(v)); }} maxLength={BIO_MAX} multiline placeholder="Tell people something about you…" placeholderTextColor={DIM} style={[field("bio", bioBlocked), { minHeight: 104, lineHeight: 21, textAlignVertical: "top" }]} />
+                    <TextInput ref={bioRef} value={bio} onChangeText={(v) => setBio(v.slice(0, BIO_MAX))} onFocus={() => { setFocus("bio"); reveal.focused(bioRef); }} onBlur={() => { setFocus(null); reveal.blurred(bioRef); setBio((v) => normalizeBio(v)); }} maxLength={BIO_MAX} multiline placeholder="Tell people something about you…" placeholderTextColor={DIM} style={[field("bio", bioBlocked), { minHeight: 104, lineHeight: 21, textAlignVertical: "top" }]} />
                     {hint(bioBlocked ? "Bio contains a blocked term" : "", count(bio.length, BIO_MAX, bioBlocked), bioBlocked ? "#fca5a5" : undefined)}
                   </Group>
 
@@ -278,7 +294,7 @@ export default function EditProfile() {
                         const invalid = link.trim() !== "" && normalizeSocialLink(link) === null;
                         return (
                           <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                            <TextInput value={link} onChangeText={(v) => setLinks((prev) => prev.map((l, j) => (j === i ? v.slice(0, 200) : l)))} onFocus={() => setFocus(`link${i}`)} onBlur={() => setFocus(null)} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="instagram.com/your_handle" placeholderTextColor={DIM} style={[field(`link${i}`, invalid), { flex: 1 }]} />
+                            <TextInput ref={(el) => { linkBox(i).current = el; }} value={link} onChangeText={(v) => setLinks((prev) => prev.map((l, j) => (j === i ? v.slice(0, 200) : l)))} onFocus={() => { setFocus(`link${i}`); reveal.focused(linkBox(i)); }} onBlur={() => { setFocus(null); reveal.blurred(linkBox(i)); }} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="instagram.com/your_handle" placeholderTextColor={DIM} style={[field(`link${i}`, invalid), { flex: 1 }]} />
                             <Pressable onPress={() => setLinks((prev) => prev.filter((_, j) => j !== i))} accessibilityLabel="Remove link" style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? "#26262d" : "#1c1c22" })}>
                               <Ionicons name="close" size={16} color="#d6d6de" />
                             </Pressable>
@@ -301,8 +317,8 @@ export default function EditProfile() {
               </>
             )}
           </View>
-        </Animated.View>
-      </KeyboardAvoidingView>
+        </Reanimated.View>
+      </KeyboardLift>
       <ActionSheet open={!!sheet} title={sheet === "avatar" ? "Profile photo" : "Banner"} onClose={() => setSheet(null)} actions={sheetActions} />
     </View>
   );

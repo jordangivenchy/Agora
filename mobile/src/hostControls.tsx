@@ -6,7 +6,8 @@
    end, the thumbnail, the HLS broadcast). Every write
    goes to the same rows; realtime brings the result to everyone. */
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Alert, Image, Modal, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { KeyboardLift } from "./sheetModal";
 import { Pressable } from "./pressable";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -171,7 +172,7 @@ export function HostControlsSheet({ open, onClose, room, seats, meId, myRole, on
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
       <ThumbCropModal image={fitting} onCancel={() => setFitting(null)} onDone={(cut) => void uploadThumbnail(cut)} />
       <Pressable onPress={onClose} style={{ flex: 1 }} accessibilityLabel="Close" />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardLift>
         <View style={{ height: Math.round(height * 0.66), backgroundColor: "#0b0b0d", borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderBottomWidth: 0, borderColor: "#26262e" }}>
           <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingTop: 12, gap: 6 }}>
             <Ionicons name="ribbon-outline" size={15} color={colors.gold} />
@@ -259,7 +260,7 @@ export function HostControlsSheet({ open, onClose, room, seats, meId, myRole, on
             )}
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Modal>
   );
 }

@@ -7,8 +7,9 @@
    and a wide yellow button at the foot (Jordan, 2026-12-06: "make the
    start a discussion card match too", then "make the write a post sheet
    match too"). */
-import { useEffect, useRef, type ReactNode } from "react";
-import { Animated, Text, View } from "react-native";
+import { useEffect, type ReactNode } from "react";
+import { Text, View } from "react-native";
+import Reanimated, { Easing, interpolate, interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable } from "./pressable";
 import { colors, fonts } from "./theme";
@@ -88,14 +89,18 @@ export function Pill({ on, onPress, children }: { on: boolean; onPress: () => vo
 
 /* The switch itself: yellow when on, the knob gliding across. */
 export function Knob({ on }: { on: boolean }) {
-  const t = useRef(new Animated.Value(on ? 1 : 0)).current;
+  /* Reanimated, at the phone's 120 Hz (sheetModal.tsx has why). */
+  const t = useSharedValue(on ? 1 : 0);
   useEffect(() => {
-    Animated.timing(t, { toValue: on ? 1 : 0, duration: 160, useNativeDriver: false }).start();
+    t.value = withTiming(on ? 1 : 0, { duration: 160, easing: Easing.inOut(Easing.ease) });
   }, [on, t]);
+  const yellow = colors.yellow;
+  const track = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(t.value, [0, 1], ["#33333b", yellow]) }));
+  const knob = useAnimatedStyle(() => ({ transform: [{ translateX: interpolate(t.value, [0, 1], [2, 22]) }] }));
   return (
-    <Animated.View style={{ width: 50, height: 30, borderRadius: 15, justifyContent: "center", backgroundColor: t.interpolate({ inputRange: [0, 1], outputRange: ["#33333b", colors.yellow] }) }}>
-      <Animated.View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: "#fff", transform: [{ translateX: t.interpolate({ inputRange: [0, 1], outputRange: [2, 22] }) }] }} />
-    </Animated.View>
+    <Reanimated.View style={[{ width: 50, height: 30, borderRadius: 15, justifyContent: "center" }, track]}>
+      <Reanimated.View style={[{ width: 26, height: 26, borderRadius: 13, backgroundColor: "#fff" }, knob]} />
+    </Reanimated.View>
   );
 }
 

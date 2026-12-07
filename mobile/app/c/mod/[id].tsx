@@ -7,7 +7,8 @@
    owner promotes, demotes and changes privacy. The database enforces all
    of it; this screen only hides what a role can't do. */
 import { useCallback, useRef, useState, type ReactNode } from "react";
-import { Image, KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
+import { Image, Platform, ScrollView, Text, View } from "react-native";
+import { KeyboardLift } from "../../../src/sheetModal";
 import { Pressable } from "../../../src/pressable";
 import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -221,7 +222,7 @@ export default function ModToolsScreen() {
 
   const mono = Platform.OS === "ios" ? "Menlo" : "monospace";
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardLift style={{ flex: 1, backgroundColor: colors.bg }}>
       <Stack.Screen options={{ title: "Mod tools" }} />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 14 }}>
@@ -384,7 +385,7 @@ export default function ModToolsScreen() {
           }
         }}
       />
-    </KeyboardAvoidingView>
+    </KeyboardLift>
   );
 }
 

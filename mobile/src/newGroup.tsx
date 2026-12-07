@@ -1,7 +1,8 @@
 /* Start a group chat: a name and at least one friend (people who follow
    each other, as for DMs). The site's NewGroupModal as a sheet. */
 import { useEffect, useMemo, useState } from "react";
-import { FlatList, InteractionManager, KeyboardAvoidingView, Modal, Platform, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { FlatList, InteractionManager, Modal, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { KeyboardLift } from "./sheetModal";
 import { Pressable } from "./pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -43,7 +44,7 @@ export function NewGroupSheet({ open, onClose, onCreated, initialMembers }: { op
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardLift>
         <View style={{ backgroundColor: "#000", borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, borderBottomWidth: 0, borderColor: "#2e2e38", paddingHorizontal: 20, paddingTop: 18, paddingBottom: insets.bottom + 12, maxHeight: Math.round(height * 0.86) }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
             <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 18 }}>New group</Text>
@@ -93,7 +94,7 @@ export function NewGroupSheet({ open, onClose, onCreated, initialMembers }: { op
             <Pressable onPress={() => void create()} disabled={!canCreate} style={{ height: 32, paddingHorizontal: 14, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: canCreate ? colors.yellow : colors.off }}><Text style={{ color: canCreate ? colors.ink : colors.offInk, fontFamily: fonts.bold, fontSize: 12.5 }}>{busy ? "Creating…" : "Create group"}</Text></Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Modal>
   );
 }

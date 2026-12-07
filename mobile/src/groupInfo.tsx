@@ -1,7 +1,8 @@
 /* Group info (the site's GroupInfoModal): the name (the owner renames
    it), the members (the owner removes), friends to add, Leave. */
 import { useEffect, useState } from "react";
-import { Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Alert, Modal, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { KeyboardLift } from "./sheetModal";
 import { Pressable } from "./pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -59,7 +60,7 @@ export function GroupInfoSheet({ open, chatId, name, me, members, onClose, onRen
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardLift>
         <View style={{ backgroundColor: "#000", borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, borderBottomWidth: 0, borderColor: "#2e2e38", paddingHorizontal: 20, paddingTop: 18, paddingBottom: insets.bottom + 12, maxHeight: Math.round(height * 0.86) }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
             <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 18 }}>Group info</Text>
@@ -107,7 +108,7 @@ export function GroupInfoSheet({ open, chatId, name, me, members, onClose, onRen
             </Pressable>
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Modal>
   );
 }

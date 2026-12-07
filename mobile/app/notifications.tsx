@@ -15,8 +15,8 @@ import { VerifiedMark } from "../src/verifiedMark";
 import { LoadingLine } from "../src/sky";
 import { showToast } from "../src/toast";
 import { colors, fonts } from "../src/theme";
+import { GlassButton, GlassHeader } from "../src/glassHeader";
 import { Button, Screen, Sub, Title } from "../src/ui";
-import { felt } from "../src/haptics";
 
 type Row = { kind: "label"; key: string; label: string } | { kind: "row"; key: string; n: NotifRow; first: boolean };
 
@@ -124,7 +124,7 @@ export default function Notifications() {
   if (!uid) {
     return (
       <Screen>
-        <Stack.Screen options={{ title: "Notifications" }} />
+        <Stack.Screen options={{ header: () => <GlassHeader title="Notifications" /> }} />
         <View style={{ paddingTop: 24 }}>
           <Title>Notifications are for members</Title>
           <Sub>Sign in to hear when someone follows you, answers you, or goes live.</Sub>
@@ -136,14 +136,10 @@ export default function Notifications() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <Stack.Screen options={{ title: "Notifications", headerBackTitle: "Back", headerRight: () => (
-        <Pressable onPress={() => void markAll()} disabled={unread === 0} hitSlop={8} style={{ flexDirection: "row", alignItems: "center", gap: 5, opacity: unread > 0 ? 1 : 0.4 }}>
-          <Ionicons name="checkmark-done-outline" size={15} color={colors.text} />
-          <Text style={{ color: colors.text, fontFamily: fonts.medium, fontSize: 12 }}>Mark all read</Text>
-        </Pressable>
-      ) }} />
+      {/* The app's head, not the system's (glassHeader.tsx): "Mark all read" is a black glass disc. */}
+      <Stack.Screen options={{ header: () => <GlassHeader title="Notifications" right={<GlassButton icon="checkmark-done-outline" label="Mark all read" iconSize={20} disabled={unread === 0} onPress={() => void markAll()} />} /> }} />
       <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
-        <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12.5 }}>{unread > 0 ? `${unread} unread` : "You're all caught up"} · <Text onPress={felt(() => router.push({ pathname: "/settings/[section]", params: { section: "notifications" } }))} style={{ color: "#9cc4f0" }}>Preferences</Text></Text>
+        <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12.5 }}>{unread > 0 ? `${unread} unread` : "You're all caught up"} · <Text onPress={() => router.push({ pathname: "/settings/[section]", params: { section: "notifications" } })} style={{ color: "#9cc4f0" }}>Preferences</Text></Text>
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", marginTop: 12, marginBottom: 8 }}>
           {NOTIF_FILTERS.map((f) => {
             const on = filter === f.id;
