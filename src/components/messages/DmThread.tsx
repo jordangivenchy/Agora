@@ -794,7 +794,7 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
               padding: "18px 18px 14px",
               borderRadius: 16,
               background: "#0f1016",
-              border: "1px solid rgba(255,255,255,0.1)",
+              border: "var(--edge)",
               boxShadow: "0 24px 64px rgba(0,0,0,0.6)",
             }}
           >
@@ -810,7 +810,7 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
                 onClick={() => setConfirmAction(null)}
                 style={{
                   padding: "8px 14px", borderRadius: 999, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 600,
-                  background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)", color: "#d5d5dc",
+                  background: "#000", border: "var(--edge-strong)", color: "#d5d5dc",
                 }}
               >
                 Cancel
@@ -895,7 +895,7 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
             <div
               role="menu"
               aria-label="Chat options"
-              style={{ position: "absolute", top: "calc(100% + 6px)", right: onClose ? 36 : 0, zIndex: 40, minWidth: 224, padding: 6, borderRadius: 12, background: "#000", border: "1px solid rgba(255,255,255,0.14)", boxShadow: "0 18px 48px rgba(0,0,0,0.6)", display: "flex", flexDirection: "column", gap: 2 }}
+              style={{ position: "absolute", top: "calc(100% + 6px)", right: onClose ? 36 : 0, zIndex: 40, minWidth: 224, padding: 6, borderRadius: 12, background: "#000", border: "var(--edge-strong)", boxShadow: "0 18px 48px rgba(0,0,0,0.6)", display: "flex", flexDirection: "column", gap: 2 }}
             >
               {optionRow("user", "View profile", () => goTo(`/users/${peer.username}`))}
               {optionRow(
@@ -1118,7 +1118,7 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
                               {joining === m.community_id ? "Joining…" : "Join"}
                             </button>
                           )}
-                          <a href={pathFor.community(m.community_id)} className="no-underline" style={{ fontSize: 12, fontWeight: 700, padding: "8px 14px", borderRadius: 999, background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.14)", color: "#c9c9d2", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5 }}>
+                          <a href={pathFor.community(m.community_id)} className="no-underline" style={{ fontSize: 12, fontWeight: 700, padding: "8px 14px", borderRadius: 999, background: "#000", border: "var(--edge-strong)", color: "#c9c9d2", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5 }}>
                             <Icon name="arrow-up-right" size={12} /> View page
                           </a>
                           {!mine && b?.joined && (
@@ -1158,9 +1158,9 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
                         lineHeight: "18px",
                         cursor: "pointer",
                         fontFamily: "inherit",
-                        border: g.mine ? `1px solid ${YELLOW}` : "1px solid rgba(255,255,255,0.12)",
+                        border: g.mine ? `1px solid ${YELLOW}` : "var(--edge-strong)",
                         /* Mine is told by its yellow edge, not by a wash. */
-                        background: "#17171c",
+                        background: "#000",
                         color: "#e6e6ec",
                       }}
                     >
@@ -1226,7 +1226,7 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
               padding: "4px 8px",
               borderLeft: `2px solid ${YELLOW}`,
               borderRadius: 6,
-              background: "#111114",
+              background: "#000",
             }}
           >
             <div style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 1.3 }}>
@@ -1347,8 +1347,8 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
               overflowY: "hidden",
               resize: "none",
               borderRadius: 10,
-              border: "1px solid rgba(255,255,255,0.12)",
-              background: "rgba(255,255,255,0.05)",
+              border: "var(--edge-strong)",
+              background: "#000",
               color: "white",
               fontSize: 14.5,
               lineHeight: "22px",
@@ -1422,7 +1422,8 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
             style={{
               ...dmIconBtn,
               /* Nothing to send yet: a solid quiet disc, not a faded yellow one. */
-              background: canSend ? YELLOW : "#1c1c22",
+              background: canSend ? YELLOW : "#000",
+              border: canSend ? "none" : "var(--edge-strong)",
               color: canSend ? YELLOW_INK : "#6f6f7c",
               cursor: canSend ? "pointer" : "default",
             }}

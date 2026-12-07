@@ -183,7 +183,7 @@ export default function PostComposer({
         )}
 
         {/* Title */}
-        <div style={{ display: "flex", alignItems: "center", gap: 8, borderBottom: "1px solid rgba(255,255,255,0.08)", marginBottom: 10, flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, borderBottom: "var(--edge)", marginBottom: 10, flexShrink: 0 }}>
           <input
             className="composer-title"
             value={title}
@@ -327,7 +327,7 @@ export default function PostComposer({
 
         {clip && (
           <div style={{ display: "flex", alignItems: "center", padding: "8px 0 2px", flexShrink: 0, minWidth: 0 }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 9, padding: "6px 12px 6px 7px", borderRadius: 10, background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.12)", maxWidth: "100%", minWidth: 0 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 9, padding: "6px 12px 6px 7px", borderRadius: 10, background: "#000", border: "var(--edge-strong)", maxWidth: "100%", minWidth: 0 }}>
               <span style={{ width: 28, height: 28, borderRadius: 8, background: "#ffb700", color: "#1a0e00", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 <Icon name="play" size={11} strokeWidth={0} style={{ fill: "currentColor", marginLeft: 1 }} />
               </span>

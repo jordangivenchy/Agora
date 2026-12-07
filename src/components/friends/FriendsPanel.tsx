@@ -31,14 +31,15 @@ export interface FriendRowModel {
 }
 
 export const FRIENDS_UI = {
-  /* A light unblurred tint over the rail's own glass: the starfield stays
+  /* A black unblurred tint over the rail's own glass (grey tints read as
+     whitish on PC monitors): the starfield stays
      visible through the panel (blur would smear the stars away). The
      sidebar content beneath fades out while the overlay is open —
      `.friends-overlay-open` in globals.css. */
-  panelBg: "rgba(9,10,14,0.35)",
+  panelBg: "rgba(0,0,0,0.45)",
   /* Solid stand-in where a translucent ring would look broken (dot ring). */
-  panelBgSolid: "#10131b",
-  border: "1px solid rgba(255,255,255,0.10)",
+  panelBgSolid: "#000",
+  border: "var(--edge)",
   text: "#f5f5f0",
   secondary: "#8b8b94",
   muted: "#7f7f89",
@@ -53,8 +54,8 @@ const iconBtn: CSSProperties = {
   width: 24,
   height: 24,
   borderRadius: "50%",
-  border: "1px solid rgba(255,255,255,0.12)",
-  background: "rgba(255,255,255,0.05)",
+  border: "var(--edge-strong)",
+  background: "#000",
   color: FRIENDS_UI.text,
   display: "inline-flex",
   alignItems: "center",
@@ -105,7 +106,7 @@ export function FriendsCard({
         padding: "8px 8px 8px 9px",
         borderRadius: 12,
         border: FRIENDS_UI.border,
-        background: "rgba(255,255,255,0.03)",
+        background: "#000",
         color: FRIENDS_UI.text,
         cursor: "pointer",
         textAlign: "left",
@@ -161,7 +162,7 @@ export function FriendsCard({
                 borderRadius: "50%",
                 overflow: "hidden",
                 background: "#1c2430",
-                boxShadow: "0 0 0 1.5px #0f1117",
+                boxShadow: "0 0 0 1.5px #000",
                 marginLeft: i === 0 ? 0 : -9,
                 position: "relative",
                 zIndex: 3 - i,
@@ -425,7 +426,8 @@ export function FriendsOverlay(p: FriendsOverlayProps) {
               lineHeight: "18px",
               padding: "0 7px",
               borderRadius: 999,
-              background: "rgba(255,255,255,0.08)",
+              background: "#000",
+              border: "var(--edge-strong)",
               color: FRIENDS_UI.secondary,
             }}
           >
@@ -454,8 +456,8 @@ export function FriendsOverlay(p: FriendsOverlayProps) {
               boxSizing: "border-box",
               height: 30,
               borderRadius: 8,
-              border: "1px solid rgba(255,255,255,0.1)",
-              background: "rgba(255,255,255,0.05)",
+              border: "var(--edge)",
+              background: "#000",
               color: "white",
               fontSize: 12.5,
               lineHeight: "28px",

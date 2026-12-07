@@ -94,16 +94,14 @@ type FeedItem =
   | { kind: "comment"; item_id: string; score: number; created_at: string; reason: string; payload: CommentPayload };
 
 const card: React.CSSProperties = {
-  background: "rgba(14,14,17,0.72)",
-  backdropFilter: "blur(20px)",
-  WebkitBackdropFilter: "blur(20px)",
-  border: "1px solid rgba(255,255,255,0.07)",
+  background: "#000",
+  border: "var(--edge)",
   borderRadius: 14,
 };
 
 const btnGhost: React.CSSProperties = {
-  background: "rgba(255,255,255,0.05)",
-  border: "0.5px solid rgba(255,255,255,0.14)",
+  background: "#000",
+  border: "var(--edge-strong)",
   color: "rgba(238,238,245,0.8)",
   fontFamily: "inherit",
 };
@@ -332,8 +330,8 @@ export default function FeedPage({ open = true, onClose }: Props) {
             style={{
               width: 34, height: 34, borderRadius: "50%",
               display: "inline-flex", alignItems: "center", justifyContent: "center", padding: 0, flexShrink: 0,
-              background: r.am_set ? "rgba(226,185,107,0.92)" : "rgba(255,255,255,0.05)",
-              border: r.am_set ? "1px solid #d9a238" : "1px solid rgba(255,255,255,0.14)",
+              background: r.am_set ? "rgba(226,185,107,0.92)" : "#000",
+              border: r.am_set ? "1px solid #d9a238" : "var(--edge-strong)",
               color: r.am_set ? "#3a2a05" : "#c9c9d2",
             }}
           >
@@ -446,7 +444,7 @@ export default function FeedPage({ open = true, onClose }: Props) {
                 style={
                   filter === f.id
                     ? { background: "#ffb700", border: "1px solid #ffb700", color: "#1a0e00", fontWeight: 700 }
-                    : { background: "#0b0b0d", border: "0.5px solid rgba(255,255,255,0.14)", color: "#c0c0c8" }
+                    : { background: "#000", border: "var(--edge)", color: "#c0c0c8" }
                 }
               >
                 {f.label}
@@ -477,7 +475,7 @@ export default function FeedPage({ open = true, onClose }: Props) {
               room — three across, each picture as wide as a third of it. */}
           <div className="flex-1 min-w-0">
             {error && (
-              <p className="text-[12px] px-4 py-3 mb-3 rounded-xl" style={{ background: "#111114", border: "1px solid #26262e", color: "#ff8a80" }}>
+              <p className="text-[12px] px-4 py-3 mb-3 rounded-xl" style={{ background: "#000", border: "var(--edge)", color: "#ff8a80" }}>
                 {error}
               </p>
             )}

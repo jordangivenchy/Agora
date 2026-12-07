@@ -181,7 +181,7 @@ export function HlsBroadcastSurface({ src, compact = false }: {
           padding: "4px 9px",
           borderRadius: 999,
           background: "rgba(10,10,14,0.7)",
-          border: "0.5px solid rgba(255,255,255,0.16)",
+          border: "var(--edge-strong)",
           color: "#c9c9d2",
           fontSize: 10.5,
           letterSpacing: "0.03em",

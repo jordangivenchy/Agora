@@ -71,8 +71,8 @@ interface Props {
 }
 
 const field: CSSProperties = {
-  background: "rgba(10,10,12,0.7)",
-  border: "1px solid rgba(255,255,255,0.1)",
+  background: "#000",
+  border: "var(--edge)",
   borderRadius: 10,
   color: "#eeeef5",
   fontSize: 14,
@@ -208,7 +208,7 @@ function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPh
   const initial = (trimmed || "?").charAt(0).toUpperCase();
 
   const preview = (
-    <div style={{ borderRadius: 14, overflow: "hidden", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(14,14,17,0.8)" }}>
+    <div style={{ borderRadius: 14, overflow: "hidden", border: "var(--edge)", background: "#000" }}>
       <div
         style={{
           height: 84,
@@ -222,7 +222,7 @@ function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPh
           style={{
             width: 56, height: 56, borderRadius: 16, flexShrink: 0,
             background: avatarUrl ? `url(${avatarUrl}) center/cover` : color,
-            border: "3px solid #101014",
+            border: "3px solid #000",
             display: "inline-flex", alignItems: "center", justifyContent: "center",
             color: "#fff", fontWeight: 800, fontSize: 22, fontFamily: "'Space Grotesk', sans-serif",
           }}
@@ -268,7 +268,7 @@ function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPh
           display: "flex",
           flexDirection: "column",
           background: "#000",
-          border: "1px solid rgba(255,255,255,0.1)",
+          border: "var(--edge)",
           borderRadius: 20,
           boxShadow: "0 24px 80px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.04)",
           animation: switchPhase === "out" ? "modalPanelOut 0.16s ease forwards" : "modalPanelIn 0.25s cubic-bezier(0.25, 0.46, 0.45, 0.94)",
@@ -287,7 +287,7 @@ function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPh
                 role="tablist"
                 aria-label="What to create"
                 className="inline-flex items-center"
-                style={{ marginTop: 10, padding: 3, borderRadius: 999, background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.08)" }}
+                style={{ marginTop: 10, padding: 3, borderRadius: 999, background: "#000", border: "var(--edge)" }}
               >
                 <button
                   type="button"
@@ -325,7 +325,7 @@ function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPh
             onClick={onClose}
             aria-label="Close"
             className="flex items-center justify-center cursor-pointer"
-            style={{ width: 28, height: 28, borderRadius: 8, color: "rgba(238,238,245,0.6)", background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.14)" }}
+            style={{ width: 28, height: 28, borderRadius: 8, color: "rgba(238,238,245,0.6)", background: "#000", border: "var(--edge-strong)" }}
           >
             <Icon name="x" size={14} />
           </button>
@@ -413,7 +413,7 @@ function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPh
                         className="cursor-pointer text-left ccm-kind"
                         style={{
                           display: "flex", alignItems: "flex-start", gap: 10, padding: "9px 11px", borderRadius: 11,
-                          background: on ? "#ffb700" : "#0b0b0d",
+                          background: on ? "#ffb700" : "#000",
                           border: `1px solid ${on ? "#ffb700" : "rgba(255,255,255,0.14)"}`,
                           color: on ? "#1a0e00" : "#eeeef5", fontFamily: "inherit",
                         }}
@@ -474,7 +474,7 @@ function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPh
                       className="cursor-pointer"
                       style={{
                         width: 30, height: 30, borderRadius: 999, background: c, border: "none", padding: 0,
-                        boxShadow: color === c ? `0 0 0 2px #101014, 0 0 0 4px ${c}` : "none",
+                        boxShadow: color === c ? `0 0 0 2px #000, 0 0 0 4px ${c}` : "none",
                         transform: color === c ? "scale(1.05)" : "none",
                       }}
                     />
@@ -490,12 +490,12 @@ function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPh
                   ["avatar", "Avatar", "Square, shown beside the name.", avatar, avatarInput, setAvatar],
                   ["banner", "Banner", "Wide, across the top of the community page.", banner, bannerInput, setBanner],
                 ] as const).map(([key, title, hint, file, ref, set]) => (
-                  <div key={key} style={{ padding: 12, borderRadius: 12, border: "1px solid rgba(255,255,255,0.14)", background: "#0b0b0d" }}>
+                  <div key={key} style={{ padding: 12, borderRadius: 12, border: "var(--edge-strong)", background: "#000" }}>
                     <span style={{ ...label, marginBottom: 2 }}>{title} <span style={{ fontWeight: 400, color: "rgba(238,238,245,0.5)" }}>(optional)</span></span>
                     <p style={{ ...hintStyle, marginTop: 0, marginBottom: 10 }}>{hint}</p>
                     <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => set(e.target.files?.[0] ?? null)} />
                     <div className="flex items-center gap-2 flex-wrap">
-                      <button type="button" onClick={() => ref.current?.click()} className="cursor-pointer inline-flex items-center gap-1.5" style={{ fontSize: 12, fontWeight: 600, padding: "6px 11px", borderRadius: 999, background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.12)", color: "#e8e8ee", fontFamily: "inherit" }}>
+                      <button type="button" onClick={() => ref.current?.click()} className="cursor-pointer inline-flex items-center gap-1.5" style={{ fontSize: 12, fontWeight: 600, padding: "6px 11px", borderRadius: 999, background: "rgba(255,255,255,0.07)", border: "var(--edge-strong)", color: "#e8e8ee", fontFamily: "inherit" }}>
                         <Icon name="image" size={13} /> {file ? "Replace" : "Upload"}
                       </button>
                       {file && (
@@ -529,7 +529,7 @@ function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPh
                         className="cursor-pointer text-left"
                         style={{
                           display: "flex", gap: 10, alignItems: "flex-start", padding: "11px 12px", borderRadius: 12,
-                          background: on ? "#ffb700" : "#0b0b0d",
+                          background: on ? "#ffb700" : "#000",
                           border: `1px solid ${on ? "#ffb700" : "rgba(255,255,255,0.14)"}`,
                           color: on ? "#1a0e00" : "#eeeef5", fontFamily: "inherit",
                         }}
@@ -566,7 +566,7 @@ function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPh
               {preview}
               <div>
                 <span style={label}>Everything, before it exists</span>
-                <div style={{ display: "flex", flexDirection: "column", borderRadius: 12, border: "1px solid rgba(255,255,255,0.1)", background: "#0b0b0d", overflow: "hidden" }}>
+                <div style={{ display: "flex", flexDirection: "column", borderRadius: 12, border: "var(--edge)", background: "#000", overflow: "hidden" }}>
                   {([
                     ["Name", trimmed, 0],
                     ["Type", kindMeta.label, 0],
@@ -588,7 +588,7 @@ function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPh
           )}
 
           {error && (
-            <p className="m-0 px-4 py-2.5 rounded-lg" style={{ fontSize: 12.5, background: "#111114", border: "1px solid #26262e", color: "#ff8a80" }}>
+            <p className="m-0 px-4 py-2.5 rounded-lg" style={{ fontSize: 12.5, background: "#000", border: "var(--edge)", color: "#ff8a80" }}>
               {error}
             </p>
           )}
@@ -607,12 +607,12 @@ function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPh
           ) : gate && !gate.allowed ? (
             <>
               <span style={{ marginLeft: "auto" }} />
-              <button type="button" onClick={onClose} className="cursor-pointer" style={{ fontSize: 13, fontWeight: 600, padding: "9px 16px", borderRadius: 999, background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.14)", color: "#e8e8ee", fontFamily: "inherit" }}>
+              <button type="button" onClick={onClose} className="cursor-pointer" style={{ fontSize: 13, fontWeight: 600, padding: "9px 16px", borderRadius: 999, background: "#000", border: "var(--edge-strong)", color: "#e8e8ee", fontFamily: "inherit" }}>
                 Close
               </button>
             </>
           ) : step > 0 ? (
-            <button type="button" onClick={() => go(step - 1)} className="cursor-pointer inline-flex items-center gap-1.5" style={{ fontSize: 13, fontWeight: 600, padding: "9px 14px", borderRadius: 999, background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.14)", color: "#e8e8ee", fontFamily: "inherit" }}>
+            <button type="button" onClick={() => go(step - 1)} className="cursor-pointer inline-flex items-center gap-1.5" style={{ fontSize: 13, fontWeight: 600, padding: "9px 14px", borderRadius: 999, background: "#000", border: "var(--edge-strong)", color: "#e8e8ee", fontFamily: "inherit" }}>
               <Icon name="arrow-left" size={13} /> Back
             </button>
           ) : (

@@ -418,8 +418,8 @@ export default function MessagesPage({
               width: 30,
               height: 30,
               borderRadius: 999,
-              background: newMessage ? "#15151b" : "#0b0b0d",
-              border: "1px solid rgba(255,255,255,0.14)",
+              background: newMessage ? "#15151b" : "#000",
+              border: "var(--edge-strong)",
               color: "#e6e6ee",
               fontFamily: "inherit",
             }}
@@ -456,8 +456,8 @@ export default function MessagesPage({
               boxSizing: "border-box",
               height: 32,
               borderRadius: 9,
-              border: "1px solid rgba(255,255,255,0.1)",
-              background: "rgba(255,255,255,0.05)",
+              border: "var(--edge)",
+              background: "#000",
               color: "white",
               fontSize: 12.5,
               padding: "0 10px 0 30px",
@@ -597,9 +597,11 @@ export default function MessagesPage({
           height: "calc(100vh - var(--nav-height, 60px) - var(--page-gap-top, 12px) - 12px)",
           minHeight: 420,
           borderRadius: 18,
-          /* Same starfield glass as the dock/friends panel. */
-          background: "rgba(9,10,14,0.45)",
-          border: "1px solid rgba(255,255,255,0.1)",
+          /* See-through like the sidebar and friends panel, tinted black:
+             a grey tint sits lighter than the sky and PC monitors lift it
+             toward white. */
+          background: "rgba(0,0,0,0.55)",
+          border: "var(--edge)",
           overflow: "hidden",
           fontFamily: "'DM Sans', sans-serif",
         }}

@@ -188,8 +188,8 @@ export default function NotificationsPage({ initial }: {
             disabled={unread === 0}
             className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg cursor-pointer"
             style={{
-              background: unread > 0 ? "#111114" : "transparent",
-              border: `1px solid ${unread > 0 ? "#26262e" : "#1c1c22"}`,
+              background: "#000",
+              border: unread > 0 ? "var(--edge-strong)" : "var(--edge)",
               color: unread > 0 ? "#e8e8ee" : "#55555e",
               fontFamily: "inherit",
             }}
@@ -207,8 +207,8 @@ export default function NotificationsPage({ initial }: {
                 onClick={() => setFilter(f.id)}
                 className="text-[12.5px] px-3.5 py-1.5 rounded-full cursor-pointer"
                 style={{
-                  background: on ? "#ffb700" : "#0b0b0d",
-                  border: `1px solid ${on ? "#ffb700" : "#222229"}`,
+                  background: on ? "#ffb700" : "#000",
+                  border: on ? "1px solid #ffb700" : "var(--edge)",
                   color: on ? "#1a0e00" : "#b8b8c2",
                   fontWeight: on ? 600 : 500,
                   fontFamily: "inherit",
@@ -229,9 +229,9 @@ export default function NotificationsPage({ initial }: {
         {!loading && visible.length === 0 && (
           <div
             className="py-16 px-6 text-center"
-            style={{ background: "#000", border: "1px solid #222229", borderRadius: 14 }}
+            style={{ background: "#000", border: "var(--edge)", borderRadius: 14 }}
           >
-            <span className="inline-flex items-center justify-center mb-3" style={{ width: 44, height: 44, borderRadius: 14, background: "#111114", border: "1px solid #222229", color: "#ffb700" }}>
+            <span className="inline-flex items-center justify-center mb-3" style={{ width: 44, height: 44, borderRadius: 14, background: "#000", border: "var(--edge)", color: "#ffb700" }}>
               <Icon name="bell" size={20} />
             </span>
             <p className="m-0 text-[14px]" style={{ color: "#d5d5dc" }}>
@@ -248,7 +248,7 @@ export default function NotificationsPage({ initial }: {
             <p className="m-0 mb-2 text-[11px] uppercase tracking-wider" style={{ color: "#7f7f89", fontWeight: 600 }}>
               {g.label}
             </p>
-            <div style={{ background: "#000", border: "1px solid #222229", borderRadius: 14, overflow: "hidden" }}>
+            <div style={{ background: "#000", border: "var(--edge)", borderRadius: 14, overflow: "hidden" }}>
               {g.rows.map((n, i) => {
                 const href = notifHref(n);
                 const detail = notifDetail(n);
@@ -259,9 +259,9 @@ export default function NotificationsPage({ initial }: {
                     onClick={() => open(n)}
                     className="w-full text-left px-4 py-3.5 flex items-start gap-3"
                     style={{
-                      background: unreadRow ? "#09090b" : "transparent",
+                      background: "transparent",
                       border: "none",
-                      borderTop: i === 0 ? "none" : "1px solid #141418",
+                      borderTop: i === 0 ? "none" : "var(--edge)",
                       cursor: href ? "pointer" : "default",
                       fontFamily: "inherit",
                     }}
@@ -270,7 +270,7 @@ export default function NotificationsPage({ initial }: {
                       {n.actor_id ? (
                         <UserAvatar username={n.actor_username ?? "?"} avatarUrl={n.actor_avatar_url} size={36} />
                       ) : (
-                        <span className="flex items-center justify-center" style={{ width: 36, height: 36, borderRadius: 12, background: "#111114", border: "1px solid #222229", color: unreadRow ? "#ffb700" : "#c0c0c8" }}>
+                        <span className="flex items-center justify-center" style={{ width: 36, height: 36, borderRadius: 12, background: "#000", border: "var(--edge)", color: unreadRow ? "#ffb700" : "#c0c0c8" }}>
                           <Icon name={notifIcon(n.type)} size={16} />
                         </span>
                       )}
@@ -278,7 +278,7 @@ export default function NotificationsPage({ initial }: {
                         className="absolute flex items-center justify-center"
                         style={{
                           right: -5, bottom: -5, width: 18, height: 18, borderRadius: 6,
-                          background: unreadRow ? "#ffb700" : "#1c1c22",
+                          background: unreadRow ? "#ffb700" : "#000",
                           color: unreadRow ? "#1a0e00" : "#a0a0aa",
                           border: "2px solid #000",
                         }}
@@ -317,7 +317,7 @@ export default function NotificationsPage({ initial }: {
               onClick={loadMore}
               disabled={busyMore}
               className="text-[12.5px] px-4 py-2 rounded-lg cursor-pointer"
-              style={{ background: "#111114", border: "1px solid #26262e", color: "#d5d5dc", fontFamily: "inherit" }}
+              style={{ background: "#000", border: "var(--edge-strong)", color: "#d5d5dc", fontFamily: "inherit" }}
             >
               {busyMore ? "Loading…" : "Load more"}
             </button>

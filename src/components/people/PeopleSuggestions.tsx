@@ -71,7 +71,7 @@ export function FollowButton({
         padding: small ? "4px 10px" : "6px 14px",
         borderRadius: 99,
         background: following ? "rgba(255,255,255,0.06)" : "#4a9eff",
-        border: following ? "0.5px solid rgba(255,255,255,0.18)" : "0.5px solid transparent",
+        border: following ? "var(--edge-strong)" : "0.5px solid transparent",
         color: following ? "rgba(238,238,245,0.8)" : "#fff",
         opacity: busy ? 0.6 : 1,
       }}

@@ -29,8 +29,8 @@ interface Props {
 }
 
 const card: React.CSSProperties = {
-  background: "rgba(18,18,24,0.92)",
-  border: "0.5px solid #2e2e38",
+  background: "#000",
+  border: "var(--edge)",
   borderRadius: 12,
 };
 

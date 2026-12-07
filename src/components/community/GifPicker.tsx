@@ -96,9 +96,9 @@ export default function GifPicker({
         [placement === "below" ? "top" : "bottom"]: "100%",
         [placement === "below" ? "marginTop" : "marginBottom"]: 6,
         width: 320,
-        background: "rgba(14,14,17,0.97)",
+        background: "#000",
         backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)",
-        border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12,
+        border: "var(--edge)", borderRadius: 12,
         boxShadow: "0 16px 40px rgba(0,0,0,0.55)",
       }}
     >
@@ -110,7 +110,7 @@ export default function GifPicker({
           placeholder="Search GIPHY…"
           className="w-full"
           style={{
-            background: "rgba(10,10,12,0.8)", border: "0.5px solid rgba(255,255,255,0.1)",
+            background: "#000", border: "var(--edge)",
             borderRadius: 9, color: "#eeeef5", fontSize: 12.5, padding: "7px 11px",
             outline: "none", fontFamily: "inherit", boxSizing: "border-box",
           }}

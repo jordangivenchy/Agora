@@ -311,8 +311,8 @@ export default function NotificationsBell({ container }: Props) {
           width: 36,
           height: 36,
           borderRadius: "50%",
-          background: open ? "#18181c" : "#0b0b0d",
-          border: "1px solid " + (unread > 0 ? "#ffb700" : "#26262c"),
+          background: open ? "#18181c" : "#000",
+          border: unread > 0 ? "1px solid #ffb700" : "var(--edge-strong)",
           color: unread > 0 ? "#ffb700" : "#c0c0c8",
         }}
       >

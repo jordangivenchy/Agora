@@ -41,7 +41,7 @@ export default function ReplayEmbed({ postId }: { postId: string }) {
       <ReplayPlayer
         src={rec.url}
         clipRoomId={rec.roomId}
-        style={{ border: "0.5px solid #2e2e38", maxHeight: 480 }}
+        style={{ border: "var(--edge-strong)", maxHeight: 480 }}
       />
     </div>
   );

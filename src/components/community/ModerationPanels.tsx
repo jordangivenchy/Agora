@@ -15,7 +15,7 @@ import VerifiedMark from "@/components/VerifiedMark";
 /* ---------- shared bits ---------- */
 
 const panel: React.CSSProperties = {
-  background: "rgba(255,255,255,0.03)",
+  background: "#000",
   border: "1px solid rgba(255,255,255,0.06)",
   borderRadius: 12,
   padding: "12px 14px",
@@ -51,7 +51,7 @@ function nameOf(u: MiniUser): string {
 
 const ghostBtn: React.CSSProperties = {
   background: "transparent",
-  border: "0.5px solid rgba(255,255,255,0.14)",
+  border: "var(--edge-strong)",
   color: "rgba(238,238,245,0.65)",
   borderRadius: 6,
   fontSize: 10.5,

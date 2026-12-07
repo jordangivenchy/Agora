@@ -64,10 +64,10 @@ export default function InviteFriends({ communityId, communityName, isPrivate }:
     } catch { /* clipboard blocked — nothing to do */ }
   }, []);
 
-  const row: React.CSSProperties = { display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 12, background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.1)" };
+  const row: React.CSSProperties = { display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 12, background: "#000", border: "var(--edge)" };
   const pill = (on: boolean): React.CSSProperties => ({
     fontFamily: "inherit", cursor: on ? "default" : "pointer", borderRadius: 999, padding: "6px 12px", fontSize: 12, fontWeight: 700,
-    background: on ? "#0b0b0d" : "#ffb700", border: on ? "1px solid rgba(255,255,255,0.14)" : "1px solid #ffb700",
+    background: on ? "#000" : "#ffb700", border: on ? "var(--edge-strong)" : "1px solid #ffb700",
     color: on ? "#c9c9d2" : "#1a0e00", display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap",
   });
 

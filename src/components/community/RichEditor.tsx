@@ -58,9 +58,9 @@ const MentionList = forwardRef<{ onKeyDown: (p: SuggestionKeyDownProps) => boole
         className="fixed z-[200] overflow-hidden"
         style={{
           top: rect.bottom + 4, left: rect.left, minWidth: 220,
-          background: "rgba(14,14,17,0.97)",
+          background: "#000",
           backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)",
-          border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10,
+          border: "var(--edge)", borderRadius: 10,
           boxShadow: "0 12px 32px rgba(0,0,0,0.5)",
         }}
       >
@@ -370,7 +370,7 @@ const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function RichEd
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => { if (editor) b.run(editor); }}
               className="cursor-pointer text-[10.5px] px-2 rounded-md inline-flex items-center gap-1"
-              style={{ height: 22, background: "rgba(255,255,255,0.05)", border: "0.5px solid rgba(255,255,255,0.1)", color: "rgba(238,238,245,0.7)", fontFamily: "inherit" }}
+              style={{ height: 22, background: "#000", border: "var(--edge)", color: "rgba(238,238,245,0.7)", fontFamily: "inherit" }}
             >
               {b.label ? b.label : <><Icon name={b.icon!} size={12} /> {b.tip}</>}
             </button>
@@ -382,7 +382,7 @@ const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function RichEd
           className="absolute z-30 flex items-center gap-1.5 p-2"
           style={{
             ...(toolbarBelow ? { bottom: size + 8 } : { top: size + 8 }), left: 0,
-            background: "#000", border: "1px solid rgba(255,255,255,0.1)",
+            background: "#000", border: "var(--edge)",
             borderRadius: 10, boxShadow: "0 12px 32px rgba(0,0,0,0.5)",
           }}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyLink(); } }}
@@ -391,14 +391,14 @@ const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function RichEd
             <input
               value={linkText} onChange={(e) => setLinkText(e.target.value)} placeholder="Text"
               className="text-[12px] px-2 py-1 rounded-md outline-none"
-              style={{ width: 120, background: "rgba(255,255,255,0.06)", border: "0.5px solid rgba(255,255,255,0.12)", color: "#eeeef5", fontFamily: "inherit" }}
+              style={{ width: 120, background: "#000", border: "0.5px solid rgba(255,255,255,0.12)", color: "#eeeef5", fontFamily: "inherit" }}
             />
           )}
           <input
             autoFocus
             value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} placeholder="https://…"
             className="text-[12px] px-2 py-1 rounded-md outline-none"
-            style={{ width: 200, background: "rgba(255,255,255,0.06)", border: "0.5px solid rgba(255,255,255,0.12)", color: "#eeeef5", fontFamily: "inherit" }}
+            style={{ width: 200, background: "#000", border: "0.5px solid rgba(255,255,255,0.12)", color: "#eeeef5", fontFamily: "inherit" }}
           />
           <button type="button" onClick={applyLink} className="cursor-pointer text-[11px] px-2.5 py-1 rounded-md"
             style={{ background: "#2f7fe0", border: "none", color: "#fff", fontFamily: "inherit" }}>
