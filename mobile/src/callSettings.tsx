@@ -10,6 +10,8 @@ import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { CallApi } from "./roomCall";
+import { Knob } from "./sheetParts";
+import { setSimpleStage, useSimpleStage } from "./stageQuality";
 import { colors, fonts } from "./theme";
 
 type Section = "video" | "audio" | "display" | "share" | "access";
@@ -67,6 +69,7 @@ export function CallSettingsSheet({ open, onClose, call }: { open: boolean; onCl
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const [section, setSection] = useState<Section | null>("video");
+  const simpleStage = useSimpleStage();
   const body = (key: Section) => {
     switch (key) {
       case "video":
@@ -117,7 +120,19 @@ export function CallSettingsSheet({ open, onClose, call }: { open: boolean; onCl
           </View>
         );
       case "display":
-        return <Body t="Gallery shows everyone at once; multi-speaker keeps one picture big. Long-press a picture to pin it, and pick the layout under More. The chat lives under its own button." />;
+        return (
+          <View>
+            {/* The site's "Simple stage" (CallSettings): no 3D amphitheatre (stageQuality.ts). */}
+            <Pressable onPress={() => setSimpleStage(!simpleStage)} accessibilityRole="switch" accessibilityState={{ checked: simpleStage }} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 6, marginBottom: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.text, fontFamily: fonts.semi, fontSize: 13 }}>Simple stage</Text>
+                <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12, lineHeight: 17, marginTop: 2 }}>No 3D amphitheatre — much lighter if the room feels slow or your phone gets warm.</Text>
+              </View>
+              <Knob on={simpleStage} />
+            </Pressable>
+            <Body t="Gallery shows everyone at once; multi-speaker keeps one picture big. Long-press a picture to pin it, and pick the layout under More. The chat lives under its own button." />
+          </View>
+        );
       case "share":
         return <Body t="Sharing a screen is a desktop act — a share from someone at a desk takes the big picture here, and you can pin it." />;
       case "access":

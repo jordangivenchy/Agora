@@ -13,6 +13,13 @@ export interface ActiveCall {
   token: string;
   /** Whether the token lets you publish; a promotion re-mints and updates it. */
   onStage: boolean;
+  /** The seat this call sits in, kept by the room screen: leaving from the
+      bar gives it up, as leaving in the room does. */
+  seatId?: string | null;
+  /** You host a room still open: leaving from the bar asks first, as the room does. */
+  hosting?: boolean;
+  /** The room is being recorded (it has its stream): the host's app checks on the recorder (recordingWatch.tsx). */
+  recording?: boolean;
 }
 
 export interface Dropped {

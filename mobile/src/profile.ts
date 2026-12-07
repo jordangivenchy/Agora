@@ -24,6 +24,38 @@ export interface Profile {
   live_room_id: string | null;
   live_room_motion: string | null;
   mutual_names: string[] | null;
+  /** jsonb, as saved from Edit profile: trust nothing about its shape (socialLinks below). */
+  social_links?: unknown;
+}
+
+/* Someone's links, as the site shows them (ProfileView, lib/socialLinks):
+   https only, eight at most; a known platform is its mark alone, any other
+   site the globe with its hostname. */
+const SOCIAL_HOSTS: Record<string, { label: string; icon: "logo-x" | "logo-instagram" | "logo-youtube" | "logo-tiktok" | "logo-twitch" | "logo-github" | "logo-discord" | "logo-linkedin" }> = {
+  "x.com": { label: "X", icon: "logo-x" },
+  "twitter.com": { label: "X", icon: "logo-x" },
+  "instagram.com": { label: "Instagram", icon: "logo-instagram" },
+  "youtube.com": { label: "YouTube", icon: "logo-youtube" },
+  "youtu.be": { label: "YouTube", icon: "logo-youtube" },
+  "tiktok.com": { label: "TikTok", icon: "logo-tiktok" },
+  "twitch.tv": { label: "Twitch", icon: "logo-twitch" },
+  "github.com": { label: "GitHub", icon: "logo-github" },
+  "discord.com": { label: "Discord", icon: "logo-discord" },
+  "discord.gg": { label: "Discord", icon: "logo-discord" },
+  "linkedin.com": { label: "LinkedIn", icon: "logo-linkedin" },
+};
+export interface SocialLink { url: string; label: string; icon: string | null }
+export function socialLinks(raw: unknown): SocialLink[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((u): u is string => typeof u === "string" && /^https:\/\//i.test(u))
+    .slice(0, 8)
+    .map((url) => {
+      let host = "";
+      try { host = new URL(url).hostname.toLowerCase().replace(/^www\./, ""); } catch { /* shown as typed */ }
+      const known = SOCIAL_HOSTS[host];
+      return { url, label: known?.label ?? (host || url), icon: known?.icon ?? null };
+    });
 }
 
 export async function fetchProfile(supabase: SupabaseClient, username: string): Promise<Profile | null> {
@@ -128,9 +160,16 @@ export interface UserComment {
   community_id: string;
   community_name: string;
 }
-export async function fetchUserComments(supabase: SupabaseClient, uid: string): Promise<UserComment[]> {
-  const { data, error } = await supabase.rpc("get_user_comments", { p_author: uid, p_limit: 30, p_offset: 0 });
-  if (error) return [];
+/** One page of someone's comments: 30 from `offset`, or `limit` of them
+    (a refresh fetches as many as were on screen). A later page that fails
+    says so; the first comes back empty. */
+export const COMMENTS_PAGE = 30;
+export async function fetchUserComments(supabase: SupabaseClient, uid: string, { offset = 0, limit = COMMENTS_PAGE }: { offset?: number; limit?: number } = {}): Promise<UserComment[]> {
+  const { data, error } = await supabase.rpc("get_user_comments", { p_author: uid, p_limit: limit, p_offset: offset });
+  if (error) {
+    if (offset > 0) throw new Error(error.message);
+    return [];
+  }
   return (data ?? []) as UserComment[];
 }
 

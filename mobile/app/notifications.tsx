@@ -9,9 +9,9 @@ import { Stack, router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { supabase } from "../src/supabase";
 import { useSession } from "../src/session";
-import { actorLabel, bumpUnread, dayLabel, fetchNotifications, markAllRead, markRead, matchesFilter, notifDetail, notifIcon, notifTarget, notifText, timeAgo, NOTIF_FILTERS, NOTIF_PAGE, type NotifFilter, type NotifRow } from "../src/notifications";
+import { actorLabel, bumpUnread, dayLabel, fetchNotifications, markAllRead, matchesFilter, notifDetail, notifIcon, openNotification, timeAgo, NOTIF_FILTERS, NOTIF_PAGE, type NotifFilter, type NotifRow } from "../src/notifications";
+import { ActorText } from "../src/notificationPopups";
 import { Avatar } from "../src/avatar";
-import { VerifiedMark } from "../src/verifiedMark";
 import { LoadingLine } from "../src/sky";
 import { showToast } from "../src/toast";
 import { colors, fonts } from "../src/theme";
@@ -23,13 +23,6 @@ type Row = { kind: "label"; key: string; label: string } | { kind: "row"; key: s
 /* The sentence, with the mark after the person it starts with ("Jordan ✓
    went live: …"), as the site's ActorText. Sentences that don't open
    with a person pass through as they are. */
-function ActorText({ n }: { n: NotifRow }) {
-  const text = notifText(n);
-  const who = n.actor_id ? actorLabel(n, "") : "";
-  if (!who || !text.startsWith(who)) return <>{text}</>;
-  return <>{who}<VerifiedMark inline id={n.actor_id} username={n.actor_username} size={13} />{text.slice(who.length)}</>;
-}
-
 export default function Notifications() {
   const { session } = useSession();
   const uid = session?.user.id ?? null;
@@ -85,21 +78,8 @@ export default function Notifications() {
   };
 
   const open = async (n: NotifRow) => {
-    if (!n.read_at) {
-      setItems((xs) => xs.map((x) => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x)));
-      void markRead(supabase, n.id).then(bumpUnread);
-    }
-    const t = notifTarget(n);
-    if (!t) return;
-    if (t.kind === "post") router.push({ pathname: "/posts/[id]", params: { id: t.id } });
-    else if (t.kind === "room") router.push(t.ended ? { pathname: "/replay/[id]", params: { id: t.id } } : { pathname: "/room/[id]", params: { id: t.id } });
-    else if (t.kind === "user") router.push({ pathname: "/u/[username]", params: { username: t.username } });
-    else {
-      const { data } = await supabase.from("communities").select("id").eq("name", t.name).maybeSingle();
-      const id = (data as { id: string } | null)?.id;
-      if (id) router.push({ pathname: "/c/[id]", params: { id } });
-      else showToast("That community isn't around any more.");
-    }
+    if (!n.read_at) setItems((xs) => xs.map((x) => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x)));
+    await openNotification(n);
   };
 
   const accept = async (n: NotifRow) => {

@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase } from "./supabase";
 import { same, useFocusRefresh, useScreenOpened } from "./refresh";
 import { useSession } from "./session";
-import { fetchDebates, fetchProfile, fetchUserComments, fetchUserCommunities, fetchUserPosts, setFollowing, type DebateRow, type Profile, type UserComment, type UserCommunity } from "./profile";
+import { COMMENTS_PAGE, socialLinks, fetchDebates, fetchProfile, fetchUserComments, fetchUserCommunities, fetchUserPosts, setFollowing, type DebateRow, type Profile, type UserComment, type UserCommunity } from "./profile";
 import { timeAgo, votePost, type PostRow } from "./communities";
 import { PostCard, META } from "./postCard";
 import { RichText, plainPreview } from "./richText";
@@ -27,8 +27,12 @@ import { VerifiedBadge, VerifiedMark } from "./verifiedMark";
 import { LengthPill } from "./replayCard";
 import { viewsAndAgo } from "./duration";
 import { colors, fonts } from "./theme";
-import { Note } from "./ui";
+import { MoreButton, Note } from "./ui";
+import { showToast } from "./toast";
 import { FloatingBack } from "./floatingBack";
+import { openLink } from "./siteLinks";
+import { useCreate } from "./create";
+import { fetchCommunities } from "./communities";
 
 type Tab = "debates" | "scheduled" | "posts" | "reposts" | "comments" | "communities";
 const TABS: { key: Tab; label: string }[] = [
@@ -48,6 +52,11 @@ export function ProfileScreen({ username, menu, back = true }: { username: strin
   const [debates, setDebates] = useState<DebateRow[]>([]);
   const [posts, setPosts] = useState<PostRow[]>([]);
   const [comments, setComments] = useState<UserComment[]>([]);
+  /* Comments come a page at a time, as the site's "Load more"; a refresh
+     fetches as many as are on screen, so the pages loaded stay. */
+  const commentsDepth = useRef(COMMENTS_PAGE);
+  const [moreComments, setMoreComments] = useState(false);
+  const [loadingComments, setLoadingComments] = useState(false);
   const [communities, setCommunities] = useState<UserCommunity[]>([]);
   const [tab, setTab] = useState<Tab>("debates");
   const [busy, setBusy] = useState(false);
@@ -66,12 +75,14 @@ export function ProfileScreen({ username, menu, back = true }: { username: strin
     try {
       const p = await fetchProfile(supabase, username);
       if (!p) { await opened(); setProfile(null); return; }
-      const [d, ps, cs, ms] = await Promise.all([fetchDebates(supabase, p.id), fetchUserPosts(supabase, p.id), fetchUserComments(supabase, p.id), fetchUserCommunities(supabase, p.id)]);
+      const limit = commentsDepth.current;
+      const [d, ps, cs, ms] = await Promise.all([fetchDebates(supabase, p.id), fetchUserPosts(supabase, p.id), fetchUserComments(supabase, p.id, { limit }), fetchUserCommunities(supabase, p.id)]);
       await opened();
       setProfile(same(p));
       setDebates(same(d));
       setPosts(same(ps));
       setComments(same(cs));
+      setMoreComments(cs.length >= limit);
       setCommunities(same(ms));
       setError(null);
     } catch (e) {
@@ -81,7 +92,36 @@ export function ProfileScreen({ username, menu, back = true }: { username: strin
   }, [username, opened]);
   useFocusRefresh(load, { progress: false });
 
+  const loadMoreComments = async () => {
+    if (!profile || loadingComments || !moreComments) return;
+    const who = profile.id;
+    const offset = comments.length;
+    setLoadingComments(true);
+    try {
+      const more = await fetchUserComments(supabase, who, { offset });
+      setComments((cs) => {
+        const have = new Set(cs.map((c) => c.id));
+        return [...cs, ...more.filter((c) => !have.has(c.id))];
+      });
+      commentsDepth.current = offset + more.length;
+      setMoreComments(more.length >= COMMENTS_PAGE);
+    } catch {
+      showToast("Couldn't load more — try again.");
+    } finally {
+      setLoadingComments(false);
+    }
+  };
+
   const isSelf = !!profile && profile.id === viewerId;
+  const { openPost } = useCreate();
+  /* Your own page's New post, as the site's (to: "profile"): the composer
+     aimed at your profile, where the post lands in this page's Posts. */
+  const newPost = async () => {
+    const mine = viewerId ? await fetchCommunities(supabase, viewerId).catch(() => []) : [];
+    const own = mine.find((c) => c.kind === "profile" && c.my_role === "owner");
+    openPost(own ? { to: own } : {});
+  };
+  const links = socialLinks(profile?.social_links);
   const follow = async () => {
     if (!profile) return;
     if (!viewerId) return router.push("/sign-in");
@@ -144,14 +184,14 @@ export function ProfileScreen({ username, menu, back = true }: { username: strin
       />
     ));
   } else if (tab === "comments") {
-    body = comments.length === 0 ? empty("No comments yet.") : comments.map((c) => (
+    body = comments.length === 0 ? empty("No comments yet.") : [...comments.map((c) => (
       <Pressable key={c.id} onPress={() => router.push({ pathname: "/posts/[id]", params: { id: c.post_id } })} style={[card, { padding: 14, marginBottom: 10 }]}>
         <RichText text={c.body} numberOfLines={3} style={{ color: "#e6e6ee", fontFamily: fonts.body, fontSize: 13, lineHeight: 19 }} />
         <Text numberOfLines={1} style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 11.5, marginTop: 6 }}>
           on <Text style={{ color: "#c9c9d2", fontFamily: fonts.semi }}>{plainPreview(c.post_title)}</Text> · <Text style={{ color: colors.gold }}>{c.community_name}</Text> · {timeAgo(c.created_at)}
         </Text>
       </Pressable>
-    ));
+    )), moreComments ? <MoreButton key="more" loading={loadingComments} onPress={() => void loadMoreComments()} /> : null];
   } else {
     body = communities.length === 0 ? empty(isSelf ? "Not in any communities yet." : `${first} hasn't joined a community.`) : communities.map((c) => (
       <Pressable key={c.id} onPress={() => router.push({ pathname: "/c/[id]", params: { id: c.id } })} style={[card, { padding: 12, marginBottom: 8, flexDirection: "row", alignItems: "center", gap: 10 }]}>
@@ -201,6 +241,13 @@ export function ProfileScreen({ username, menu, back = true }: { username: strin
               {profile?.avatar_url ? <Img uri={profile.avatar_url} style={{ width: 90, height: 90 }} /> : <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 36 }}>{(profile?.display_name || profile?.username || "?").charAt(0).toUpperCase()}</Text>}
             </View>
             <View style={{ flex: 1 }} />
+            {/* Your own page: New post, as the site's, in the brand's yellow. */}
+            {profile && isSelf && (
+              <Pressable onPress={() => void newPost()} accessibilityRole="button" style={({ pressed }) => ({ height: 32, marginBottom: -16, paddingHorizontal: 12, borderRadius: 16, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: pressed ? "#ffc22e" : colors.yellow })}>
+                <Ionicons name="add" size={15} color={colors.ink} />
+                <Text style={{ color: colors.ink, fontFamily: fonts.bold, fontSize: 12.5 }}>New post</Text>
+              </Pressable>
+            )}
             {profile && (
               <Pressable
                 onPress={() => (isSelf ? router.push("/edit-profile") : void follow())}
@@ -209,6 +256,12 @@ export function ProfileScreen({ username, menu, back = true }: { username: strin
                   backgroundColor: isSelf || profile.is_following ? colors.surface2 : colors.blue, borderWidth: isSelf || profile.is_following ? StyleSheet.hairlineWidth : 0, borderColor: colors.border })}
               >
                 <Text style={{ color: "#fff", fontFamily: fonts.bold, fontSize: 12.5 }}>{actionLabel}</Text>
+              </Pressable>
+            )}
+            {/* A friend: Message beside Following, not only in the ⋯ menu. */}
+            {profile && !isSelf && profile.is_friend && (
+              <Pressable onPress={() => router.push({ pathname: "/messages/[username]", params: { username: profile.username } })} accessibilityLabel="Message" style={({ pressed }) => ({ width: 32, height: 32, marginBottom: -16, borderRadius: 16, backgroundColor: pressed ? colors.border : colors.surface2, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, alignItems: "center", justifyContent: "center" })}>
+                <Ionicons name="chatbubble-outline" size={16} color={colors.text} />
               </Pressable>
             )}
             {(menuActions.length > 0 || (profile && !isSelf)) && (
@@ -238,6 +291,17 @@ export function ProfileScreen({ username, menu, back = true }: { username: strin
                 @{profile.username} · joined {new Date(profile.created_at).toLocaleDateString(undefined, { month: "long", year: "numeric" })}
               </Text>
               {!!profile.bio && <Text style={{ color: "#c9c9d2", fontFamily: fonts.body, fontSize: 14, lineHeight: 21, marginTop: 10 }}>{profile.bio}</Text>}
+              {/* Their links, as the site's corner row: a platform's mark alone, another site the globe and its name. */}
+              {links.length > 0 && (
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+                  {links.map((l) => (
+                    <Pressable key={l.url} onPress={() => void openLink(l.url)} accessibilityRole="link" accessibilityLabel={l.label} style={({ pressed }) => ({ height: 34, minWidth: 34, paddingHorizontal: l.icon ? 0 : 12, borderRadius: 17, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: pressed ? colors.surface2 : "#0b0b0d", borderWidth: 1, borderColor: "#26262e", maxWidth: 200 })}>
+                      <Ionicons name={(l.icon ?? "globe-outline") as "globe-outline"} size={17} color="#d5d5dc" />
+                      {!l.icon && <Text numberOfLines={1} style={{ flexShrink: 1, color: "#d5d5dc", fontFamily: fonts.semi, fontSize: 12.5 }}>{l.label}</Text>}
+                    </Pressable>
+                  ))}
+                </View>
+              )}
               <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 18, marginTop: 12 }}>
                 <Pressable onPress={() => router.push({ pathname: "/people", params: { user: profile.id, mode: "followers" } })} hitSlop={6}><Text style={{ color: "#c9c9d2", fontFamily: fonts.body, fontSize: 13.5 }}><Text style={{ color: colors.text, fontFamily: fonts.bold }}>{profile.follower_count}</Text> Followers</Text></Pressable>
                 <Pressable onPress={() => router.push({ pathname: "/people", params: { user: profile.id, mode: "following" } })} hitSlop={6}><Text style={{ color: "#c9c9d2", fontFamily: fonts.body, fontSize: 13.5 }}><Text style={{ color: colors.text, fontFamily: fonts.bold }}>{profile.following_count}</Text> Following</Text></Pressable>

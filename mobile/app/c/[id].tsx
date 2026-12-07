@@ -7,7 +7,7 @@
    not in. Under the posts, the site's rail: live and upcoming discussions,
    the bookmarks, the rules and the moderators. A round back button floats
    on the banner; a solid title bar takes over once the banner scrolls away. */
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, Animated, Image, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "../../src/pressable";
 import { Img } from "../../src/img";
@@ -16,7 +16,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase } from "../../src/supabase";
 import { useSession } from "../../src/session";
-import { createPost, fetchCommunity, fetchPosts, setCommunityBlocked, setCommunityMuted, toggleJoin, votePost, type Community, type PostRow, type PostSort } from "../../src/communities";
+import { createPost, fetchCommunity, setCommunityBlocked, setCommunityMuted, toggleJoin, votePost, type Community, type PostRow, type PostSort } from "../../src/communities";
 import { fetchCommunityRooms, fetchJoinRequests, fetchMods, personName, type CommunityRoom, type Member } from "../../src/communityAdmin";
 import { isGroup, type Bookmark } from "../../src/communityBookmarks";
 import { CARD, META, PostCard, SortChips } from "../../src/postCard";
@@ -37,7 +37,8 @@ import { communityLink, openLink } from "../../src/siteLinks";
 import { Avatar } from "../../src/avatar";
 import { VerifiedMark } from "../../src/verifiedMark";
 import { colors, fonts } from "../../src/theme";
-import { Note } from "../../src/ui";
+import { MoreButton, Note } from "../../src/ui";
+import { usePostPages } from "../../src/postPages";
 import { FloatingBack } from "../../src/floatingBack";
 
 const SORTS: { key: PostSort; label: string }[] = [{ key: "best", label: "Best" }, { key: "new", label: "New" }, { key: "top", label: "Top" }];
@@ -106,9 +107,11 @@ export default function CommunityScreen() {
   /* Everything at once, landing in one render after the page has slid in
      (refresh.ts): the head and the posts, then the mods and rooms, used to
      re-render the page twice, mid-slide. */
+  const pages = usePostPages(id, sort, setPosts);
+  const { fetchFirst } = pages;
   const load = useCallback(async () => {
     try {
-      const [cm, ps, ms, rs] = await Promise.all([fetchCommunity(supabase, id, uid), fetchPosts(supabase, { community: id, sort }), fetchMods(supabase, id), fetchCommunityRooms(supabase, [id])]);
+      const [cm, ps, ms, rs] = await Promise.all([fetchCommunity(supabase, id, uid), fetchFirst(), fetchMods(supabase, id), fetchCommunityRooms(supabase, [id])]);
       const mod = !!cm && (cm.my_role === "owner" || cm.my_role === "moderator");
       const reqs = mod ? await fetchJoinRequests(supabase, id) : [];
       await opened();
@@ -125,8 +128,15 @@ export default function CommunityScreen() {
     } finally {
       setLoading(false);
     }
-  }, [id, uid, sort, opened]);
+  }, [id, uid, fetchFirst, opened]);
   useFocusRefresh(load, { progress: false });
+  /* Another sort loads at once (the focus refresh waits out its few seconds). */
+  const sortWas = useRef(sort);
+  useEffect(() => {
+    if (sortWas.current === sort) return;
+    sortWas.current = sort;
+    void load();
+  }, [sort, load]);
 
   const isOwner = c?.my_role === "owner";
   const isMod = isOwner || c?.my_role === "moderator";
@@ -343,7 +353,12 @@ export default function CommunityScreen() {
         scrollEventThrottle={16}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} tintColor={colors.yellow} />}
         ListHeaderComponent={header}
-        ListFooterComponent={rail}
+        ListFooterComponent={
+          <>
+            {!lockedOut && pages.hasMore && posts.length > 0 && <View style={{ paddingHorizontal: 16, paddingTop: 4 }}><MoreButton loading={pages.loadingMore} onPress={() => void pages.loadMore(posts.length)} /></View>}
+            {rail}
+          </>
+        }
         renderItem={({ item }) => (
           <View style={{ paddingHorizontal: 16 }}>
             <PostCard

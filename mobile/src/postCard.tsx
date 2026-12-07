@@ -22,6 +22,7 @@ import { RichText } from "./richText";
 import { SITE } from "./api";
 import { openImage } from "./lightbox";
 import { clipIdInBody, stripClipLink } from "./clips";
+import { ClipEmbed } from "./embeds";
 import { PostTopicQueue } from "./postTopic";
 import { openPostMenu, startRepost, type PostHandlers } from "./postMenu";
 import { VerifiedMark } from "./verifiedMark";
@@ -259,7 +260,8 @@ export function PostCard({ post: p, communityArt, showCommunity, full, large, on
               <RichText text={body} numberOfLines={full ? undefined : 2} style={{ color: full ? "#d6d6de" : "rgba(238,238,245,0.55)", fontFamily: fonts.body, fontSize: full ? 13.5 : 12, lineHeight: full ? 20 : 18 }} />
             </View>
           )}
-          <ClipChip clipId={clipIdInBody(p.body)} small={!full} />
+          {/* In its thread, the clip itself (embeds.tsx); in a list, the chip. */}
+          {full ? (clipIdInBody(p.body) ? <ClipEmbed clipId={clipIdInBody(p.body)!} /> : null) : <ClipChip clipId={clipIdInBody(p.body)} small />}
           {p.image_url && (
             <Pressable onPress={() => openImage(p.image_url!)} accessibilityLabel="Open image">
               <Img uri={p.image_url} style={{ marginTop: 8, borderRadius: 8, width: "100%", height: full ? 260 : 180 }} recyclingKey={p.id} />

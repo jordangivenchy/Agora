@@ -351,6 +351,17 @@ function Room({ roomId }: { roomId: string }) {
   }
 
   /* ── Leaving ── */
+  /* What the bar above the tabs needs to leave properly once you've gone
+     back from here (miniPlayer.tsx): your seat, and whether you host. */
+  const hosting = !!room && !!meId && isHostRole(myRole) && !duel && room.status !== "ended";
+  const seatId = mySeat?.id ?? null;
+  /* And for the recorder check, which goes on wherever you are in the app (recordingWatch.tsx). */
+  const recording = !!room && room.status === "live" && !!room.hls_url && meId === room.host_id;
+  useEffect(() => {
+    if (!active || active.roomId !== roomId) return;
+    if ((active.seatId ?? null) === seatId && !!active.hosting === hosting && !!active.recording === recording) return;
+    update({ seatId, hosting, recording });
+  }, [active, roomId, seatId, hosting, recording, update]);
   const goHome = () => (router.canGoBack() ? router.back() : router.navigate("/"));
   const walkOut = async () => {
     leftRef.current = true;

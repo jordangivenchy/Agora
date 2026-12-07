@@ -9,6 +9,8 @@ import { CreateProvider } from "../src/create";
 import { UserMenuProvider } from "../src/userMenu";
 import { PostActionsProvider } from "../src/postActions";
 import { ToastHost } from "../src/toast";
+import { NotificationPopups } from "../src/notificationPopups";
+import { RecordingWatch } from "../src/recordingWatch";
 import { LightboxHost } from "../src/lightbox";
 import { DockRules, ReplayDockProvider, ReplayMini } from "../src/replayDock";
 import { BootSplash } from "../src/boot";
@@ -126,6 +128,7 @@ export default function RootLayout() {
                         Each page carries its own title. */}
                     <Stack.Screen name="explore" options={{ title: "", headerBackTitle: "Back" }} />
                     <Stack.Screen name="trending" options={{ title: "", headerBackTitle: "Back" }} />
+                    <Stack.Screen name="replays" options={{ title: "", headerBackTitle: "Back" }} />
                     {/* Search, Notifications and Messages open in place, no slide, as YouTube's do (Jordan, 2026-12-06). A conversation still slides in from the list. */}
                     <Stack.Screen name="search" options={{ headerShown: false, animation: "none" }} />
                     <Stack.Screen name="notifications" options={{ title: "Notifications", animation: "none" }} />
@@ -155,6 +158,8 @@ export default function RootLayout() {
                 )}
                 {fontsReady && <PageDock />}
                 <ToastHost />
+                {fontsReady && <NotificationPopups />}
+                <RecordingWatch />
                 <LightboxHost />
                 <Boot fontsReady={fontsReady} screenIn={screenIn} />
               </View>

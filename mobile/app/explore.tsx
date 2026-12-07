@@ -94,6 +94,12 @@ export default function Explore() {
           <View style={{ paddingHorizontal: 16 }}>
             <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 24, lineHeight: 36, letterSpacing: -0.3, marginTop: 8 }}>Explore discussions</Text>
             <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12.5 }}>Find a live room, join a queue, or sign up for one coming up</Text>
+            {/* The archive, as the site's /replays (app/replays.tsx). */}
+            <Pressable onPress={() => router.push("/replays")} accessibilityRole="link" style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start", marginTop: 12, paddingHorizontal: 14, height: 34, borderRadius: 999, backgroundColor: pressed ? colors.surface2 : colors.surface, borderWidth: 1, borderColor: colors.hairline })}>
+              <Ionicons name="play-circle-outline" size={16} color={colors.text} />
+              <Text style={{ color: colors.text, fontFamily: fonts.semi, fontSize: 12.5 }}>Past discussions</Text>
+              <Ionicons name="chevron-forward" size={14} color={colors.muted} />
+            </Pressable>
             <View style={{ flexDirection: "row", alignItems: "center", marginTop: 14, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline }}>
               {[["Active rooms", stats?.activeRooms], ["Members", stats?.members], ["Watching now", stats?.watching]].map(([label, value], i) => (
                 <View key={String(label)} style={{ flex: 1, flexDirection: "row", alignItems: "baseline", gap: 6, justifyContent: i === 0 ? "flex-start" : i === 1 ? "center" : "flex-end" }}>

@@ -192,6 +192,11 @@ export function ComposerPanel({ kind, initialBody, context, contextName, communi
       {fmt("1. List", () => insert("\n1. "))}
       {fmt("Link", () => insert("[text](https://)"))}
       {fmt("Spoiler", () => insert("spoiler", ">!", "!<"))}
+      {/* As the site's editor writes them (richText.tsx reads them back). */}
+      {fmt("Heading", () => insert("\n## "))}
+      {fmt("x²", () => insert("note", "^(", ")"))}
+      {fmt("Code block", () => insert("code", "\n```\n", "\n```\n"))}
+      {fmt("Table", () => insert("\n| Column | Column |\n|---|---|\n| | |\n"))}
     </View>
   );
   const bodyPlaceholder = kind === "post" ? (clip ? "Say something about the clip. @ to mention someone" : "Say more. @ to mention someone") : kind === "edit" ? "Text. @ to mention someone" : "Take the floor. @ to mention someone";

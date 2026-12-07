@@ -23,6 +23,7 @@ import { useMe } from "../../src/me";
 import { COMMENT_PAGE, buildTree, createComment, fetchAvatars, fetchComments, fetchPost, timeAgo, voteComment, votePost, type CommentRow, type CommentSort, type PostRow } from "../../src/communities";
 import { rememberThread, seenPost, seenThread } from "../../src/threadCache";
 import { Badge, META, PostCard, RoleBadge, SortChips } from "../../src/postCard";
+import { ReplayEmbed } from "../../src/embeds";
 import { RichText, plainPreview } from "../../src/richText";
 import { ComposerSheet } from "../../src/composer";
 import { openCommentMenu } from "../../src/postMenu";
@@ -316,6 +317,8 @@ export default function ThreadScreen() {
                 onRemoved={() => router.back()}
               />
             )}
+            {/* A room's discussion thread opens on its recording, as the site's (embeds.tsx). */}
+            {post && <ReplayEmbed postId={post.id} />}
             {error && <Note tone="error">{error}</Note>}
             {/* The post is up; its comments are on the way. */}
             {post && !commentsIn && (
