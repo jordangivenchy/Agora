@@ -509,7 +509,7 @@ const GroupThread = forwardRef<DmThreadHandle, Props>(function GroupThread(
             aria-modal="true"
             aria-labelledby="group-confirm-title"
             onClick={(e) => e.stopPropagation()}
-            style={{ width: "min(100%, 360px)", background: "#000", borderRadius: 16, padding: "18px 20px", border: "1px solid rgba(255,255,255,0.1)", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}
+            style={{ width: "min(100%, 360px)", background: "#000", borderRadius: 16, padding: "18px 20px", border: "var(--edge)", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}
           >
             <p id="group-confirm-title" style={{ margin: 0, color: "#f5f5f0", fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: 15 }}>
               Unsend this message?
@@ -519,7 +519,7 @@ const GroupThread = forwardRef<DmThreadHandle, Props>(function GroupThread(
               <button
                 type="button"
                 onClick={() => setConfirmUnsend(null)}
-                style={{ padding: "8px 14px", borderRadius: 999, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 600, background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.12)", color: "#d5d5dc" }}
+                style={{ padding: "8px 14px", borderRadius: 999, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 600, background: "#000", border: "var(--edge-strong)", color: "#d5d5dc" }}
               >
                 Cancel
               </button>
@@ -746,7 +746,7 @@ const GroupThread = forwardRef<DmThreadHandle, Props>(function GroupThread(
       {/* Composer */}
       <div className="dm-composer" style={{ position: "relative", padding: page ? "10px 14px" : "8px 10px", flexShrink: 0 }}>
         {replyTo && (
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, padding: "4px 8px", borderLeft: `2px solid ${YELLOW}`, borderRadius: 6, background: "#111114" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, padding: "4px 8px", borderLeft: `2px solid ${YELLOW}`, borderRadius: 6, background: "#000" }}>
             <div style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 1.3 }}>
               <span style={{ display: "block", color: "#c9c9d4", fontWeight: 700 }}>
                 Replying to {replyTo.sender_id === me ? "yourself" : displayName(who(replyTo.sender_id))}
@@ -824,8 +824,8 @@ const GroupThread = forwardRef<DmThreadHandle, Props>(function GroupThread(
               overflowY: "hidden",
               resize: "none",
               borderRadius: 10,
-              border: "1px solid rgba(255,255,255,0.12)",
-              background: "rgba(255,255,255,0.05)",
+              border: "var(--edge-strong)",
+              background: "#000",
               color: "white",
               fontSize: 14.5,
               lineHeight: "22px",
@@ -891,7 +891,8 @@ const GroupThread = forwardRef<DmThreadHandle, Props>(function GroupThread(
             style={{
               ...dmIconBtn,
               /* Nothing to send yet: a solid quiet disc, not a faded yellow one. */
-              background: canSend ? YELLOW : "#1c1c22",
+              background: canSend ? YELLOW : "#000",
+              border: canSend ? "none" : "var(--edge-strong)",
               color: canSend ? YELLOW_INK : "#6f6f7c",
               cursor: canSend ? "pointer" : "default",
             }}

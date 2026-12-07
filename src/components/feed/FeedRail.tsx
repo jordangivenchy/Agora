@@ -57,13 +57,13 @@ function sectionLabel(text: string, accent?: React.ReactNode) {
 
 const liveRow: React.CSSProperties = {
   borderRadius: 10,
-  background: "#111114",
-  border: "1px solid #26262e",
+  background: "#000",
+  border: "var(--edge)",
 };
 const quietRow: React.CSSProperties = {
   borderRadius: 10,
-  background: "rgba(255,255,255,0.03)",
-  border: "0.5px solid rgba(255,255,255,0.07)",
+  background: "#000",
+  border: "var(--edge)",
 };
 
 /* userId null = signed-out viewer (public profile pages): the reminders
@@ -225,7 +225,7 @@ export default function FeedRail({ userId }: { userId: string | null }) {
                 disabled={queue.busy}
                 className="cursor-pointer text-[10px] font-semibold px-2.5 py-1 rounded-md shrink-0 off-solid"
                 style={queue.entries.some((e) => e.topicId === t.id)
-                  ? { background: "#1c1c22", border: "none", color: "#f5f5f0", fontFamily: "inherit" }
+                  ? { background: "#000", border: "var(--edge-strong)", color: "#f5f5f0", fontFamily: "inherit" }
                   : t.queue_count > 0
                     ? { background: "#ffb700", border: "none", color: "#1a0e00", fontFamily: "inherit" }
                     : { background: "#2f7fe0", border: "none", color: "#fff", fontFamily: "inherit" }}

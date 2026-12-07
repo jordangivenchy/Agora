@@ -287,7 +287,7 @@ const panelStyle: React.CSSProperties = {
   position: "absolute", left: 10, right: 10, bottom: 10,
   padding: "12px 14px",
   background: "rgba(10,10,14,0.92)",
-  border: "0.5px solid rgba(255,255,255,0.14)",
+  border: "var(--edge-strong)",
   borderRadius: 14,
   backdropFilter: "blur(14px)",
   zIndex: 5,

@@ -139,7 +139,7 @@ const card: React.CSSProperties = {
 };
 const btnGhost: React.CSSProperties = {
   background: "rgba(255,255,255,0.05)",
-  border: "0.5px solid rgba(255,255,255,0.14)",
+  border: "var(--edge-strong)",
   color: "rgba(238,238,245,0.8)",
   fontFamily: "inherit",
 };
@@ -602,7 +602,7 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
               style={{
                 fontFamily: "inherit", fontSize: 11.5, fontWeight: 600, padding: "5px 12px", borderRadius: 99,
                 background: c.joined ? "rgba(255,255,255,0.06)" : "#4a9eff",
-                border: c.joined ? "0.5px solid rgba(255,255,255,0.18)" : "0.5px solid transparent",
+                border: c.joined ? "var(--edge-strong)" : "0.5px solid transparent",
                 color: c.joined ? "rgba(238,238,245,0.8)" : "#fff",
                 opacity: joinBusy === c.id ? 0.6 : 1,
               }}

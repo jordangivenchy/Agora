@@ -141,10 +141,8 @@ const TAG_COLORS = ["#e2b96b", "#64B5F6", "#00b894", "#d98fb9", "#9d8fd9", "#e09
 
 /* Homepage v5 glass: translucent card, blur, hairline border. */
 const card: React.CSSProperties = {
-  background: "rgba(14,14,17,0.72)",
-  backdropFilter: "blur(20px)",
-  WebkitBackdropFilter: "blur(20px)",
-  border: "1px solid rgba(255,255,255,0.07)",
+  background: "#000",
+  border: "var(--edge)",
   borderRadius: 14,
 };
 
@@ -159,8 +157,8 @@ function firstLine(md: string): string {
 }
 
 const inputStyle: React.CSSProperties = {
-  background: "rgba(10,10,12,0.7)",
-  border: "0.5px solid rgba(255,255,255,0.1)",
+  background: "#000",
+  border: "var(--edge)",
   borderRadius: 9,
   color: "#eeeef5",
   fontSize: 13,
@@ -178,7 +176,7 @@ const btnBlue: React.CSSProperties = {
 };
 
 const btnGhost: React.CSSProperties = {
-  background: "transparent", border: "0.5px solid rgba(255,255,255,0.14)",
+  background: "transparent", border: "var(--edge-strong)",
   color: "rgba(238,238,245,0.65)", borderRadius: 9, fontFamily: "inherit", cursor: "pointer",
 };
 
@@ -206,18 +204,18 @@ const pillBlue: React.CSSProperties = {
 };
 const pillGreen: React.CSSProperties = {
   ...pillBase,
-  background: "#111114",
-  border: "1px solid #26262e", color: "#35d3ab",
+  background: "#000",
+  border: "var(--edge)", color: "#35d3ab",
 };
 const pillAmber: React.CSSProperties = {
   ...pillBase,
-  background: "#111114",
-  border: "1px solid #26262e", color: "#e2b96b",
+  background: "#000",
+  border: "var(--edge)", color: "#e2b96b",
 };
 const pillGlass: React.CSSProperties = {
   ...pillBase,
-  background: "#111114",
-  border: "1px solid #26262e", color: "#c9c9d2",
+  background: "#000",
+  border: "var(--edge)", color: "#c9c9d2",
 };
 const liftIn = (e: React.MouseEvent<HTMLButtonElement>) => {
   e.currentTarget.style.transform = "translateY(-1px)";
@@ -1591,7 +1589,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     if (!p.repost_of) {
       return (
         <p className="m-0 px-3 py-2 text-[11.5px] rounded-lg"
-          style={{ background: "rgba(255,255,255,0.03)", border: "0.5px dashed rgba(255,255,255,0.14)", color: "rgba(238,238,245,0.5)", marginTop: 10 }}>
+          style={{ background: "#000", border: "0.5px dashed rgba(255,255,255,0.14)", color: "rgba(238,238,245,0.5)", marginTop: 10 }}>
           The original post was unavailable or deleted.
         </p>
       );
@@ -1600,7 +1598,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
       <div
         className="rounded-lg cursor-pointer"
         style={{
-          background: "rgba(255,255,255,0.03)", border: "0.5px solid rgba(255,255,255,0.1)",
+          background: "#000", border: "var(--edge)",
           marginTop: 10, padding: "10px 12px 11px",
         }}
         onClick={(e) => {
@@ -1710,7 +1708,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                   onClick={(e) => e.stopPropagation()}
                   style={{
                     top: postMenu.top, right: postMenu.right, minWidth: 190, zIndex: 999,
-                    background: "rgba(18,18,22,0.98)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)",
+                    background: "#000", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)",
                     border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 12,
                     boxShadow: "0 16px 48px rgba(0,0,0,0.5)", padding: 6, gap: 1,
                   }}
@@ -2081,7 +2079,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         /* Translucent veil instead of solid: the homepage star canvas
            lives behind this overlay (the MVP main content is hidden
            while a tab is open), so the sky shows through. */
-        background: "rgba(6,6,8,0.45)",
+        background: "rgba(0,0,0,0.45)",
       }}
     >
       <div className="shell-page-inner" style={{ maxWidth: 1800, margin: 0, padding: "20px 24px" }}>
@@ -2103,7 +2101,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
               title={openPost ? "Back" : "Back to all posts"}
               aria-label="Back"
               className="cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-full self-center"
-              style={{ border: "0.5px solid #2e2e38", background: "rgba(11,11,13,0.95)", color: "#eeeef5", fontSize: 12, fontFamily: "inherit", marginBottom: 2 }}
+              style={{ border: "var(--edge-strong)", background: "#000", color: "#eeeef5", fontSize: 12, fontFamily: "inherit", marginBottom: 2 }}
             >
               <Icon name="arrow-left" size={14} />
               Back
@@ -2142,7 +2140,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                     className="absolute flex flex-col cm-plus-menu"
                     style={{
                       top: 54, right: 0, minWidth: 190, zIndex: 999,
-                      background: "#000", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 12,
+                      background: "#000", border: "var(--edge-strong)", borderRadius: 12,
                       boxShadow: "0 16px 48px rgba(0,0,0,0.5)", padding: 6, gap: 1,
                     }}
                   >
@@ -2175,7 +2173,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
 
         {error && (
           <p className="mb-3 px-4 py-2.5 rounded-lg text-[12px]"
-            style={{ background: "#111114", border: "1px solid #26262e", color: "#ff8a80" }}>
+            style={{ background: "#000", border: "var(--edge)", color: "#ff8a80" }}>
             {error}
             <button onClick={() => setError(null)} className="ml-3 cursor-pointer bg-transparent border-none text-[11px]" style={{ color: "rgba(238,238,245,0.5)" }}>
               dismiss
@@ -2199,10 +2197,10 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
             {/* About card — the open board's name and description, up top */}
             {selectedCommunity && (
               <div className="mb-3 overflow-hidden" style={{
-                background: "rgba(14,14,17,0.72)",
+                background: "#000",
                 backdropFilter: "blur(20px)",
                 WebkitBackdropFilter: "blur(20px)",
-                border: "1px solid rgba(255,255,255,0.07)",
+                border: "var(--edge)",
                 borderRadius: 12,
               }}>
                 <div className="px-3.5" style={{ paddingTop: 14, paddingBottom: 18 }}>
@@ -2294,12 +2292,12 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                           type="button"
                           onClick={() => setInviteOpen(true)}
                           className="cursor-pointer inline-flex items-center gap-1.5"
-                          style={{ marginTop: 10, fontFamily: "inherit", fontSize: 12, fontWeight: 600, padding: "7px 12px", borderRadius: 999, background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.14)", color: "#e8e8ee" }}
+                          style={{ marginTop: 10, fontFamily: "inherit", fontSize: 12, fontWeight: 600, padding: "7px 12px", borderRadius: 999, background: "#000", border: "var(--edge-strong)", color: "#e8e8ee" }}
                         >
                           <Icon name="user-plus" size={13} /> Invite friends
                         </button>
                       )}
-                      <div style={{ height: 1, background: "rgba(255,255,255,0.06)", margin: "12px 0 10px" }} />
+                      <div style={{ height: 1, background: "#000", margin: "12px 0 10px" }} />
                       <p className="m-0 text-[9.5px] font-bold flex items-center gap-1.5" style={{ color: "rgba(238,238,245,0.5)", letterSpacing: "0.09em", marginBottom: 8 }}>
                         MODERATORS
                         {onlineCount > 0 && (
@@ -2483,7 +2481,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                                 key={d.id}
                                 href={`/agora/${d.id}`}
                                 className="block mb-1 px-3.5 py-2 no-underline"
-                                style={{ borderRadius: 10, background: "#111114", border: "1px solid #26262e" }}
+                                style={{ borderRadius: 10, background: "#000", border: "var(--edge)" }}
                               >
                                 {railInner(d, true)}
                               </a>
@@ -2498,7 +2496,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                                 key={d.id}
                                 className="block mb-1 px-3.5 py-2"
                                 title="Joining opens when the discussion starts"
-                                style={{ borderRadius: 10, background: "rgba(255,255,255,0.03)", border: "0.5px solid rgba(255,255,255,0.07)", cursor: "default" }}
+                                style={{ borderRadius: 10, background: "#000", border: "var(--edge)", cursor: "default" }}
                               >
                                 {railInner(d, false)}
                               </div>
@@ -2519,7 +2517,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                           const pill: React.CSSProperties = {
                             display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
                             width: "100%", padding: "10px 14px", borderRadius: 999,
-                            background: "rgba(255,255,255,0.06)", border: "0.5px solid rgba(255,255,255,0.08)",
+                            background: "#000", border: "var(--edge)",
                             color: "#eeeef5", fontSize: 13, fontWeight: 600, fontFamily: "inherit",
                             textDecoration: "none", cursor: "pointer",
                           };
@@ -2576,8 +2574,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                         return (
                           <div className="px-3 mb-1" style={{
                             borderRadius: 10,
-                            background: "rgba(255,255,255,0.03)",
-                            border: "0.5px solid rgba(255,255,255,0.07)",
+                            background: "#000",
+                            border: "var(--edge)",
                             paddingTop: 9, paddingBottom: 10,
                           }}>
                             {shown.map((r, i) => (
@@ -2791,7 +2789,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                         className="cursor-pointer text-[11px] px-2.5 py-1 rounded-full"
                         style={{
                           background: commentSort === cs ? "rgba(255,255,255,0.1)" : "transparent",
-                          border: "0.5px solid " + (commentSort === cs ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.1)"),
+                          border: commentSort === cs ? "0.5px solid rgba(255,255,255,0.22)" : "var(--edge)",
                           color: commentSort === cs ? "#eeeef5" : "rgba(238,238,245,0.5)",
                           fontFamily: "inherit",
                         }}
@@ -2865,7 +2863,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                               className="cursor-pointer flex items-center justify-center"
                               style={{
                                 width: 28, height: 28, borderRadius: "50%", fontSize: 12,
-                                background: "rgba(10,10,12,0.7)", border: "0.5px solid rgba(255,255,255,0.25)",
+                                background: "rgba(0,0,0,0.7)", border: "0.5px solid rgba(255,255,255,0.25)",
                                 color: "rgba(238,238,245,0.88)",
                               }}
                             >
@@ -2877,7 +2875,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                             className="cursor-pointer flex items-center justify-center"
                             style={{
                               width: 28, height: 28, borderRadius: "50%", fontSize: 13,
-                              background: "rgba(10,10,12,0.7)", border: "0.5px solid rgba(255,255,255,0.25)",
+                              background: "rgba(0,0,0,0.7)", border: "0.5px solid rgba(255,255,255,0.25)",
                             }}
                           >
                             {brandingBusy === "banner" ? "…" : <Icon name="pencil" size={13} />}
@@ -2897,7 +2895,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                         style={{
                           width: 76, height: 76, borderRadius: 20, background: selectedCommunity.color,
                           color: "#fff", fontSize: 30, fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700,
-                          border: "3px solid rgba(14,14,17,0.97)",
+                          border: "3px solid #000",
                           marginTop: -41,
                         }}
                       >
@@ -2922,7 +2920,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                                 className="cursor-pointer flex items-center justify-center"
                                 style={{
                                   width: 22, height: 22, borderRadius: "50%", fontSize: 10,
-                                  background: "rgba(10,10,12,0.9)", border: "0.5px solid rgba(255,255,255,0.25)",
+                                  background: "rgba(0,0,0,0.9)", border: "0.5px solid rgba(255,255,255,0.25)",
                                   color: "rgba(238,238,245,0.88)",
                                 }}
                               >
@@ -2934,7 +2932,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                               className="cursor-pointer flex items-center justify-center"
                               style={{
                                 width: 22, height: 22, borderRadius: "50%", fontSize: 10,
-                                background: "rgba(10,10,12,0.9)", border: "0.5px solid rgba(255,255,255,0.25)",
+                                background: "rgba(0,0,0,0.9)", border: "0.5px solid rgba(255,255,255,0.25)",
                               }}
                             >
                               {brandingBusy === "avatar" ? "…" : <Icon name="pencil" size={13} />}
@@ -2989,7 +2987,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                           <button
                             onClick={() => setInviteOpen(true)}
                             onMouseEnter={liftIn} onMouseLeave={liftOut}
-                            style={{ ...pillBase, background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.14)", color: "#e8e8ee" }}
+                            style={{ ...pillBase, background: "#000", border: "var(--edge-strong)", color: "#e8e8ee" }}
                           >
                             <Icon name="user-plus" size={13} /> Invite
                           </button>
@@ -3035,12 +3033,12 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                               role="dialog"
                               aria-label="Invite friends"
                               className="w-full"
-                              style={{ maxWidth: 440, background: "#000", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 20, padding: "20px 24px 22px", boxShadow: "0 24px 80px rgba(0,0,0,0.6)" }}
+                              style={{ maxWidth: 440, background: "#000", border: "var(--edge)", borderRadius: 20, padding: "20px 24px 22px", boxShadow: "0 24px 80px rgba(0,0,0,0.6)" }}
                               onClick={(e) => e.stopPropagation()}
                             >
                               <div className="flex items-center justify-between" style={{ marginBottom: 12 }}>
                                 <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: "-0.02em", color: "#f5f5f0" }}>Invite friends</h2>
-                                <button type="button" onClick={() => setInviteOpen(false)} aria-label="Close" className="cursor-pointer inline-flex items-center justify-center" style={{ width: 28, height: 28, borderRadius: 8, color: "rgba(238,238,245,0.6)", background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.14)" }}>
+                                <button type="button" onClick={() => setInviteOpen(false)} aria-label="Close" className="cursor-pointer inline-flex items-center justify-center" style={{ width: 28, height: 28, borderRadius: 8, color: "rgba(238,238,245,0.6)", background: "#000", border: "var(--edge-strong)" }}>
                                   <Icon name="x" size={14} />
                                 </button>
                               </div>
@@ -3076,7 +3074,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                                   className="fixed flex flex-col"
                                   style={{
                                     top: boardMenuAt.top, left: boardMenuAt.left, minWidth: 214, zIndex: 999,
-                                    background: "rgba(18,18,22,0.98)", backdropFilter: "blur(20px)",
+                                    background: "#000", backdropFilter: "blur(20px)",
                                     WebkitBackdropFilter: "blur(20px)",
                                     border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 12,
                                     boxShadow: "0 16px 48px rgba(0,0,0,0.5)", padding: 6, gap: 1,
@@ -3117,8 +3115,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                         surface, deliberately unblurred. */}
                     {modOpen && isMod && (() => {
                       const panel: React.CSSProperties = {
-                        background: "rgba(10,10,13,0.55)",
-                        border: "1px solid rgba(255,255,255,0.08)",
+                        background: "rgba(0,0,0,0.55)",
+                        border: "var(--edge)",
                         borderRadius: 12,
                         padding: "12px 14px",
                       };
@@ -3381,8 +3379,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                       onClick={() => setSort(s)}
                       className="cursor-pointer text-[12px] px-3.5 py-1.5 rounded-full"
                       style={{
-                        background: sort === s ? "#ffb700" : "#0b0b0d",
-                        border: sort === s ? "1px solid #ffb700" : "0.5px solid rgba(255,255,255,0.14)",
+                        background: sort === s ? "#ffb700" : "#000",
+                        border: sort === s ? "1px solid #ffb700" : "var(--edge-strong)",
                         color: sort === s ? "#1a0e00" : "rgba(238,238,245,0.65)",
                         fontWeight: sort === s ? 700 : 500,
                         fontFamily: "inherit",
@@ -3496,7 +3494,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         >
           <div
             className="p-5 w-full mx-4"
-            style={{ ...card, maxWidth: 420, background: "rgba(14,14,17,0.97)" }}
+            style={{ ...card, maxWidth: 420, background: "#000" }}
             onClick={(e) => e.stopPropagation()}
           >
             <p className="m-0 mb-1 flex items-center gap-2 text-[15px] font-semibold" style={{ color: "#f5f5f0", fontFamily: "'Space Grotesk', sans-serif" }}>
@@ -3510,8 +3508,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
             {applyFor.application_prompt && (
               <p className="m-0 mb-2 text-[12.5px]" style={{
                 color: "#e2b96b", lineHeight: 1.5, whiteSpace: "pre-wrap",
-                padding: "8px 10px", background: "#111114",
-                border: "1px solid #26262e", borderRadius: 10,
+                padding: "8px 10px", background: "#000",
+                border: "var(--edge)", borderRadius: 10,
               }}>
                 {applyFor.application_prompt}
               </p>
@@ -3563,7 +3561,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         >
           <div
             className="p-5 w-full mx-4"
-            style={{ ...card, maxWidth: 420, background: "rgba(14,14,17,0.97)" }}
+            style={{ ...card, maxWidth: 420, background: "#000" }}
             onClick={(e) => e.stopPropagation()}
           >
             <p className="m-0 mb-1 text-[15px] font-semibold flex items-center gap-2" style={{ color: "#eeeef5", fontFamily: "'Space Grotesk', sans-serif" }}>
@@ -3582,7 +3580,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                   value={repostCommunity}
                   onChange={(e) => setRepostCommunity(e.target.value)}
                   className="text-[13px] px-3 py-2 rounded-lg w-full"
-                  style={{ background: "rgba(16,16,19,0.7)", border: "0.5px solid rgba(255,255,255,0.1)", color: "rgba(238,238,245,0.88)", marginBottom: 10 }}
+                  style={{ background: "#000", border: "var(--edge)", color: "rgba(238,238,245,0.88)", marginBottom: 10 }}
                 >
                   {communities
                     .filter((c) => c.joined && c.id !== repostFor.community_id)

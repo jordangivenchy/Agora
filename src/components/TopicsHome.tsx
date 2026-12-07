@@ -100,9 +100,13 @@ function fmtRotate(ms: number): string {
   return h > 0 ? `${h}h ${m % 60}m` : `${m}m`;
 }
 
+/* Pure black, as the page is, with a hairline edge: a near-black a few
+   steps up (#0b0b0d) showed as grey boxes on monitors that lift dark
+   tones, while looking black on a MacBook (Jordan, 2026-12-07). */
+const EDGE = "var(--edge)";
 const rowCard: React.CSSProperties = {
-  background: "rgba(11,11,13,0.95)",
-  border: "0.5px solid #2e2e38",
+  background: "#000",
+  border: EDGE,
   borderRadius: 12,
 };
 
@@ -418,8 +422,8 @@ export default function TopicsHome({ container, onCreateLobby }: Props) {
               onClick={() => { setSelectedKey(cat.key); setShowAllQuestions(false); setShowAllRooms(false); setShowAllScheduled(false); }}
               className="cursor-pointer shrink-0 px-4 py-2 text-left"
               style={{
-                background: active ? cat.color : "#0b0b0d",
-                border: active ? `1px solid ${cat.color}` : "0.5px solid rgba(255,255,255,0.14)",
+                background: active ? cat.color : "#000",
+                border: active ? `1px solid ${cat.color}` : EDGE,
                 borderRadius: 999,
                 fontFamily: "inherit",
               }}

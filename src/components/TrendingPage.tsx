@@ -65,8 +65,8 @@ function ago(iso: string): string {
 }
 
 const card: React.CSSProperties = {
-  background: "rgba(18,18,24,0.92)",
-  border: "0.5px solid #2e2e38",
+  background: "#000",
+  border: "var(--edge)",
   borderRadius: 12,
 };
 
@@ -134,7 +134,7 @@ export default function TrendingPage({ open = true, onClose }: Props) {
                 style={
                   activeChip === c.key
                     ? { background: "#ffb700", border: "1px solid #ffb700", color: "#1a0e00", fontWeight: 700 }
-                    : { background: "#0b0b0d", border: "0.5px solid rgba(255,255,255,0.14)", color: "#c0c0c8" }
+                    : { background: "#000", border: "var(--edge)", color: "#c0c0c8" }
                 }
               >
                 {c.label}

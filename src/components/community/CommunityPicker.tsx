@@ -116,7 +116,7 @@ export default function CommunityPicker({
         className="cursor-pointer flex items-center gap-2 text-[13px] rounded-lg"
         style={{
           padding: "5px 10px 5px 6px",
-          background: "rgba(16,16,19,0.7)",
+          background: "#000",
           border: "0.5px solid rgba(255,255,255,0.12)",
           color: "rgba(238,238,245,0.9)",
           fontFamily: "inherit",
@@ -150,8 +150,8 @@ export default function CommunityPicker({
             maxHeight: 360,
             display: "flex",
             flexDirection: "column",
-            background: "rgba(12,12,16,0.98)",
-            border: "1px solid rgba(255,255,255,0.1)",
+            background: "#000",
+            border: "var(--edge)",
             borderRadius: 12,
             boxShadow: "0 18px 50px rgba(0,0,0,0.6)",
             overflow: "hidden",
@@ -170,7 +170,7 @@ export default function CommunityPicker({
                   placeholder="Find a community"
                   style={{
                     width: "100%", boxSizing: "border-box", height: 30, borderRadius: 8,
-                    border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.05)",
+                    border: "var(--edge)", background: "#000",
                     color: "white", fontSize: 12.5, padding: "0 8px 0 26px", outline: "none", fontFamily: "inherit",
                   }}
                 />

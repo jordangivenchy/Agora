@@ -59,10 +59,8 @@ export type PostRow = {
 
 /* Homepage v5 glass: translucent card, blur, hairline border. */
 export const postCardStyle: React.CSSProperties = {
-  background: "rgba(14,14,17,0.72)",
-  backdropFilter: "blur(20px)",
-  WebkitBackdropFilter: "blur(20px)",
-  border: "1px solid rgba(255,255,255,0.07)",
+  background: "#000",
+  border: "var(--edge)",
   borderRadius: 14,
 };
 
@@ -116,8 +114,8 @@ export function TagChip({ name, color, small }: { name: string; color: string | 
         fontSize: small ? 9.5 : 10.5,
         padding: small ? "1px 7px 1px 6px" : "2px 9px 2px 7px",
         gap: 5,
-        background: "#0b0b0d",
-        border: "0.5px solid rgba(255,255,255,0.14)",
+        background: "#000",
+        border: "var(--edge-strong)",
         color: "#eeeef5",
         fontWeight: 600,
         whiteSpace: "nowrap",
@@ -182,7 +180,7 @@ export function RepostEmbed({ post: p, onOpenOriginal }: { post: PostRow; onOpen
   if (!p.repost_of) {
     return (
       <p className="m-0 px-3 py-2 text-[11.5px] rounded-lg"
-        style={{ background: "rgba(255,255,255,0.03)", border: "0.5px dashed rgba(255,255,255,0.14)", color: "rgba(238,238,245,0.5)", marginTop: 10 }}>
+        style={{ background: "#000", border: "0.5px dashed rgba(255,255,255,0.14)", color: "rgba(238,238,245,0.5)", marginTop: 10 }}>
         The original post was unavailable or deleted.
       </p>
     );
@@ -191,7 +189,7 @@ export function RepostEmbed({ post: p, onOpenOriginal }: { post: PostRow; onOpen
     <div
       className="rounded-lg cursor-pointer"
       style={{
-        background: "rgba(255,255,255,0.03)", border: "0.5px solid rgba(255,255,255,0.1)",
+        background: "#000", border: "var(--edge)",
         marginTop: 10, padding: "10px 12px 11px",
       }}
       onClick={(e) => {
@@ -421,7 +419,7 @@ export function ClipChip({ clipId, small }: { clipId: string | null; small?: boo
       className="inline-flex items-center no-underline"
       style={{
         gap: 6, marginTop: 6, padding: small ? "3px 10px 3px 8px" : "4px 12px 4px 9px", borderRadius: 999,
-        background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.14)",
+        background: "#000", border: "var(--edge-strong)",
         color: "#4a9eff", fontSize: small ? 11 : 12, fontWeight: 600, lineHeight: 1.4,
       }}
     >
