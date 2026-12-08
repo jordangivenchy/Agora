@@ -19,7 +19,6 @@ import LoadingScreen from "@/components/LoadingScreen";
 import TopicsHome from "@/components/TopicsHome";
 import HeroCarousel, { type HeroRoom } from "@/components/HeroCarousel";
 import TeamNote from "@/components/TeamNote";
-import ShootingStars from "@/components/ShootingStars";
 import KeyboardGuard from "@/components/KeyboardGuard";
 import { requestCreate } from "@/components/GlobalActions";
 
@@ -57,8 +56,7 @@ export default function HomePage({ initial }: { initial: HomeInitial }) {
     const finish = () => {
       if (waitDone.current) return;
       waitDone.current = true;
-      // The sky settles into the page's starfield as the last of its
-      // screens fades — this wait or the boot splash over it (lib/skySplash.ts).
+      // The sky holds still as the last of its screens fades — this wait or the boot splash over it (lib/skySplash.ts).
       window.__agoraSkyLeaving?.();
       waitRef.current?.classList.add("is-leaving");
       window.setTimeout(() => setShellReady(true), 420);
@@ -122,8 +120,7 @@ export default function HomePage({ initial }: { initial: HomeInitial }) {
         </div>
       )}
       {/* The SVG filters mvp-home.css refers to (the avatar ring's
-          refraction, the glass modal), the shooting stars, the keyboard
-          guard, and the main column: the carousel host and the topics
+          refraction, the glass modal), the keyboard guard, and the main column: the carousel host and the topics
           section are portal targets for the pieces rendered below. */}
       <svg style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }} aria-hidden="true">
         <defs>
@@ -151,7 +148,6 @@ export default function HomePage({ initial }: { initial: HomeInitial }) {
           </filter>
         </defs>
       </svg>
-      <ShootingStars />
       <KeyboardGuard />
       {/* The chrome already leaves room for the navbar; .main's own top margin would double it. */}
       <main className="main" style={{ marginTop: 0 }}>

@@ -3,7 +3,6 @@ import { DM_Sans, DM_Mono } from "next/font/google";
 import "./globals.css";
 import BootSplash from "@/components/BootSplash";
 import { SKY_SPLASH_JS } from "@/lib/skySplash";
-import { STARS_BOOT_JS } from "@/lib/starsSetting";
 import UserMenuProvider from "@/components/UserContextMenu";
 import SettingsBoot from "@/components/SettingsBoot";
 import PresenceBoot from "@/components/PresenceBoot";
@@ -55,9 +54,6 @@ export default function RootLayout({
         {/* The loading screen's sky (lib/skySplash.ts), inline so the boot
             splash can start it as soon as its markup is parsed. */}
         <script dangerouslySetInnerHTML={{ __html: SKY_SPLASH_JS }} />
-        {/* "Stars behind pages" off (lib/starsSetting.ts): hidden before
-            the first paint, so they never flash up and vanish. */}
-        <script dangerouslySetInnerHTML={{ __html: STARS_BOOT_JS }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         {/* Literal font-family names ('Space Grotesk', 'DM Sans', 'DM Mono')

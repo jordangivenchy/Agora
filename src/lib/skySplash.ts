@@ -27,12 +27,11 @@
    with the mark already up if it was due, and turns on from there.
    Anything later opens a fresh, still sky and turns from rest.
 
-   The sky settles into the page rather than fading to black: when the
-   last sky of a session is about to go, window.__agoraSkySettle()
-   freezes it where it stands and hands the stars — the session's
-   scatter at the angle reached — to the page's starfield
-   (components/Starfield.tsx), which draws the same stars in the same
-   places while the splash and its trails fade over them.
+   The sky settles before it goes: when the last sky of a session is
+   about to go, window.__agoraSkySettle() freezes it where it stands
+   and the splash fades over the page's black ground. (Until 2026-12-08
+   a page starfield took the stars over from the snapshot; the pages
+   have no stars now, so nothing listens for agora:sky-settle.)
 
    Entering a live room is one exposure from the click to the stage:
    window.__agoraEnter(url) brings a sky up over the page you are on,
@@ -56,8 +55,7 @@
    takes over from there. */
 
 export const SKY_SPLASH_JS = `
-/* The session's scatter: the same stars for every sky in it, and for
-   the page's starfield once they settle. Polar about the centre, with
+/* The session's scatter: the same stars for every sky in it. Polar about the centre, with
    the tier's line width and a colour at a fixed alpha. */
 window.__agoraSkyScatter = function (seed, w, h) {
   var rnd = (function (a) {
@@ -239,7 +237,7 @@ window.__agoraSky = function (trails, heads, center, o) {
   else if (S.start != null) markTimer = setTimeout(showMark, MARK_AT - elapsed0);
   function frame(now) {
     if (stopped) return;
-    // Settled: the page's starfield has the stars now; hold this frame.
+    // Settled: hold this frame while the screen fades.
     if (S.frozen != null) { counted = false; return; }
     if (!trails.isConnected || trails.offsetWidth === 0) { retire(); return; }
     if (S.start == null) { S.start = now; markTimer = setTimeout(showMark, MARK_AT); }
@@ -336,10 +334,10 @@ window.__agoraSkyOverEnd = function (el, fade) {
   setTimeout(end, 320);
 };
 
-/* The end of a session's sky: freeze it where it stands and hand the
-   stars to the page's starfield (agora:sky-settle, and
-   window.__agoraSkySettled for a starfield that mounts a moment later).
-   Idempotent; the same snapshot comes back. */
+/* The end of a session's sky: freeze it where it stands and announce
+   the snapshot (agora:sky-settle, window.__agoraSkySettled) — no page
+   draws it since the page starfield went. Idempotent; the same
+   snapshot comes back. */
 window.__agoraSkySettle = function () {
   var S = window.__agoraSkySession;
   if (!S || !S.stars) return null;
@@ -401,7 +399,7 @@ window.addEventListener('click', function (e) {
 
 /** One star of a session's sky: polar about the screen's centre. */
 export type SkyStar = { r: number; a: number; w: number; col: [number, number, number]; alpha: number };
-/** The sky as it settled: its stars at the angle reached, for the page's starfield. */
+/** The sky as it settled: its stars at the angle reached. */
 export type SkySnapshot = { at: number; w: number; h: number; theta: number; stars: SkyStar[] };
 
 declare global {
@@ -428,9 +426,9 @@ declare global {
     __agoraSkyTurned?: (session: { speed: number; ramp: number }, seconds: number) => number;
     /** Freeze the session's sky and hand its stars to the page (see skySplash.ts). */
     __agoraSkySettle?: () => SkySnapshot | null;
-    /** The last settled sky, for a starfield that mounts after the event. */
+    /** The last settled sky. */
     __agoraSkySettled?: SkySnapshot;
-    /** Skies currently drawing; the page starfields hold still while > 0. */
+    /** Skies currently drawing. */
     __agoraSkyLiveCount?: number;
     /** The thin bar at the top for a full page load inside a session (see skySplash.ts). */
     __agoraLeave?: () => void;

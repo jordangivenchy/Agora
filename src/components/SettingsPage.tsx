@@ -11,12 +11,11 @@
    - delete account calls delete_own_account (anonymize + kill sessions)
    Settings persist in public.user_settings (RLS: own row only). */
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import { DEFAULT_SETTINGS, fetchSettingsInitial, type BlockedUser, type ProfileRow, type SettingsInitial, type SettingsRow } from "@/lib/settingsData";
 import { validateNewPassword } from "@/lib/passwordPolicy";
-import { setStarsOn, starsOn, subscribeStars } from "@/lib/starsSetting";
 import RouteLoading from "@/components/RouteLoading";
 import EditProfileModal from "@/components/EditProfileModal";
 import DataAndCoachPanel from "@/components/DataAndCoachPanel";
@@ -89,8 +88,6 @@ export default function SettingsPage({ initial }: {
   const [loadError, setLoadError] = useState<string | null>(initial && initial.status === "error" ? initial.message : null);
 
   const [active, setActive] = useState<SectionKey>("profile");
-  // Kept on this device, not the account (lib/starsSetting.ts).
-  const stars = useSyncExternalStore(subscribeStars, starsOn, () => true);
 
   /* Recording storage usage — fetched when the Recordings section opens. */
   const [recUsage, setRecUsage] = useState<{ used_bytes: number; limit_mb: number } | null>(null);
@@ -813,16 +810,7 @@ export default function SettingsPage({ initial }: {
               on={settings.reduce_motion}
               onChange={(v) => saveToggle("reduce_motion", v)}
               label="Reduce motion"
-              sub="Disables the starfield, sparkles, and interface animations"
-            />
-            <SwitchRow
-              on={stars && !settings.reduce_motion}
-              disabled={settings.reduce_motion}
-              onChange={setStarsOn}
-              label="Stars behind pages"
-              sub={settings.reduce_motion
-                ? "Off while Reduce motion is on"
-                : "The loading screen keeps its sky either way. Saved on this device."}
+              sub="Disables sparkles and interface animations"
             />
           </SectionCard>
         );

@@ -1630,31 +1630,25 @@ body {
 
 /* ── Reduce motion (Settings → Appearance, and prefers-reduced-motion) ──
    Applied as a root class by SettingsBoot / the settings page. Kills the
-   starfield, sparkles, and every animation/transition app-wide. */
+   sparkles and every animation/transition app-wide. */
 html.reduce-motion *,
 html.reduce-motion *::before,
 html.reduce-motion *::after {
   animation: none !important;
   transition: none !important;
 }
-html.reduce-motion #star-canvas,
-html.reduce-motion #shooting-svg,
 html.reduce-motion .nav-sparkle {
   display: none !important;
 }
 /* The OS-level flag (prefers-reduced-motion) gets the same calm: every
-   animation and transition off, sparkles and shooting stars gone. The
-   starfield is the one difference — it stays, but holds still (its
-   canvas loops stop under the flag in Starfield.tsx / mvp-home.js):
-   the OS flag silently deleting a core visual surprised more than it
-   helped, so removing it stays the explicit in-app setting's job. */
+   animation and transition off, sparkles gone. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
   }
-  .nav-sparkle, #shooting-svg { display: none !important; }
+  .nav-sparkle { display: none !important; }
 }
 
 /* ── Agora orb: Shazam-style states ──────────────────────────

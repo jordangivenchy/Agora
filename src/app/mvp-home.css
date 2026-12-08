@@ -1583,18 +1583,6 @@ a.carousel-watch-btn { text-decoration: none; }
 .toast.pro-vote { border-color: rgba(0,184,148,0.3); }
 .toast.con-vote { border-color: rgba(232,64,64,0.3); }
 .toast.info     { border-color: rgba(25,118,210,0.3); }
-/* ─── STARFIELD + SHOOTING STARS BACKGROUND ─── */
-#star-canvas, #shooting-svg {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 0;
-  pointer-events: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  #shooting-svg { display: none; }
-}
 /* ─── CREATE BUTTON ─── */
 @keyframes create-flicker {
   50% { opacity: 0.3; }

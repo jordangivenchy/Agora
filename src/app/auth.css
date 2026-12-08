@@ -1,6 +1,6 @@
 /* The sign-in flows — login, welcome, the beta door, forgot and reset
    password — in the app's own hand (components/auth/AuthShell.tsx):
-   the site's ground with its starfield, the wordmark, one solid
+   the site's black ground, the wordmark, one solid
    near-black card with a hairline, Space Grotesk titles, the app's
    fields, and the brand-yellow pill for the one thing to do. No glass,
    no washes; sentence case. */
@@ -19,7 +19,6 @@
   font-family: 'DM Sans', sans-serif;
   overflow: hidden;
 }
-.auth-shell #star-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
 .auth-main { position: relative; z-index: 1; width: 100%; display: flex; flex-direction: column; align-items: center; }
 .auth-brand { display: inline-flex; margin-bottom: 26px; text-decoration: none; }
 .auth-card {

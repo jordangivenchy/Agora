@@ -26,7 +26,6 @@ import "@/components/home-sidebar.css";
 /* Client-only like on the profile route, so mvp-home.css (imported
    inside the sidebar) stays wrapped in its layer. */
 const HomeSidebar = dynamic(() => import("@/components/HomeSidebar"), { ssr: false });
-const Starfield = dynamic(() => import("@/components/Starfield"), { ssr: false });
 
 /* Which sidebar item the address belongs to. */
 function activeFor(pathname: string | null): HomeNavId | null {
@@ -55,7 +54,8 @@ export default function SiteChrome({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen site-chrome" style={{ background: "#000", fontFamily: "'DM Sans', sans-serif" }}>
-      <Starfield />
+      {/* No stars behind the pages (Jordan, 2026-12-08: "remove stars
+          completely"): black, as the cards on it are. */}
       <SiteNavbar />
       <GlobalActions />
       <QueueDock />
@@ -67,8 +67,8 @@ export default function SiteChrome({ children }: { children: ReactNode }) {
       </div>
 
       {/* .nav is position:fixed (60px), so the page content starts below
-          it; relative + z-1 lifts it above the starfield canvas (same
-          stacking the homepage's .main uses). */}
+          it; relative + z-1 keeps the stacking the homepage's .main uses
+          (it once lifted the page over a starfield canvas). */}
       <div className="site-chrome-content" style={{ paddingTop: "var(--nav-height, 60px)", position: "relative", zIndex: 1 }}>
         {children}
       </div>

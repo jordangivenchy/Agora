@@ -6,10 +6,10 @@
    — before any bundle, before hydration — so the sky is already
    turning while the app loads, with the AS mark arriving after most
    of a second of it. The app is ready once the effect runs; from then
-   on the splash stays only to reach its floor, then settles into the
-   page: its stars become the page's starfield where they stand
-   (lib/skySplash.ts, Starfield.tsx) and the splash fades over them
-   rather than to black. Every later
+   on the splash stays only to reach its floor, then its sky holds still
+   where it stands (lib/skySplash.ts) and the splash fades to the page's
+   black ground — the pages have no stars of their own since 2026-12-08.
+   Every later
    full load in the session skips it: the starter hides the node at
    parse time and nothing waits (a full-load link shows the thin bar
    at the top instead, lib/skySplash.ts). Client-side navigations never
@@ -48,10 +48,10 @@ export default function BootSplash() {
     const t0 = window.__agoraSkySession?.start ?? Number(el.dataset.t0) ?? performance.now();
     let fade = 0;
     const hold = window.setTimeout(() => {
-      /* The sky settles into the page's starfield (Starfield.tsx takes
-         the stars where they stand) and the splash fades over it — or,
-         while the home page's first-load wait still carries the sky
-         beneath, the wait settles it when it ends (lib/skySplash.ts). */
+      /* The sky holds still where it stands and the splash fades to the
+         page — or, while the home page's first-load wait still carries
+         the sky beneath, the wait settles it when it ends
+         (lib/skySplash.ts). */
       window.__agoraSkyLeaving?.();
       el.classList.add("is-done");
       fade = window.setTimeout(() => { el.style.display = "none"; }, FADE_MS);

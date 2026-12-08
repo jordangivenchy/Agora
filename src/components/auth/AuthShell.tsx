@@ -1,14 +1,12 @@
 "use client";
 
 /* The frame the sign-in flows share — login, welcome, the beta door,
-   forgot and reset password: the site's ground with its starfield, the
-   wordmark, one solid near-black card, and whatever links sit beneath
+   forgot and reset password: the site's black ground, the wordmark, one solid near-black card, and whatever links sit beneath
    it. The pieces inside (titles, labels, fields, the yellow pill) are
    the classes in app/auth.css: the app's own controls, the app's own
    colours. */
 
 import type { ReactNode } from "react";
-import Starfield from "@/components/Starfield";
 import Wordmark from "@/components/Wordmark";
 import "@/app/auth.css";
 
@@ -27,7 +25,6 @@ export default function AuthShell({
 }) {
   return (
     <div className="auth-shell">
-      <Starfield />
       <main className="auth-main" style={{ maxWidth: width }}>
         {brandHref ? (
           <a href={brandHref} className="auth-brand" aria-label="AgoraSphere"><Wordmark size={24} /></a>
