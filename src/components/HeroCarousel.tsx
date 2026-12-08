@@ -20,7 +20,12 @@
    slide opens the News page with that story lit (?story=); desktop has
    the side panel's buttons instead. "Queue a discussion" raises
    agora:queue-headline for the page, which answers with
-   agora:hero-queue-state. */
+   agora:hero-queue-state.
+
+   While the stories are on their way the strip's place is held by a
+   grey stand-in of the same size (HeroSkeleton: the slide, the dots,
+   the headline row), so the page under it doesn't drop when they land.
+   The home page draws the same stand-in until this mounts. */
 
 import {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
@@ -35,6 +40,7 @@ import { roomPath } from "@/lib/urls";
 import { enterRoom } from "@/lib/enterRoom";
 import NewsTicker, { type TickerStory } from "./NewsTicker";
 import VerifiedMark from "@/components/VerifiedMark";
+import "@/components/community/post-list.css";
 
 /** A live room as the page's data pass shapes it (the shell's keys). */
 export type HeroRoom = {
@@ -116,12 +122,51 @@ function leaveTo(url: string) {
   requestAnimationFrame(() => { window.location.href = url; });
 }
 
+/* The strip's stand-in while the stories load: the slide (its picture,
+   and on wide screens the side panel's lines and two buttons), the dots
+   and the headline row, at their real sizes (mvp-home.css, .hero-sk). */
+export function HeroSkeleton() {
+  return (
+    <section className="carousel-section hero-sk" role="status" aria-label="Loading the news">
+      <div className="carousel-frame">
+        <div className="carousel-stage" aria-hidden="true">
+          <span className="post-sk hero-sk-picture" />
+          <span className="hero-sk-panel">
+            <span className="post-sk post-sk-line" style={{ width: "60%" }} />
+            <span className="post-sk post-sk-line" style={{ width: "92%" }} />
+            <span className="post-sk post-sk-line" style={{ width: "85%" }} />
+            <span className="post-sk post-sk-line" style={{ width: "70%" }} />
+            <span className="post-sk hero-sk-btn" style={{ width: 110 }} />
+            <span className="post-sk hero-sk-btn" style={{ width: 150 }} />
+          </span>
+        </div>
+      </div>
+      <div className="carousel-dots" aria-hidden="true">
+        <span className="post-sk hero-sk-dot" />
+        <span className="post-sk hero-sk-dot" />
+        <span className="post-sk hero-sk-dot" />
+      </div>
+      <TickerSkeleton />
+    </section>
+  );
+}
+
+/* The headline row's stand-in: pills as tall as NewsTicker's. */
+function TickerSkeleton() {
+  return (
+    <div className="hero-sk-ticker" aria-hidden="true">
+      {[420, 360, 480, 330, 400].map((w, i) => <span key={i} className="post-sk" style={{ width: w }} />)}
+    </div>
+  );
+}
+
 export default function HeroCarousel({ container, rooms }: {
   container: HTMLElement | null;
   rooms: HeroRoom[];
 }) {
   const [news, setNews] = useState<NewsStory[]>([]);
   const [ticker, setTicker] = useState<TickerStory[]>([]);
+  const [settled, setSettled] = useState(false);
   const [broken, setBroken] = useState<Record<string, true>>({});
   const [phone, setPhone] = useState(false);
   const [cur, setCur] = useState(0);
@@ -144,7 +189,10 @@ export default function HeroCarousel({ container, rooms }: {
         setTicker(lesser.length ? lesser : all);
       })
       .catch(() => { /* no feed: the strip stays rooms-only */ })
-      .finally(() => { window.dispatchEvent(new Event("agora:hero-settled")); });
+      .finally(() => {
+        if (alive) setSettled(true);
+        window.dispatchEvent(new Event("agora:hero-settled"));
+      });
     return () => { alive = false; };
   }, []);
 
@@ -334,6 +382,8 @@ export default function HeroCarousel({ container, rooms }: {
   };
 
   if (!container) return null;
+  /* Nothing to show yet and the stories still coming: hold the place. */
+  if (!settled && N === 0) return createPortal(<HeroSkeleton />, container);
 
   const strip: { slide: Slide; i: number; clone?: string }[] = N > 1
     ? [
@@ -413,7 +463,7 @@ export default function HeroCarousel({ container, rooms }: {
           />
         ))}
       </div>
-      <NewsTicker stories={ticker} />
+      {settled ? <NewsTicker stories={ticker} /> : <TickerSkeleton />}
     </section>,
     container,
   );

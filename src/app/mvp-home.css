@@ -698,6 +698,32 @@ body {
 /* ─── CAROUSEL ─── */
 .carousel-section { margin-bottom: 18px; }
 
+/* The strip's stand-in while the stories load (HeroCarousel.tsx,
+   HeroSkeleton): the stage at its own height, the picture where a
+   slide's picture goes, the news panel's 250px column with a few lines
+   and two buttons (it goes where the real panel goes, at 900px), dots
+   and a headline row as tall as the ticker's pills. Grey pulses
+   (.post-sk, post-list.css), like every list's loading rows. */
+.hero-sk .carousel-stage { justify-content: flex-start; align-items: stretch; }
+.hero-sk-picture { flex: 1 1 auto; min-width: 0; border-radius: 0; }
+.hero-sk-panel {
+  flex: 0 0 250px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 22px 20px 22px 22px;
+  border-left: 0.5px solid #2e2e38;
+}
+.hero-sk-panel .post-sk-line { height: 11px; }
+.hero-sk-btn { height: 34px; border-radius: 999px; margin-top: 8px; }
+.hero-sk-dot { width: 6px; height: 6px; border-radius: 50%; }
+.hero-sk-ticker { display: flex; gap: 10px; margin-top: 14px; overflow: hidden; }
+.hero-sk-ticker .post-sk { flex-shrink: 0; height: 35px; border-radius: 100px; }
+@media (max-width: 900px) {
+  .hero-sk-panel { display: none; }
+}
+
 /* A note from the team, under the hero (components/TeamNote.tsx): one
    quiet row — who, two sentences, a link — in none of the product's
    yellow. */

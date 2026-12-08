@@ -17,7 +17,7 @@ import { sessionUser } from "@/lib/session";
 import { fetchFeatured, fetchHeroRooms, fetchNavUser, type FeaturedNote, type HomeInitial } from "@/lib/homeData";
 import LoadingScreen from "@/components/LoadingScreen";
 import TopicsHome from "@/components/TopicsHome";
-import HeroCarousel, { type HeroRoom } from "@/components/HeroCarousel";
+import HeroCarousel, { HeroSkeleton, type HeroRoom } from "@/components/HeroCarousel";
 import TeamNote from "@/components/TeamNote";
 import KeyboardGuard from "@/components/KeyboardGuard";
 import { requestCreate } from "@/components/GlobalActions";
@@ -152,6 +152,9 @@ export default function HomePage({ initial }: { initial: HomeInitial }) {
       {/* The chrome already leaves room for the navbar; .main's own top margin would double it. */}
       <main className="main" style={{ marginTop: 0 }}>
         <div id="homeFeed">
+          {/* Until the carousel mounts (the server's HTML, before it
+              hydrates) its place is held, so the page doesn't drop. */}
+          {!carouselHost && <HeroSkeleton />}
           <div id="carouselHost" ref={setCarouselHost} />
           {/* The team's note is a strip, not a slide: the hero is for
               rooms and the news (components/TeamNote.tsx). */}

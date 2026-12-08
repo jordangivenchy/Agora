@@ -26,7 +26,11 @@
   max-height: calc(100vh - var(--nav-height, 60px) - var(--page-top, 28px) - 12px);
   overflow-y: auto;
   min-width: 0;
-  padding-bottom: 12px;
+  /* Room inside the scroll box for a card's hover backdrop, which reaches
+     8px past the card (globals.css .rp-card-link): the box would clip it.
+     The negative margin keeps the cards where they were. */
+  padding: 8px 8px 12px;
+  margin: -8px -8px 0;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
 }

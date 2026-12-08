@@ -13,6 +13,8 @@ import { countReplays, fetchReplays, fieldLabel, REPLAY_FIELDS } from "@/lib/rep
 import { replayPath } from "@/lib/urls";
 import { fmtAgo, fmtViews, replayLength } from "@/lib/duration";
 import VerifiedMark from "@/components/VerifiedMark";
+// The video cards' hover (shared with VideoCard).
+import "@/components/video-card.css";
 import { displayName } from "@/lib/names";
 
 const PER_PAGE = 24;

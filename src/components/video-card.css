@@ -7,6 +7,29 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 18px 16px;
 }
+/* Hover, as YouTube does it: a grey rounded backdrop comes up behind
+   the whole card (picture, title and lines), reaching a little past its
+   edges, so the card under the pointer is unmistakable ("too subtle",
+   Jordan, 2026-12-08: a lighter thumbnail edge was all it had). Every
+   video card (.rp-card-link: these and the /replays page's). Drawn
+   behind the card's content (isolation keeps it above the page's black)
+   and outside its box, so nothing moves. Pointer devices only: a tap
+   on a phone would leave it stuck on. */
+.rp-card-link { position: relative; isolation: isolate; }
+.rp-card-link::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  z-index: -1;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.1);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .rp-card-link:hover::before { opacity: 1; }
+}
 .vc-card .rp-motion { font-size: 15px; }
 .vc-card:focus-visible { outline: 2px solid #ffb700; outline-offset: 4px; border-radius: 10px; }
 .vc-community { color: #8b8b94; }
