@@ -1,8 +1,14 @@
 /* Your feed, as the site's page: All, Following, My communities,
    Popular; the live rooms across the top; then the stream — posts,
    reposts, comments, replays and what's coming up — with why each is
-   here. A guest gets the way in. */
-import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
+   here. A guest gets the way in.
+
+   Big, one to a row (Jordan, 2026-12-06: "large thumbnails and single
+   tile user posts larger tile larger thumbnails"): a replay or a room
+   coming up is a full-width 16:9 picture with its host under it, as
+   Trending's are, and a post is the large tile (postCard.tsx). */
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { FlatList, Image, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "../../src/pressable";
 import { Img } from "../../src/img";
@@ -10,7 +16,7 @@ import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { supabase } from "../../src/supabase";
 import { useSession } from "../../src/session";
-import { FEED_FILTERS, fetchFeed, fetchSuggestions, whenLabel, type FeedFilter, type FeedItem, type FeedRoom, type Suggestion } from "../../src/feed";
+import { FEED_FILTERS, FEED_PAGE, fetchFeed, fetchSuggestions, whenLabel, type FeedFilter, type FeedItem, type FeedRoom, type Suggestion } from "../../src/feed";
 import { setFollowing } from "../../src/profile";
 import { timeAgo, votePost, type PostRow } from "../../src/communities";
 import { PostCard, META } from "../../src/postCard";
@@ -26,31 +32,88 @@ import { Avatar } from "../../src/avatar";
 import { HomeHeader } from "../../src/header";
 import { same, useFocusRefresh } from "../../src/refresh";
 import { colors, fonts } from "../../src/theme";
-import { Note } from "../../src/ui";
+import { MoreButton, Note } from "../../src/ui";
 import { lazyTab } from "../../src/tabBar";
 import { TrendingList } from "../../src/trendingList";
-import { felt } from "../../src/haptics";
 
 const card = { backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline, borderRadius: 14 } as const;
 
-/* The page's title is its switch: "Your feed" and "Trending" side by
-   side, the one you're on in full and underlined in yellow, the other
-   waiting, faint. Trending used to be a tab of its own; the bar became
-   Apple's and holds five things, and what's trending is the other half
-   of "what should I look at", so it lives here. */
+/* The page's switch, a tab bar as X's "For you / Following" is: "Your
+   feed" and "Trending" in the middle of each half of the screen, both
+   white (the one you're on in bold), over a faint line the width of the
+   screen, with a yellow line the width of the word sitting on it under
+   the one you're on, sliding across when you switch (Jordan,
+   2026-12-07: both white, centred in the halves, a yellow underline;
+   then "it doesn't look right" at headline size, with the words
+   floating over nothing). Trending used to be a tab of its own; the bar
+   holds five things, and what's trending is the other half of "what
+   should I look at", so it lives here. The lists under it are inset 16
+   a side; the bar reaches past that to the screen's edges, so the
+   halves are the screen's. */
+/* ── Pages of the feed, as the site's "Load more": the next page is
+   everything older than the oldest dated item on screen (past
+   discussions count, or a feed of only those never moved). Live and
+   scheduled rooms ride on the first page only. ── */
+const itemKey = (it: FeedItem) => `${it.kind}:${it.item_id}`;
+const dated = (it: FeedItem) => it.kind !== "live" && it.kind !== "scheduled";
+const oldestOf = (items: FeedItem[]) => items.filter(dated).map((i) => i.created_at).sort()[0] ?? null;
+/** A full page of dated items came back, so there may be more. */
+const fullPage = (rows: FeedItem[]) => rows.filter(dated).length >= FEED_PAGE * 0.8;
+/** The first page fetched again, with what had been loaded below it kept. */
+function withOlder(rows: FeedItem[], prev: FeedItem[] | null): FeedItem[] {
+  const edge = oldestOf(rows);
+  if (!prev || !edge) return rows;
+  const have = new Set(rows.map(itemKey));
+  return [...rows, ...prev.filter((i) => dated(i) && !have.has(itemKey(i)) && i.created_at < edge)];
+}
+
 type FeedView = "feed" | "trending";
+const FEED_VIEWS = [["feed", "Your feed"], ["trending", "Trending"]] as const;
+const SLIDE = { duration: 240, easing: Easing.out(Easing.cubic) };
+/* Where the yellow line was last. A switch swaps the list under the
+   page, and this bar with it (each list has it at its head), so the new
+   bar starts its line where the old one left it and slides over. */
+let lineWas: FeedView | null = null;
 function FeedSwitch({ view, onChange }: { view: FeedView; onChange: (v: FeedView) => void }) {
+  const [barW, setBarW] = useState(0);
+  const [wordW, setWordW] = useState<Record<FeedView, number>>({ feed: 0, trending: 0 });
+  const x = useSharedValue(0);
+  const w = useSharedValue(0);
+  const placed = useRef(false);
+  const measured = barW > 0 && wordW.feed > 0 && wordW.trending > 0;
+  useEffect(() => {
+    if (!measured) return;
+    const half = barW / 2;
+    const spot = (v: FeedView) => ({ x: (v === "feed" ? 0 : half) + (half - wordW[v]) / 2, w: wordW[v] });
+    const to = spot(view);
+    const from = !placed.current && lineWas && lineWas !== view ? spot(lineWas) : null;
+    if (!placed.current && !from) { x.value = to.x; w.value = to.w; }
+    else {
+      if (from) { x.value = from.x; w.value = from.w; }
+      x.value = withTiming(to.x, SLIDE);
+      w.value = withTiming(to.w, SLIDE);
+    }
+    placed.current = true;
+    lineWas = view;
+  }, [measured, view, barW, wordW, x, w]);
+  const line = useAnimatedStyle(() => ({ left: x.value, width: w.value, opacity: w.value > 0 ? 1 : 0 }));
   return (
-    <View accessibilityRole="tablist" style={{ flexDirection: "row", alignItems: "flex-start", gap: 20, marginTop: 8 }}>
-      {([["feed", "Your feed"], ["trending", "Trending"]] as const).map(([id, label]) => {
+    <View
+      accessibilityRole="tablist"
+      onLayout={(e) => setBarW(e.nativeEvent.layout.width)}
+      style={{ flexDirection: "row", marginHorizontal: -16, marginTop: 4, marginBottom: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline }}
+    >
+      {FEED_VIEWS.map(([id, label]) => {
         const on = id === view;
         return (
-          <Pressable key={id} onPress={() => onChange(id)} accessibilityRole="tab" accessibilityState={{ selected: on }} hitSlop={6}>
-            <Text style={{ color: on ? colors.text : colors.faint, fontFamily: fonts.title, fontSize: 24, lineHeight: 36, letterSpacing: -0.3 }}>{label}</Text>
-            <View style={{ height: 3, borderRadius: 2, backgroundColor: on ? colors.yellow : "transparent" }} />
+          <Pressable key={id} onPress={() => onChange(id)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label} style={{ flex: 1, height: 48, alignItems: "center", justifyContent: "center" }}>
+            <View onLayout={(e) => { const lw = e.nativeEvent.layout.width; setWordW((s) => (s[id] === lw ? s : { ...s, [id]: lw })); }}>
+              <Text style={{ color: colors.text, fontFamily: on ? fonts.bold : fonts.medium, fontSize: 17, lineHeight: 22 }}>{label}</Text>
+            </View>
           </Pressable>
         );
       })}
+      <Reanimated.View pointerEvents="none" style={[{ position: "absolute", bottom: -StyleSheet.hairlineWidth, height: 3, borderRadius: 2, backgroundColor: colors.yellow }, line]} />
     </View>
   );
 }
@@ -67,23 +130,66 @@ function Feed() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [followed, setFollowed] = useState<Set<string>>(new Set());
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  /* Which filter the list on screen is, and whether pages below the
+     first have been added to it: a refresh of the same list (a room
+     going live, coming back to the tab) keeps them. */
+  const listFilter = useRef<FeedFilter | null>(null);
+  const deeper = useRef(false);
+  const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
     if (!uid) return;
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const rows = await fetchFeed(supabase, filter, null);
-      setItems(same(rows));
+      if (seq !== loadSeq.current) return;
+      const keep = listFilter.current === filter && deeper.current;
+      listFilter.current = filter;
+      setItems((prev) => same(keep ? withOlder(rows, prev) : rows)(prev));
+      if (!keep) { deeper.current = false; setHasMore(fullPage(rows)); }
       setError(null);
-      if (rows.filter((r) => r.kind !== "live" && r.kind !== "scheduled").length < 5) setSuggestions(same(await fetchSuggestions(supabase, 8)));
+      if (rows.filter(dated).length < 5) setSuggestions(same(await fetchSuggestions(supabase, 8)));
     } catch (e) {
+      if (seq !== loadSeq.current) return;
       setError(e instanceof Error ? e.message : "Couldn't load your feed.");
       setItems((i) => i ?? []);
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [uid, filter]);
   useFocusRefresh(load);
+  /* Another filter loads at once (the focus refresh waits out its few seconds). */
+  const filterWas = useRef(filter);
+  useEffect(() => {
+    if (filterWas.current === filter) return;
+    filterWas.current = filter;
+    void load();
+  }, [filter, load]);
+  /* The next page, as you near the end. */
+  const loadMore = useCallback(async () => {
+    if (!uid || loadingMore || !hasMore || !items) return;
+    const before = oldestOf(items);
+    if (!before) return;
+    const forFilter = filter;
+    setLoadingMore(true);
+    try {
+      const rows = await fetchFeed(supabase, forFilter, before);
+      if (listFilter.current !== forFilter) return;
+      setItems((prev) => {
+        const have = new Set((prev ?? []).map(itemKey));
+        return [...(prev ?? []), ...rows.filter((r) => !have.has(itemKey(r)))];
+      });
+      deeper.current = true;
+      setHasMore(fullPage(rows));
+    } catch {
+      showToast("Couldn't load more — try again.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [uid, loadingMore, hasMore, items, filter]);
   /* Named for this copy of the screen (see Home's). */
   const channelId = useId();
   useEffect(() => {
@@ -130,6 +236,7 @@ function Feed() {
         <View>
           {reason}
           <PostCard
+            large
             post={p}
             showCommunity
             communityArt={{ name: p.community_name, color: p.community_color, avatarUrl: p.community_avatar_url ?? null }}
@@ -150,7 +257,7 @@ function Feed() {
           <Pressable onPress={() => router.push({ pathname: "/posts/[id]", params: { id: c.post_id } })} style={[card, { padding: 14 }]}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
               <Avatar url={c.author.avatar_url} name={c.author.username} size={22} />
-              <Text style={{ color: "#c3c3ce", fontFamily: fonts.semi, fontSize: 12 }} onPress={felt(() => router.push({ pathname: "/u/[username]", params: { username: c.author.username } }))}>@{c.author.username}</Text>
+              <Text style={{ color: "#c3c3ce", fontFamily: fonts.semi, fontSize: 12 }} onPress={() => router.push({ pathname: "/u/[username]", params: { username: c.author.username } })}>@{c.author.username}</Text>
               <VerifiedMark id={c.author.id} username={c.author.username} size={12} style={{ marginLeft: -3 }} />
               <Text style={{ color: "#7f7f89", fontFamily: fonts.body, fontSize: 11.5 }}>· {timeAgo(c.created_at)}</Text>
             </View>
@@ -162,37 +269,37 @@ function Feed() {
     }
     const r = it.payload as FeedRoom;
     const replay = it.kind === "replay";
-    const meta = { color: colors.muted, fontFamily: fonts.body, fontSize: 11.5 } as const;
+    const meta = { color: colors.muted, fontFamily: fonts.body, fontSize: 12 } as const;
+    const img = r.thumbnail_url || r.host?.avatar_url || null;
     return (
-      <View style={{ marginBottom: 12 }}>
+      <View style={{ marginBottom: 20 }}>
         {reason}
-        <Pressable onPress={() => (replay ? router.push({ pathname: "/replay/[id]", params: { id: r.id } }) : router.push({ pathname: "/room/[id]", params: { id: r.id } }))} style={[card, { padding: 12, flexDirection: "row", gap: 12, alignItems: "center" }]}>
-          {/* A past discussion is a video: its picture at 16:9, how long it ran in the corner. */}
-          <View style={{ width: replay ? 112 : 64, height: replay ? 63 : 64, borderRadius: replay ? 10 : 12, overflow: "hidden", backgroundColor: colors.surface2 }}>
-            {(r.thumbnail_url || r.host?.avatar_url) && <Img uri={r.thumbnail_url || r.host?.avatar_url} style={{ width: "100%", height: "100%" }} recyclingKey={r.id} />}
-            {replay && <LengthPill room={r} inset={4} />}
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: replay ? "#c0c0c8" : colors.purple, fontFamily: fonts.extra, fontSize: 10, letterSpacing: 0.6 }}>{replay ? "PAST DISCUSSION" : whenLabel(r.scheduled_start).toUpperCase()}</Text>
-            <Text numberOfLines={2} style={{ color: colors.text, fontFamily: fonts.title, fontSize: 14, marginTop: 3 }}>{r.motion}</Text>
+        <Pressable onPress={() => (replay ? router.push({ pathname: "/replay/[id]", params: { id: r.id } }) : router.push({ pathname: "/room/[id]", params: { id: r.id } }))} style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}>
+          {/* The picture, the full width at 16:9: how long a replay ran in its corner, when a room starts in the other. */}
+          <View style={{ aspectRatio: 16 / 9, borderRadius: 12, overflow: "hidden", backgroundColor: colors.surface2, borderWidth: StyleSheet.hairlineWidth, borderColor: "#3a3a44" }}>
+            {img && <Img uri={img} style={StyleSheet.absoluteFill} recyclingKey={r.id} />}
             {replay ? (
-              <>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 }}>
-                  <Text numberOfLines={1} style={[meta, { flexShrink: 1 }]}>{personName(r.host)}</Text>
-                  <VerifiedMark id={r.host?.id} username={r.host?.username} size={11} />
-                </View>
-                {/* Without its stamps (a room this viewer can't read directly), the feed's own time for it — when it ended — stands in. */}
-                <Text numberOfLines={1} style={[meta, { marginTop: 1 }]}>{viewsAndAgo(r.replay_views, { ...r, ended_at: r.ended_at ?? it.created_at }, !!r.recording_url)}</Text>
-              </>
+              <LengthPill room={r} inset={8} />
             ) : (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 }}>
-                <Text numberOfLines={1} style={[meta, { flexShrink: 1 }]}>{r.community ? r.community.name : personName(r.host)}</Text>
-                {!r.community && <VerifiedMark id={r.host?.id} username={r.host?.username} size={11} />}
-                {!!r.reminder_count && <Text style={meta}>· {r.reminder_count} waiting</Text>}
+              <View style={{ position: "absolute", top: 8, left: 8, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.bg }}>
+                <Text style={{ color: colors.purple, fontFamily: fonts.extra, fontSize: 10.5, letterSpacing: 0.6 }}>{whenLabel(r.scheduled_start).toUpperCase()}</Text>
               </View>
             )}
           </View>
-          {it.kind === "scheduled" && <ReminderBell set={r.am_set} onPress={() => void toggleReminder(r.id)} disabled={reminderBusy === r.id} />}
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
+            <Avatar url={r.host?.avatar_url} name={personName(r.host)} size={36} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={2} style={{ color: colors.text, fontFamily: fonts.semi, fontSize: 15, lineHeight: 20 }}>{r.motion}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 }}>
+                <Text numberOfLines={1} style={[meta, { flexShrink: 1 }]}>{!replay && r.community ? r.community.name : personName(r.host)}</Text>
+                {(replay || !r.community) && <VerifiedMark id={r.host?.id} username={r.host?.username} size={12} />}
+                {!replay && !!r.reminder_count && <Text style={meta}>· {r.reminder_count} waiting</Text>}
+              </View>
+              {/* Without its stamps (a room this viewer can't read directly), the feed's own time for it — when it ended — stands in. */}
+              {replay && <Text numberOfLines={1} style={[meta, { marginTop: 1 }]}>{viewsAndAgo(r.replay_views, { ...r, ended_at: r.ended_at ?? it.created_at }, !!r.recording_url)}</Text>}
+            </View>
+            {it.kind === "scheduled" && <ReminderBell set={r.am_set} onPress={() => void toggleReminder(r.id)} disabled={reminderBusy === r.id} />}
+          </View>
         </Pressable>
       </View>
     );
@@ -212,8 +319,11 @@ function Feed() {
       <HomeHeader />
       <FlatList
         data={uid ? stream : []}
-        keyExtractor={(it) => `${it.kind}:${it.item_id}`}
+        keyExtractor={itemKey}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 120 }}
+        onEndReached={() => void loadMore()}
+        onEndReachedThreshold={0.8}
+        ListFooterComponent={uid && hasMore && stream.length > 0 ? <MoreButton loading={loadingMore} onPress={() => void loadMore()} /> : null}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} tintColor={colors.yellow} />}
         ListHeaderComponent={
           <View>
@@ -244,8 +354,8 @@ function Feed() {
                 </View>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}>
                   {live.map((it) => it.kind === "live" && (
-                    <View key={it.item_id} style={{ width: 168 }}>
-                      <RoomSquare room={it.payload} onPress={() => router.push({ pathname: "/room/[id]", params: { id: it.payload.id } })} />
+                    <View key={it.item_id} style={{ width: 220 }}>
+                      <RoomSquare room={it.payload} size={220} onPress={() => router.push({ pathname: "/room/[id]", params: { id: it.payload.id } })} />
                       <Text numberOfLines={1} style={{ color: "rgba(238,238,245,0.5)", fontFamily: fonts.body, fontSize: 10, marginTop: 4 }}>{it.reason}</Text>
                     </View>
                   ))}

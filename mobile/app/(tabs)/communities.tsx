@@ -2,14 +2,14 @@
    under Best / New / Top, then the rail — find a community, yours, the
    ones to discover, and the live and scheduled discussions your
    communities host. Communities you blocked stay out of all of it. */
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 import { Pressable } from "../../src/pressable";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { supabase } from "../../src/supabase";
 import { useSession } from "../../src/session";
-import { fetchCommunities, fetchPosts, setFavorite, toggleJoin, votePost, type Community, type PostRow, type PostSort } from "../../src/communities";
+import { fetchCommunities, setFavorite, toggleJoin, votePost, type Community, type PostRow, type PostSort } from "../../src/communities";
 import { CARD, CommunityTile, META, PostCard, SortChips } from "../../src/postCard";
 import { HomeHeader } from "../../src/header";
 import { same, useFocusRefresh } from "../../src/refresh";
@@ -17,9 +17,9 @@ import { fetchCommunityRooms, type CommunityRoom } from "../../src/communityAdmi
 import { ApplySheet } from "../../src/communitySheets";
 import { ReminderBell, useReminders } from "../../src/reminders";
 import { showToast } from "../../src/toast";
-import { useCreate } from "../../src/create";
 import { colors, fonts } from "../../src/theme";
-import { Note } from "../../src/ui";
+import { MoreButton, Note } from "../../src/ui";
+import { usePostPages } from "../../src/postPages";
 import { lazyTab } from "../../src/tabBar";
 
 const SORTS: { key: PostSort; label: string }[] = [{ key: "best", label: "Best" }, { key: "new", label: "New" }, { key: "top", label: "Top" }];
@@ -36,11 +36,12 @@ function Communities() {
   const [query, setQuery] = useState("");
   const [rooms, setRooms] = useState<CommunityRoom[]>([]);
   const [applyFor, setApplyFor] = useState<Community | null>(null);
-  const { openCommunity } = useCreate();
 
+  const pages = usePostPages(null, sort, setPosts);
+  const { fetchFirst } = pages;
   const load = useCallback(async () => {
     try {
-      const [cs, ps] = await Promise.all([fetchCommunities(supabase, uid), fetchPosts(supabase, { community: null, sort })]);
+      const [cs, ps] = await Promise.all([fetchCommunities(supabase, uid), fetchFirst()]);
       setCommunities(same(cs));
       setPosts(same(ps));
       setError(null);
@@ -50,8 +51,15 @@ function Communities() {
     } finally {
       setLoading(false);
     }
-  }, [uid, sort]);
+  }, [uid, fetchFirst]);
   useFocusRefresh(load);
+  /* Another sort loads at once (the focus refresh waits out its few seconds). */
+  const sortWas = useRef(sort);
+  useEffect(() => {
+    if (sortWas.current === sort) return;
+    sortWas.current = sort;
+    void load();
+  }, [sort, load]);
 
   const needSignIn = () => { router.push("/sign-in"); };
 
@@ -147,9 +155,7 @@ function Communities() {
                 <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 22, letterSpacing: -0.3 }}>Communities</Text>
                 <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12.5, marginTop: 4 }}>Communities for your school, team, or topic</Text>
               </View>
-              <Pressable onPress={() => openCommunity()} accessibilityLabel="New community" style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? "#ffc22e" : colors.yellow, alignItems: "center", justifyContent: "center" })}>
-                <Ionicons name="add" size={26} color={colors.ink} />
-              </Pressable>
+              {/* No + here: a new community starts from the tab bar's +, in the Create menu (Jordan, 2026-12-06). */}
             </View>
             <View style={{ marginTop: 14, marginBottom: 12 }}>
               <SortChips value={sort} options={SORTS} onChange={setSort} />
@@ -184,6 +190,7 @@ function Communities() {
         }
         ListFooterComponent={
           <View style={{ marginTop: 16 }}>
+            {pages.hasMore && visiblePosts.length > 0 && <MoreButton loading={pages.loadingMore} onPress={() => void pages.loadMore(posts.length)} />}
             {communities.length > 3 && (
               <TextInput
                 value={query}

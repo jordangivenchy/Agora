@@ -1,19 +1,28 @@
-/* The settings page's building blocks, as the site draws them: a card
-   with a title and a line under it, a row with a switch, the dark
-   field, the blue and the ghost buttons, an ok/error line. */
-import type { ReactNode } from "react";
-import { StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
+/* The settings page's building blocks (Settings, and a community's
+   moderation page), drawn as the app's create sheets are (sheetParts.tsx;
+   Jordan, 2026-12-06: "make the settings page match too"): a card is a
+   sentence-case label with a quiet line under it, over one filled
+   rounded panel; a row with the yellow switch; a dark field inside the
+   panel, lit at the edge while typing; solid pill buttons (yellow for
+   the main thing, dark for the lesser, red words for what can't be
+   undone); an ok/error line. */
+import { useState, type ReactNode } from "react";
+import { Text, TextInput, View, type TextInputProps } from "react-native";
 import { Pressable } from "./pressable";
 import { colors, fonts } from "./theme";
+import { DIM, FIELD, FOCUS_EDGE, INK, Knob, LABEL, SHEET, TEXT } from "./sheetParts";
+
+/** A line between rows inside a panel. */
+export const ROW_LINE = "rgba(255,255,255,0.05)";
 
 export function SectionCard({ title, sub, children, danger }: { title: string; sub?: string; children?: ReactNode; danger?: boolean }) {
   return (
-    <View style={{ backgroundColor: "#121218", borderWidth: StyleSheet.hairlineWidth, borderColor: danger ? "#5a2a2a" : colors.border, borderRadius: 12, marginBottom: 14, overflow: "hidden" }}>
-      <View style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 }}>
-        <Text style={{ color: danger ? "#fca5a5" : colors.text, fontFamily: fonts.title, fontSize: 14 }}>{title}</Text>
-        {!!sub && <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 11.5, lineHeight: 16, marginTop: 3 }}>{sub}</Text>}
+    <View style={{ marginBottom: 24 }}>
+      <View style={{ paddingHorizontal: 4, marginBottom: 10 }}>
+        <Text style={{ color: danger ? "#fca5a5" : LABEL, fontFamily: fonts.semi, fontSize: 15 }}>{title}</Text>
+        {!!sub && <Text style={{ color: DIM, fontFamily: fonts.body, fontSize: 12.5, lineHeight: 17, marginTop: 3 }}>{sub}</Text>}
       </View>
-      <View style={{ paddingBottom: 6 }}>{children}</View>
+      <View style={{ backgroundColor: FIELD, borderRadius: 14, overflow: "hidden", paddingVertical: 4 }}>{children}</View>
     </View>
   );
 }
@@ -25,50 +34,50 @@ export function Toggle({ on, disabled, onChange, label, sub }: { on: boolean; di
       disabled={disabled}
       accessibilityRole="switch"
       accessibilityState={{ checked: on, disabled }}
-      style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16, paddingHorizontal: 16, paddingVertical: 12, opacity: disabled ? 0.5 : 1 }}
+      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16, paddingHorizontal: 16, paddingVertical: 13, opacity: disabled ? 0.5 : 1, backgroundColor: pressed && !disabled ? "#1b1b21" : "transparent" })}
     >
       <View style={{ flex: 1 }}>
-        <Text style={{ color: colors.text, fontFamily: fonts.body, fontSize: 13.5 }}>{label}</Text>
-        {!!sub && <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 11.5, lineHeight: 15, marginTop: 2 }}>{sub}</Text>}
+        <Text style={{ color: TEXT, fontFamily: fonts.medium, fontSize: 15 }}>{label}</Text>
+        {!!sub && <Text style={{ color: DIM, fontFamily: fonts.body, fontSize: 12.5, lineHeight: 17, marginTop: 2 }}>{sub}</Text>}
       </View>
-      <View style={{ width: 36, height: 20, borderRadius: 99, backgroundColor: on ? "#1d9e75" : "#3a3a42", justifyContent: "center" }}>
-        <View style={{ position: "absolute", top: 3, left: on ? 19 : 3, width: 14, height: 14, borderRadius: 7, backgroundColor: "#fff" }} />
-      </View>
+      <Knob on={on} />
     </Pressable>
   );
 }
 
 export function Input(props: TextInputProps) {
+  const [focused, setFocused] = useState(false);
   return (
     <TextInput
-      placeholderTextColor={colors.faint}
+      placeholderTextColor={DIM}
       {...props}
-      style={[{ backgroundColor: "#0a0a0e", borderWidth: StyleSheet.hairlineWidth, borderColor: "#34343c", borderRadius: 9, color: colors.text, fontFamily: fonts.body, fontSize: 14, paddingHorizontal: 12, paddingVertical: 10, minHeight: 40 }, props.style]}
+      onFocus={(e) => { setFocused(true); props.onFocus?.(e); }}
+      onBlur={(e) => { setFocused(false); props.onBlur?.(e); }}
+      style={[{ backgroundColor: SHEET, borderWidth: 1, borderColor: focused ? FOCUS_EDGE : "transparent", borderRadius: 12, color: TEXT, fontFamily: fonts.body, fontSize: 15, paddingHorizontal: 14, paddingVertical: 12, minHeight: 48 }, props.style]}
     />
   );
 }
 
 export function Btn({ label, onPress, kind = "primary", disabled, style }: { label: string; onPress: () => void; kind?: "primary" | "ghost" | "danger"; disabled?: boolean; style?: object }) {
-  /* One solid button, as the site's settings draw theirs (.stg-btn): what
-     kind it is shows in the words — red for what can't be undone, quieter
-     for the lesser choice — never in a colour washed behind them. Off, it
-     is a darker tile with dim words, not a faded one. */
-  const ghost = kind === "ghost";
-  const color = disabled ? "#5d5d66" : kind === "danger" ? "#ff6b61" : ghost ? "#c0c0c8" : "#f5f5f0";
-  const rest = ghost ? "transparent" : disabled ? "#141418" : "#1c1c22";
-  const border = ghost ? "#3a3a42" : disabled ? "#26262e" : "#33333c";
+  /* Solid pills, as the sheets' buttons are: yellow for the main thing,
+     dark for the lesser choice, red words on dark for what can't be
+     undone. Off, a darker pill with dim words, never a faded one. */
+  const primary = kind === "primary";
+  const color = disabled ? colors.offInk : primary ? INK : kind === "danger" ? "#ff6b61" : TEXT;
+  const rest = disabled ? colors.off : primary ? colors.yellow : "#24242b";
+  const down = primary ? "#ffc22e" : "#2e2e36";
   return (
-    <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [{ alignSelf: "flex-start", backgroundColor: pressed && !disabled ? "#26262e" : rest, borderWidth: StyleSheet.hairlineWidth, borderColor: border, borderRadius: 9, paddingHorizontal: 16, paddingVertical: 9 }, style]}>
-      <Text style={{ color, fontFamily: fonts.semi, fontSize: 12.5 }}>{label}</Text>
+    <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [{ alignSelf: "flex-start", minHeight: 40, justifyContent: "center", backgroundColor: pressed && !disabled ? down : rest, borderRadius: 20, paddingHorizontal: 18, paddingVertical: 9 }, style]}>
+      <Text style={{ color, fontFamily: fonts.semi, fontSize: 14 }}>{label}</Text>
     </Pressable>
   );
 }
 
 export function Msg({ msg }: { msg: { kind: "ok" | "err"; text: string } | null }) {
   if (!msg) return null;
-  return <Text style={{ color: msg.kind === "ok" ? "#97c459" : "#fca5a5", fontFamily: fonts.body, fontSize: 12, lineHeight: 17 }}>{msg.text}</Text>;
+  return <Text style={{ color: msg.kind === "ok" ? "#97c459" : "#fca5a5", fontFamily: fonts.body, fontSize: 13, lineHeight: 18 }}>{msg.text}</Text>;
 }
 
 export function Pad({ children }: { children: ReactNode }) {
-  return <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, gap: 10 }}>{children}</View>;
+  return <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, gap: 12 }}>{children}</View>;
 }

@@ -9,7 +9,6 @@ import { fetchBoard, fetchFeatured, fetchHeroRooms, fetchNews, type BoardRoom, t
 import { HomeHeader } from "../../src/header";
 import { same, useFocusRefresh } from "../../src/refresh";
 import { HeroCarousel } from "../../src/hero";
-import { NewsTicker } from "../../src/ticker";
 import { TeamNote } from "../../src/teamNote";
 import { TopicBoard } from "../../src/board";
 import { Starfield } from "../../src/starfield";
@@ -32,11 +31,13 @@ export default function Home() {
   const [topics, setTopics] = useState<TopicRow[]>([]);
   const [rooms, setRooms] = useState<BoardRoom[]>([]);
   const [refreshing, setRefreshing] = useState(false);
-  const [tickerIn, setTickerIn] = useState(false);
   const token = session?.access_token ?? null;
-  const [heroNews, tickerNews] = useMemo(() => {
+  /* The hero takes the major stories (else the first few). The rolling
+     strip of the rest under it is gone from the app (Jordan, 2026-12-07:
+     "remove the news ticker off mobile"); the News tab has them all. */
+  const heroNews = useMemo(() => {
     const majors = news.filter((s) => s.major);
-    return majors.length ? [majors.slice(0, HERO_NEWS), news.filter((s) => !s.major)] : [news.slice(0, HERO_NEWS), news.slice(HERO_NEWS)];
+    return majors.length ? majors.slice(0, HERO_NEWS) : news.slice(0, HERO_NEWS);
   }, [news]);
 
   /* The opening sky (boot.tsx) waits, briefly, for the first load, so
@@ -61,13 +62,11 @@ export default function Home() {
   const load = useCallback(async () => {
     try {
       const [n, p, h, b] = await Promise.all([fetchNews({ token, pass }), fetchFeatured(supabase), fetchHeroRooms(supabase), fetchBoard(supabase)]);
-      /* A frame apiece for the hero, the strip and the board: one mount of
-         all three stalled the opening sky for a few frames. */
+      /* A frame apiece for the hero and the board: one mount of both
+         stalled the opening sky for a few frames. */
       setNews(same(n));
       setPosts(same(p));
       setHeroRooms(same(h));
-      await nextFrame();
-      setTickerIn(true);
       await nextFrame();
       setTopics(same(b.topics));
       setRooms(same(b.rooms));
@@ -112,7 +111,6 @@ export default function Home() {
       <ScrollView contentContainerStyle={{ paddingBottom: 110 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.yellow} />}>
         <Starfield width={width} height={1100} />
         <HeroCarousel rooms={heroRooms} news={heroNews} onSettled={onHeroSettled} />
-        <NewsTicker stories={tickerIn ? tickerNews : []} />
         {/* The team's note is a strip, not a slide: the hero is for rooms and the news. */}
         <TeamNote posts={posts} />
         <TopicBoard topics={topics} rooms={rooms} onQueue={(t) => (t.am_queued || isQueued(t.id) ? void leaveQueue(t.id) : openQueue({ id: t.id, question: t.question, topicKey: t.topic_key, queueCount: t.queue_count, proCount: t.pro_count, conCount: t.con_count }))} />

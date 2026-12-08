@@ -4,7 +4,7 @@
    Post to community; the host's card with the friend button; more
    clips — this discussion's first, then the most watched. */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Linking, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Pressable } from "../../src/pressable";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -13,7 +13,7 @@ import { useEvent } from "expo";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { supabase } from "../../src/supabase";
 import { useSession } from "../../src/session";
-import { SITE, apiFetch } from "../../src/api";
+import { SITE } from "../../src/api";
 import { agoLong, bumpClipView, fetchClip, fetchClips, formatClipDuration, formatViews, type ClipRow, type ClipTileData } from "../../src/clips";
 import { ClipTile } from "../../src/clipTile";
 import { Avatar } from "../../src/avatar";
@@ -25,6 +25,7 @@ import { LoadingScreen } from "../../src/sky";
 import { showToast } from "../../src/toast";
 import { colors, fonts } from "../../src/theme";
 import { FloatingBack } from "../../src/floatingBack";
+import { usePullToLeave } from "../../src/pullToLeave";
 
 type HostCard = { is_following: boolean; is_followed_by: boolean; last: { status: string; at: string } | null };
 
@@ -33,13 +34,14 @@ export default function ClipPage() {
   const clipId = typeof id === "string" ? id : "";
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { session, pass } = useSession();
+  const { session } = useSession();
   const viewerId = session?.user.id ?? null;
   const { openPost } = useCreate();
   const [clip, setClip] = useState<ClipRow | null | undefined>(undefined);
   const [more, setMore] = useState<ClipTileData[]>([]);
   const [hostCard, setHostCard] = useState<HostCard | null>(null);
   const [followBusy, setFollowBusy] = useState(false);
+  const pull = usePullToLeave();
 
   useEffect(() => {
     let on = true;
@@ -86,26 +88,6 @@ export default function ClipPage() {
   const replay = () => { if (range) player.currentTime = range.start; player.play(); };
 
   const share = () => void Share.share({ message: clip?.title || "Clip", url: `${SITE}/clips/${clipId}` }).catch(() => undefined);
-  /* The upright cut, for the apps that only take portrait. The file is
-     rendered once and kept, so this is a wait the first time and a link
-     every time after. Opening it hands the file to Safari, which saves
-     it to Files — TikTok picks it up from there. (Straight to Photos
-     wants expo-media-library, and another native build.) */
-  const [vertBusy, setVertBusy] = useState(false);
-  const forVertical = async () => {
-    if (!clip || vertBusy) return;
-    setVertBusy(true);
-    try {
-      const res = await apiFetch(`/api/clips/${clip.id}/export`, { token: session?.access_token, pass }, { method: "POST" });
-      const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
-      if (!res.ok || !body.url) throw new Error(body.error || "no file");
-      await Linking.openURL(body.url);
-    } catch {
-      showToast("Couldn't make the file — try again.");
-    } finally {
-      setVertBusy(false);
-    }
-  };
   const toggleFollow = async () => {
     if (!host || followBusy) return;
     if (!viewerId) { router.push("/sign-in"); return; }
@@ -140,7 +122,7 @@ export default function ClipPage() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Stack.Screen options={{ headerShown: false }} />
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 40 }} scrollEventThrottle={16} {...pull}>
         <View style={{ width, aspectRatio: 16 / 9, backgroundColor: "#000" }}>
           {src ? (
             <VideoView player={player} style={StyleSheet.absoluteFill} nativeControls allowsPictureInPicture fullscreenOptions={{ enable: true }} contentFit="contain" />
@@ -175,7 +157,6 @@ export default function ClipPage() {
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
             {fullVideo && pill(live ? "Join live" : "Watch full video", live ? "flash-outline" : "play-outline", () => router.push(fullVideo))}
             {pill("Share", "link-outline", share, true)}
-            {pill(vertBusy ? "Rendering…" : "For TikTok", "crop-outline", () => void forVertical())}
             {pill("Post to community", "chatbox-outline", () => openPost({ clip: { id: clip.id, title: clip.title || "Clip", duration: formatClipDuration(clip.duration_seconds) } }))}
           </View>
           {clip.room && host && (

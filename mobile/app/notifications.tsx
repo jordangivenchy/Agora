@@ -9,27 +9,20 @@ import { Stack, router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { supabase } from "../src/supabase";
 import { useSession } from "../src/session";
-import { actorLabel, bumpUnread, dayLabel, fetchNotifications, markAllRead, markRead, matchesFilter, notifDetail, notifIcon, notifTarget, notifText, timeAgo, NOTIF_FILTERS, NOTIF_PAGE, type NotifFilter, type NotifRow } from "../src/notifications";
+import { actorLabel, bumpUnread, dayLabel, fetchNotifications, markAllRead, matchesFilter, notifDetail, notifIcon, openNotification, timeAgo, NOTIF_FILTERS, NOTIF_PAGE, type NotifFilter, type NotifRow } from "../src/notifications";
+import { ActorText } from "../src/notificationPopups";
 import { Avatar } from "../src/avatar";
-import { VerifiedMark } from "../src/verifiedMark";
 import { LoadingLine } from "../src/sky";
 import { showToast } from "../src/toast";
 import { colors, fonts } from "../src/theme";
+import { GlassButton, GlassHeader } from "../src/glassHeader";
 import { Button, Screen, Sub, Title } from "../src/ui";
-import { felt } from "../src/haptics";
 
 type Row = { kind: "label"; key: string; label: string } | { kind: "row"; key: string; n: NotifRow; first: boolean };
 
 /* The sentence, with the mark after the person it starts with ("Jordan ✓
    went live: …"), as the site's ActorText. Sentences that don't open
    with a person pass through as they are. */
-function ActorText({ n }: { n: NotifRow }) {
-  const text = notifText(n);
-  const who = n.actor_id ? actorLabel(n, "") : "";
-  if (!who || !text.startsWith(who)) return <>{text}</>;
-  return <>{who}<VerifiedMark inline id={n.actor_id} username={n.actor_username} size={13} />{text.slice(who.length)}</>;
-}
-
 export default function Notifications() {
   const { session } = useSession();
   const uid = session?.user.id ?? null;
@@ -85,21 +78,8 @@ export default function Notifications() {
   };
 
   const open = async (n: NotifRow) => {
-    if (!n.read_at) {
-      setItems((xs) => xs.map((x) => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x)));
-      void markRead(supabase, n.id).then(bumpUnread);
-    }
-    const t = notifTarget(n);
-    if (!t) return;
-    if (t.kind === "post") router.push({ pathname: "/posts/[id]", params: { id: t.id } });
-    else if (t.kind === "room") router.push(t.ended ? { pathname: "/replay/[id]", params: { id: t.id } } : { pathname: "/room/[id]", params: { id: t.id } });
-    else if (t.kind === "user") router.push({ pathname: "/u/[username]", params: { username: t.username } });
-    else {
-      const { data } = await supabase.from("communities").select("id").eq("name", t.name).maybeSingle();
-      const id = (data as { id: string } | null)?.id;
-      if (id) router.push({ pathname: "/c/[id]", params: { id } });
-      else showToast("That community isn't around any more.");
-    }
+    if (!n.read_at) setItems((xs) => xs.map((x) => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x)));
+    await openNotification(n);
   };
 
   const accept = async (n: NotifRow) => {
@@ -124,7 +104,7 @@ export default function Notifications() {
   if (!uid) {
     return (
       <Screen>
-        <Stack.Screen options={{ title: "Notifications" }} />
+        <Stack.Screen options={{ header: () => <GlassHeader title="Notifications" /> }} />
         <View style={{ paddingTop: 24 }}>
           <Title>Notifications are for members</Title>
           <Sub>Sign in to hear when someone follows you, answers you, or goes live.</Sub>
@@ -136,14 +116,10 @@ export default function Notifications() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <Stack.Screen options={{ title: "Notifications", headerBackTitle: "Back", headerRight: () => (
-        <Pressable onPress={() => void markAll()} disabled={unread === 0} hitSlop={8} style={{ flexDirection: "row", alignItems: "center", gap: 5, opacity: unread > 0 ? 1 : 0.4 }}>
-          <Ionicons name="checkmark-done-outline" size={15} color={colors.text} />
-          <Text style={{ color: colors.text, fontFamily: fonts.medium, fontSize: 12 }}>Mark all read</Text>
-        </Pressable>
-      ) }} />
+      {/* The app's head, not the system's (glassHeader.tsx): "Mark all read" is a black glass disc. */}
+      <Stack.Screen options={{ header: () => <GlassHeader title="Notifications" right={<GlassButton icon="checkmark-done-outline" label="Mark all read" iconSize={20} disabled={unread === 0} onPress={() => void markAll()} />} /> }} />
       <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
-        <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12.5 }}>{unread > 0 ? `${unread} unread` : "You're all caught up"} · <Text onPress={felt(() => router.push({ pathname: "/settings/[section]", params: { section: "notifications" } }))} style={{ color: "#9cc4f0" }}>Preferences</Text></Text>
+        <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12.5 }}>{unread > 0 ? `${unread} unread` : "You're all caught up"} · <Text onPress={() => router.push({ pathname: "/settings/[section]", params: { section: "notifications" } })} style={{ color: "#9cc4f0" }}>Preferences</Text></Text>
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", marginTop: 12, marginBottom: 8 }}>
           {NOTIF_FILTERS.map((f) => {
             const on = filter === f.id;

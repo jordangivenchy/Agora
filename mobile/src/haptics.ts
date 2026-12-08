@@ -1,21 +1,23 @@
-/* A tap you can feel under every press (Jordan, 2026-10-13, after the
-   Chess.com app: "it's a tap with every input"). One light tap, the same
-   everywhere, so the whole app answers a finger the same way:
+/* Haptics, for the few moments that should be felt (Jordan, 2026-12-06:
+   "only the nav buttons should have haptics", then my list of the few
+   moments worth one, which they took). It began on 2026-10-13 as a tap
+   under every press, after the Chess.com app; when everything tapped,
+   the tap meant nothing. Now:
 
-   - anything pressed goes through the app's own Pressable
-     (pressable.tsx), which taps as it acts;
-   - a link in a line of text is wrapped in `felt`;
-   - the tab bar is Apple's and reports its presses ((tabs)/_layout.tsx).
+   - the tab bar's buttons tap (tabBar.tsx asks its Pressables for one);
+   - the Create menu taps as it rises (createMenu.tsx);
+   - a long press taps as its menu comes (pressable.tsx, and `held` for
+     a long-pressed link in text);
+   - a replay's pull-down taps as it crosses the line where letting go
+     leaves (pullToLeave.ts);
+   - your mic going live or off is a firmer `thump` (stage.native.tsx),
+     and being brought up to the stage is `success` (room/[id].tsx).
 
-   One press, one tap: a press whose own action already gave a firmer
-   one (the mic going live: `thump`) is not tapped again on top. An
-   outcome that arrives by itself (brought up to the stage) is
-   `success`.
-
-   It can be switched off in Settings (this phone only). The phone stays
-   still by itself in Low Power Mode, when its owner has turned system
-   haptics off, and while the camera or dictation is running; the
-   website build of the app has nothing to shake. */
+   Everything else is silent: buttons, rows, links, chips, Back. It can
+   be switched off in Settings (this phone only). The phone stays still
+   by itself in Low Power Mode, when its owner has turned system haptics
+   off, and while the camera or dictation is running; the website build
+   of the app has nothing to shake. */
 import { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -62,8 +64,8 @@ export function pressed<A extends unknown[]>(fn: (...args: A) => void, ...args: 
   }
 }
 
-/** A handler that taps before it runs: for presses that aren't a Pressable (a link in text). */
-export function felt<A extends unknown[]>(fn: ((...args: A) => void) | null | undefined): ((...args: A) => void) | undefined {
+/** A handler that taps as it runs: a long press outside a Pressable (a link in text), or a press that should be felt. */
+export function held<A extends unknown[]>(fn: ((...args: A) => void) | null | undefined): ((...args: A) => void) | undefined {
   if (!fn) return undefined;
   return (...args: A) => pressed(fn, ...args);
 }

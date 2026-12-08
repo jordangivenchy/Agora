@@ -3,7 +3,8 @@
    discussion defaults, recordings, notifications, appearance, privacy,
    data & coach, blocked users, the danger zone. */
 import { useCallback, useEffect, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, Share, Text, View } from "react-native";
+import { Alert, ScrollView, Share, Text, View } from "react-native";
+import { KeyboardLift } from "../../src/sheetModal";
 import { Pressable } from "../../src/pressable";
 import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { supabase } from "../../src/supabase";
@@ -13,7 +14,8 @@ import { setReduceMotion } from "../../src/motion";
 import { setHaptics, useHaptics } from "../../src/haptics";
 import { fetchSettings, saveSettings, validateNewPassword, CONSENT_CATEGORIES, DEFAULT_CONSENT, DEFAULT_SETTINGS, PREF_GROUPS, type BlockedUser, type Consent, type ConsentCategory, type EmailPrefs, type SettingsData, type SettingsRow } from "../../src/settings";
 import { SECTIONS, type SectionKey } from "./index";
-import { Btn, Input, Msg, Pad, SectionCard, Toggle } from "../../src/settingsUi";
+import { Btn, Input, Msg, Pad, ROW_LINE, SectionCard, Toggle } from "../../src/settingsUi";
+import { DIM, ErrorBox, FOCUS_EDGE, Knob, LABEL, SHEET, TEXT } from "../../src/sheetParts";
 import { Avatar } from "../../src/avatar";
 import { VerifiedMark } from "../../src/verifiedMark";
 import { LoadingLine } from "../../src/sky";
@@ -358,7 +360,7 @@ export default function SettingsSection() {
   const profile = data?.profile ?? null;
 
   function body() {
-    if (loadError) return <View style={{ paddingTop: 24, alignItems: "center", gap: 12 }}><Text style={{ color: colors.text, fontFamily: fonts.body, fontSize: 14 }}>{loadError}</Text><Btn label="Try again" onPress={() => void load()} /></View>;
+    if (loadError) return <View style={{ paddingTop: 24, alignItems: "center", gap: 12 }}><Text style={{ color: TEXT, fontFamily: fonts.body, fontSize: 14.5 }}>{loadError}</Text><Btn label="Try again" onPress={() => void load()} /></View>;
     if (!profile) return <LoadingLine />;
     switch (key) {
       case "profile":
@@ -368,15 +370,15 @@ export default function SettingsSection() {
               <Avatar url={profile.avatar_url} name={profile.display_name || profile.username} size={52} />
               <View style={{ flex: 1 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                  <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.text, fontFamily: fonts.body, fontSize: 14 }}>{profile.display_name?.trim() || profile.username}</Text>
+                  <Text numberOfLines={1} style={{ flexShrink: 1, color: TEXT, fontFamily: fonts.medium, fontSize: 15.5 }}>{profile.display_name?.trim() || profile.username}</Text>
                   <VerifiedMark id={profile.id} username={profile.username} size={14} />
                 </View>
-                <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 11.5 }}>@{profile.username}</Text>
-                {!!profile.bio && <Text numberOfLines={1} style={{ color: "#9a9aa2", fontFamily: fonts.body, fontSize: 11.5, marginTop: 3 }}>{profile.bio}</Text>}
+                <Text style={{ color: DIM, fontFamily: fonts.body, fontSize: 13, marginTop: 1 }}>@{profile.username}</Text>
+                {!!profile.bio && <Text numberOfLines={1} style={{ color: "#a9a9b2", fontFamily: fonts.body, fontSize: 12.5, marginTop: 3 }}>{profile.bio}</Text>}
               </View>
               <Btn label="Edit profile" onPress={() => router.push("/edit-profile")} />
             </View>
-            <Text style={{ color: colors.faint, fontFamily: fonts.body, fontSize: 10.5, paddingHorizontal: 16, paddingBottom: 8 }}>Username changes are limited to once every 7 days.</Text>
+            <Text style={{ color: DIM, fontFamily: fonts.body, fontSize: 12.5, paddingHorizontal: 16, paddingBottom: 10 }}>Username changes are limited to once every 7 days.</Text>
           </SectionCard>
         );
 
@@ -398,7 +400,7 @@ export default function SettingsSection() {
                 <Msg msg={pwMsg} />
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
                   <Btn label={pwBusy ? "Updating…" : "Update password"} onPress={() => void changePassword()} disabled={pwBusy || !curPw || !newPw} />
-                  <Pressable onPress={() => router.push("/forgot-password")}><Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 11.5 }}>Forgot your password?</Text></Pressable>
+                  <Pressable onPress={() => router.push("/forgot-password")} hitSlop={8}><Text style={{ color: "#c9c9d2", fontFamily: fonts.body, fontSize: 13 }}>Forgot your password?</Text></Pressable>
                 </View>
               </Pad>
             </SectionCard>
@@ -418,7 +420,7 @@ export default function SettingsSection() {
                 {twoFactorEnabled && !disableOpen && (
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                     <Btn kind="ghost" label="Disable 2FA" onPress={() => setDisableOpen(true)} />
-                    <Text style={{ color: "#97c459", fontFamily: fonts.body, fontSize: 11.5, flex: 1 }}>✓ Active — you'll be asked for an emailed code at sign-in.</Text>
+                    <Text style={{ color: "#97c459", fontFamily: fonts.body, fontSize: 12.5, lineHeight: 17, flex: 1 }}>✓ Active. You'll be asked for an emailed code at sign-in.</Text>
                   </View>
                 )}
                 {twoFactorEnabled && disableOpen && (
@@ -459,15 +461,15 @@ export default function SettingsSection() {
                 {recUsage ? (
                   <>
                     <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
-                      <Text style={{ color: colors.text, fontFamily: fonts.semi, fontSize: 13 }}>{usedGb! < 0.1 && recUsage.used_bytes > 0 ? "<0.1" : usedGb!.toFixed(1)} GB<Text style={{ color: colors.muted, fontFamily: fonts.body }}> of {limitGb!.toFixed(0)} GB used</Text></Text>
-                      {full && <Text style={{ color: "#f0a5a5", fontFamily: fonts.body, fontSize: 11 }}>Storage full — new discussions aren't recorded</Text>}
+                      <Text style={{ color: TEXT, fontFamily: fonts.semi, fontSize: 15 }}>{usedGb! < 0.1 && recUsage.used_bytes > 0 ? "<0.1" : usedGb!.toFixed(1)} GB<Text style={{ color: DIM, fontFamily: fonts.body }}> of {limitGb!.toFixed(0)} GB used</Text></Text>
+                      {full && <Text style={{ color: "#f0a5a5", fontFamily: fonts.body, fontSize: 12.5 }}>Storage full: new discussions aren't recorded</Text>}
                     </View>
-                    <View style={{ height: 6, borderRadius: 3, backgroundColor: "#1f1f26", overflow: "hidden" }}>
-                      <View style={{ width: `${pct}%`, height: "100%", borderRadius: 3, backgroundColor: full ? "#e05a5a" : pct > 80 ? "#e2b96b" : "#4a9eff" }} />
+                    <View style={{ height: 8, borderRadius: 4, backgroundColor: SHEET, overflow: "hidden" }}>
+                      <View style={{ width: `${pct}%`, height: "100%", borderRadius: 4, backgroundColor: full ? "#e05a5a" : pct > 80 ? "#f59e0b" : colors.yellow }} />
                     </View>
                   </>
-                ) : <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12 }}>Loading your usage…</Text>}
-                <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 11, lineHeight: 16 }}>Every account includes 5 GB of recording space — roughly 2½ hours of discussion. More storage is coming with AgoraSphere subscriptions.</Text>
+                ) : <Text style={{ color: DIM, fontFamily: fonts.body, fontSize: 13 }}>Loading your usage…</Text>}
+                <Text style={{ color: DIM, fontFamily: fonts.body, fontSize: 12.5, lineHeight: 17 }}>Every account includes 5 GB of recording space — roughly 2½ hours of discussion. More storage is coming with AgoraSphere subscriptions.</Text>
               </Pad>
             </SectionCard>
           </>
@@ -483,19 +485,19 @@ export default function SettingsSection() {
               </SectionCard>
             ))}
             <SectionCard title="Push" sub="Alerts arrive in the app's bell; web push is enabled per browser on agorasphere.net.">
-              <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, paddingHorizontal: 16, paddingVertical: 12 }}>Live, scheduled and recording-ready alerts from people you follow show up under the bell here and go out as push notifications on every browser where you've enabled them. Each one still respects the toggles above.</Text>
+              <Text style={{ color: "#c9c9d2", fontFamily: fonts.body, fontSize: 13.5, lineHeight: 19, paddingHorizontal: 16, paddingVertical: 12 }}>Live, scheduled and recording-ready alerts from people you follow show up under the bell here and go out as push notifications on every browser where you've enabled them. Each one still respects the toggles above.</Text>
             </SectionCard>
             <SectionCard title="Email" sub={emailPrefs === null ? "Email preferences aren't available yet." : `Sent to ${profile.email || "your address"}. Several at once are grouped into one message. Security emails always arrive.`}>
               {emailPrefs?.unsubscribed && (
-                <View style={{ marginHorizontal: 16, marginVertical: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: "#1c1c22", borderWidth: 1, borderColor: "#33333c" }}>
-                  <Text style={{ color: colors.text, fontFamily: fonts.body, fontSize: 12.5 }}>Unsubscribed from all email</Text>
-                  <Pressable onPress={() => void applyEmailRpc("set_email_unsubscribed", { p_on: false }, (p) => ({ ...p, unsubscribed: false }))}><Text style={{ color: colors.blueText, fontFamily: fonts.semi, fontSize: 12 }}>Resubscribe</Text></Pressable>
+                <View style={{ marginHorizontal: 12, marginVertical: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: SHEET }}>
+                  <Text style={{ color: TEXT, fontFamily: fonts.body, fontSize: 13.5 }}>Unsubscribed from all email</Text>
+                  <Btn label="Resubscribe" onPress={() => void applyEmailRpc("set_email_unsubscribed", { p_on: false }, (p) => ({ ...p, unsubscribed: false }))} />
                 </View>
               )}
               <Toggle on={emailPrefs?.digest === "weekly"} disabled={!emailPrefs || !!emailPrefs.unsubscribed} onChange={(on) => void applyEmailRpc("set_email_digest", { p_mode: on ? "weekly" : "off" }, (p) => ({ ...p, digest: on ? "weekly" : "off" }))} label="Weekly digest" sub="Saturday mornings: unread, upcoming discussions from people you follow, top posts in your communities" />
               {PREF_GROUPS.map((g) => (
                 <View key={g.title}>
-                  <Text style={{ color: colors.muted, fontFamily: fonts.semi, fontSize: 11, letterSpacing: 0.8, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 2 }}>{g.title.toUpperCase()}</Text>
+                  <Text style={{ color: LABEL, fontFamily: fonts.semi, fontSize: 13.5, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 2, borderTopWidth: 1, borderTopColor: ROW_LINE, marginTop: 4 }}>{g.title}</Text>
                   {g.items.map((it) => (
                     <Toggle key={it.type} on={emailPrefs?.types[it.type] ?? false} disabled={!emailPrefs || !!emailPrefs.unsubscribed || prefs?.[it.type] === false}
                       onChange={(v) => void applyEmailRpc("set_email_pref", { p_type: it.type, p_enabled: v }, (p) => ({ ...p, types: { ...p.types, [it.type]: v } }))}
@@ -532,16 +534,16 @@ export default function SettingsSection() {
             ? "Agora builds your profile and coaching from how you use the app and speak on stage. You can turn any of it off here, and download or delete everything it derives."
             : "Agora's coach, the analysis of how you argue and the recommendations built on it, is coming soon. Until then nothing of the kind is collected. Activity analytics is the one thing that runs today; you can turn it off here, and download or delete everything the app holds about you."}>
             {consentLoaded ? CONSENT_CATEGORIES.map((cat) => (
-              <View key={cat.key} style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 16, paddingVertical: 12, opacity: cat.ai && !AGORA_AI ? 0.62 : 1 }}>
+              <View key={cat.key} style={{ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 16, paddingVertical: 13, opacity: cat.ai && !AGORA_AI ? 0.62 : 1 }}>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: colors.text, fontFamily: fonts.semi, fontSize: 13.5 }}>{cat.title}</Text>
-                  <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 11.5, lineHeight: 16, marginTop: 3 }}>{cat.blurb}</Text>
+                  <Text style={{ color: TEXT, fontFamily: fonts.medium, fontSize: 15 }}>{cat.title}</Text>
+                  <Text style={{ color: DIM, fontFamily: fonts.body, fontSize: 12.5, lineHeight: 17, marginTop: 2 }}>{cat.blurb}</Text>
                 </View>
                 {cat.ai && !AGORA_AI ? (
-                  <View style={{ borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface2, paddingHorizontal: 9, paddingVertical: 4 }}><Text style={{ color: colors.yellow, fontFamily: fonts.bold, fontSize: 11 }}>Coming soon</Text></View>
+                  <View style={{ borderRadius: 14, backgroundColor: "#24242b", paddingHorizontal: 11, paddingVertical: 6 }}><Text style={{ color: colors.yellow, fontFamily: fonts.bold, fontSize: 12 }}>Coming soon</Text></View>
                 ) : (
-                  <Pressable onPress={() => void toggleConsent(cat.key)} accessibilityRole="switch" accessibilityState={{ checked: consent[cat.key] }} style={{ width: 40, height: 23, borderRadius: 999, backgroundColor: consent[cat.key] ? "#2563eb" : "#3a3a42" }}>
-                    <View style={{ position: "absolute", top: 2, left: consent[cat.key] ? 19 : 2, width: 19, height: 19, borderRadius: 10, backgroundColor: "#eff6ff" }} />
+                  <Pressable onPress={() => void toggleConsent(cat.key)} accessibilityRole="switch" accessibilityLabel={cat.title} accessibilityState={{ checked: consent[cat.key] }}>
+                    <Knob on={consent[cat.key]} />
                   </Pressable>
                 )}
               </View>
@@ -559,12 +561,12 @@ export default function SettingsSection() {
       case "terms": {
         const ready = legalReady();
         const agreedOn = terms?.state === "agreed" ? new Date(terms.at).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" }) : null;
-        const row = { flexDirection: "row" as const, alignItems: "center" as const, gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: 1, borderTopColor: "#16161b" };
-        const label = { color: colors.text, fontFamily: fonts.body, fontSize: 13 };
-        const small = { color: colors.muted, fontFamily: fonts.body, fontSize: 11, lineHeight: 16, marginTop: 2 };
+        const row = { flexDirection: "row" as const, alignItems: "center" as const, gap: 12, paddingHorizontal: 16, paddingVertical: 13, borderTopWidth: 1, borderTopColor: ROW_LINE };
+        const label = { color: TEXT, fontFamily: fonts.medium, fontSize: 15 };
+        const small = { color: DIM, fontFamily: fonts.body, fontSize: 12.5, lineHeight: 17, marginTop: 2 };
         const termsCard = (
           <SectionCard title="Terms & privacy" sub="The agreement between you and AgoraSphere.">
-            <View style={[row, { marginTop: 8 }]}>
+            <View style={[row, { borderTopWidth: 0 }]}>
               <View style={{ flex: 1 }}>
                 <Text style={label}>Terms</Text>
                 <Text style={small}>Version of {LEGAL.effective}</Text>
@@ -612,10 +614,10 @@ export default function SettingsSection() {
             onPress={onPress}
             accessibilityRole="button"
             accessibilityLabel={`${what}: ${chosen ?? placeholder}`}
-            style={({ pressed }) => ({ flex: 1, minWidth: 0, minHeight: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 12, paddingRight: 9, borderRadius: 9, borderWidth: 1, borderColor: pressed ? "#4a4a56" : "#34343c", backgroundColor: "#0a0a0e" })}
+            style={({ pressed }) => ({ flex: 1, minWidth: 0, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 14, paddingRight: 12, borderRadius: 12, borderWidth: 1, borderColor: pressed ? FOCUS_EDGE : "transparent", backgroundColor: SHEET })}
           >
-            <Text numberOfLines={1} style={{ flex: 1, color: chosen ? colors.text : colors.faint, fontFamily: fonts.body, fontSize: 14 }}>{chosen ?? placeholder}</Text>
-            <Ionicons name="chevron-down" size={14} color={colors.muted} />
+            <Text numberOfLines={1} style={{ flex: 1, color: chosen ? TEXT : DIM, fontFamily: fonts.body, fontSize: 15 }}>{chosen ?? placeholder}</Text>
+            <Ionicons name="chevron-down" size={15} color={DIM} />
           </Pressable>
         );
         return (
@@ -623,7 +625,7 @@ export default function SettingsSection() {
             {termsCard}
             <SectionCard title="About you" sub="Asked once, when you agree to the terms. Only you can see it.">
               {!known?.checked ? (
-                <View style={[row, { marginTop: 8 }]}>
+                <View style={[row, { borderTopWidth: 0 }]}>
                   <View style={{ flex: 1 }}>
                     <Text style={label}>{about === null ? "Checking…" : about.state === "unknown" ? "Couldn't check just now" : "Not asked yet"}</Text>
                     <Text style={small}>
@@ -635,12 +637,12 @@ export default function SettingsSection() {
                 </View>
               ) : (
                 <>
-                  <View style={[row, { marginTop: 8 }]}>
+                  <View style={[row, { borderTopWidth: 0 }]}>
                     <View style={{ flex: 1 }}>
                       <Text style={label}>Year of birth</Text>
                       <Text style={small}>We keep the year, not the date. To correct it, write to {LEGAL.contact}.</Text>
                     </View>
-                    <Text style={{ color: colors.text, fontFamily: fonts.semi, fontSize: 13 }}>{known.birthYear ?? "—"}</Text>
+                    <Text style={{ color: TEXT, fontFamily: fonts.semi, fontSize: 15 }}>{known.birthYear ?? "—"}</Text>
                   </View>
                   <View style={[row, { flexDirection: "column", alignItems: "stretch", gap: 10 }]}>
                     <View>
@@ -688,11 +690,11 @@ export default function SettingsSection() {
         return (
           <SectionCard title="Blocked users" sub="Blocked users can't see your profile details or interact with you.">
             {blocked.length === 0 ? (
-              <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12, paddingHorizontal: 16, paddingVertical: 12 }}>You haven't blocked anyone.</Text>
+              <Text style={{ color: DIM, fontFamily: fonts.body, fontSize: 13.5, paddingHorizontal: 16, paddingVertical: 14 }}>You haven't blocked anyone.</Text>
             ) : blocked.map((u) => (
-              <View key={u.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 }}>
-                <Avatar url={u.avatar_url} name={u.display_name || u.username} size={32} />
-                <Text style={{ flex: 1, color: colors.text, fontFamily: fonts.body, fontSize: 13 }}>{u.display_name?.trim() || u.username}<VerifiedMark inline id={u.id} username={u.username} size={13} /> <Text style={{ color: colors.muted, fontSize: 11 }}>@{u.username}</Text></Text>
+              <View key={u.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 11 }}>
+                <Avatar url={u.avatar_url} name={u.display_name || u.username} size={36} />
+                <Text style={{ flex: 1, color: TEXT, fontFamily: fonts.medium, fontSize: 15 }}>{u.display_name?.trim() || u.username}<VerifiedMark inline id={u.id} username={u.username} size={13} /> <Text style={{ color: DIM, fontFamily: fonts.body, fontSize: 12.5 }}>@{u.username}</Text></Text>
                 <Btn kind="ghost" label={unblockBusy === u.id ? "Unblocking…" : "Unblock"} onPress={() => void unblock(u)} disabled={unblockBusy === u.id} />
               </View>
             ))}
@@ -713,14 +715,14 @@ export default function SettingsSection() {
   }
 
   return (
-    <Screen style={{ paddingHorizontal: 12 }}>
-      <Stack.Screen options={{ title: meta?.label ?? "Settings", headerRight: () => (saved ? <Text style={{ color: "#97c459", fontFamily: fonts.body, fontSize: 11.5 }}>✓ Saved</Text> : null) }} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }} keyboardVerticalOffset={90}>
+    <Screen style={{ paddingHorizontal: 16 }}>
+      <Stack.Screen options={{ title: meta?.label ?? "Settings", headerRight: () => (saved ? <Text style={{ color: "#97c459", fontFamily: fonts.semi, fontSize: 13 }}>✓ Saved</Text> : null) }} />
+      <KeyboardLift style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ paddingTop: 10, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
-          {toggleError && <Text style={{ color: "#fca5a5", fontFamily: fonts.body, fontSize: 12, marginBottom: 12, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 8, borderWidth: 1, borderColor: "#2e2e38", backgroundColor: "#141418" }}>{toggleError}</Text>}
+          {toggleError && <View style={{ marginBottom: 16 }}><ErrorBox>{toggleError}</ErrorBox></View>}
           {body()}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Screen>
   );
 }

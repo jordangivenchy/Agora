@@ -8,7 +8,8 @@
    its menu. A name carries its verified mark wherever it shows — but
    never on your own yellow bubble, where the yellow seal would vanish. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, Image, Modal, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardLift } from "./sheetModal";
 import { Pressable } from "./pressable";
 import { Img } from "./img";
 import { router } from "expo-router";
@@ -25,6 +26,7 @@ import { showToast } from "./toast";
 import { LinkedText } from "./linkText";
 import { VerifiedMark } from "./verifiedMark";
 import { colors, fonts } from "./theme";
+import { GlassBack } from "./glassHeader";
 
 export interface ChatMsg { id: string; sender_id: string | null; content: string; image_url: string | null; reply_to: string | null; created_at: string; kind?: "text" | "system"; read_at?: string | null; community_id?: string | null }
 export interface ChatPerson { id: string; username: string; display_name?: string | null; avatar_url: string | null }
@@ -218,7 +220,7 @@ export function ChatThread(p: ChatThreadProps) {
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }} keyboardVerticalOffset={0}>
+    <KeyboardLift style={{ flex: 1 }}>
       <FlatList
         ref={listRef}
         data={items}
@@ -293,7 +295,7 @@ export function ChatThread(p: ChatThreadProps) {
         onDelete={() => { if (menuFor) p.onDeleteForMe?.(menuFor); setMenuFor(null); }}
         onClose={() => setMenuFor(null)}
       />
-    </KeyboardAvoidingView>
+    </KeyboardLift>
   );
 }
 
@@ -355,9 +357,8 @@ export function ChatHeader({ left, title, titlePerson, sub, onTitle, right }: {
   return (
     <View style={{ paddingTop: insets.top, backgroundColor: colors.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: "#1f1f26" }}>
       <View style={{ height: 56, flexDirection: "row", alignItems: "center", paddingHorizontal: 8, gap: 6 }}>
-        <Pressable onPress={() => (router.canGoBack() ? router.back() : router.navigate("/messages"))} hitSlop={8} accessibilityLabel="Back" style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}>
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </Pressable>
+        {/* Black glass, as the Messages list's head (glassHeader.tsx). */}
+        <GlassBack home="/messages" />
         <Pressable onPress={onTitle} disabled={!onTitle} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 9, minWidth: 0 }}>
           {left}
           <View style={{ flex: 1, minWidth: 0 }}>

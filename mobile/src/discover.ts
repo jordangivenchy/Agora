@@ -2,6 +2,7 @@
    TrendingPage.tsx, app/(chrome)/explore/page.tsx): rooms from the
    table under the viewer's row security, the figures from the same
    counts. News comes through fetchNews in home.ts. */
+import { TOPICS } from "./topics";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Person } from "./home";
 
@@ -60,27 +61,50 @@ export interface TrendingRoom {
 
 /* Live first, then open lobbies, then replays; an unrecorded ended room
    is a dead end dressed as a video, so it stays out. */
+/* What "Trending" puts first, the site's ranking (lib/trending.ts, Jordan
+   2026-12-06): rooms live this minute lead, the most watched first; then
+   rooms open to join, newest first; then past discussions by how watched
+   they are for their age, a recording's views counting less with every
+   few days it has been up. Out of the 60 newest rooms, 30 are shown (per
+   topic chip), as on the site. The app used to show the 12 newest, sorted
+   only by status (FEATURE-PARITY.md). */
+export const TRENDING_LOOK_AT = 60;
+export const TRENDING_SHOW = 30;
+/** Days for a recording's views to count a third as much. */
+const FADE_DAYS = 3;
+export function trendingScore(room: Pick<TrendingRoom, "created_at" | "ended_at" | "replay_views">, now = Date.now()): number {
+  const ageDays = Math.max(0, (now - Date.parse(room.ended_at ?? room.created_at)) / 86_400_000);
+  return ((room.replay_views ?? 0) + 1) / Math.pow(1 + ageDays / FADE_DAYS, 1.5);
+}
+export function trendingOrder<T extends Pick<TrendingRoom, "status" | "created_at" | "ended_at" | "viewer_count" | "replay_views">>(rooms: readonly T[], now = Date.now()): T[] {
+  const rank = (s: string) => (s === "live" ? 0 : s === "created" ? 1 : 2);
+  return [...rooms].sort((a, b) => {
+    const byStatus = rank(a.status) - rank(b.status);
+    if (byStatus) return byStatus;
+    if (a.status === "live") return (b.viewer_count ?? 0) - (a.viewer_count ?? 0);
+    if (a.status === "created") return Date.parse(b.created_at) - Date.parse(a.created_at);
+    return trendingScore(b, now) - trendingScore(a, now) || Date.parse(b.ended_at ?? b.created_at) - Date.parse(a.ended_at ?? a.created_at);
+  });
+}
+
 export async function fetchTrendingRooms(supabase: SupabaseClient): Promise<TrendingRoom[]> {
   const { data, error } = await supabase
     .from("debate_rooms")
     .select("id, motion, topic_key, viewer_count, replay_views, status, created_at, started_at, ended_at, recording_started_at, recording_ended_at, thumbnail_url, recording_url, host:users!host_id(id, username, display_name, avatar_url)")
     .in("status", ["live", "created", "ended"])
     .eq("is_private", false)
+    /* Ended rooms only with a replay to watch. */
     .or("status.neq.ended,recording_url.not.is.null")
     .order("created_at", { ascending: false })
-    .limit(12);
+    .limit(TRENDING_LOOK_AT);
   if (error) throw new Error(error.message);
-  const rank = (s: string) => (s === "live" ? 0 : s === "created" ? 1 : 2);
-  return ((data ?? []) as unknown as TrendingRoom[]).sort((a, b) => rank(a.status) - rank(b.status));
+  return trendingOrder((data ?? []) as unknown as TrendingRoom[]);
 }
 
+/* Every topic, as the site's chips. */
 export const TRENDING_CHIPS: { label: string; key: string | null }[] = [
   { label: "All", key: null },
-  { label: "Politics", key: "politics-law" },
-  { label: "Economics", key: "economics" },
-  { label: "Science & Tech", key: "science-tech" },
-  { label: "Philosophy", key: "philosophy" },
-  { label: "Culture", key: "culture" },
+  ...TOPICS.map((t) => ({ label: t.label, key: t.key })),
 ];
 
 export const fmtCount = (n: number): string => (n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "K" : String(n));

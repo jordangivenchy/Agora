@@ -264,6 +264,7 @@ export async function fetchCommunityName(supabase: SupabaseClient, communityId: 
 export type EgressAction =
   | { action: "status" }
   | { action: "start_hls" }
+  | { action: "check_recording" }
   | { action: "stop"; egressId: string }
   | { action: "stop_all" };
 

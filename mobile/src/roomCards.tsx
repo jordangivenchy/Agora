@@ -3,7 +3,8 @@
    community note request, the discussion ended, and the doors to a
    room this visitor can't enter yet. */
 import { useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Text, TextInput, View } from "react-native";
+import { Modal, Text, TextInput, View } from "react-native";
+import { KeyboardLift } from "./sheetModal";
 import { Pressable } from "./pressable";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -97,7 +98,7 @@ export function NoteRequestSheet({ open, onClose, room }: { open: boolean; onClo
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={close}>
       <Pressable onPress={close} style={{ flex: 1 }} accessibilityLabel="Close" />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardLift>
         <View style={{ backgroundColor: "#0b0b0d", borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderBottomWidth: 0, borderColor: "#26262e", padding: 16, paddingBottom: insets.bottom + 14, gap: 10 }}>
           {done ? (
             <>
@@ -116,7 +117,7 @@ export function NoteRequestSheet({ open, onClose, room }: { open: boolean; onClo
             </>
           )}
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Modal>
   );
 }

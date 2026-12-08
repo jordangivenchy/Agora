@@ -4,7 +4,8 @@
    a story in the home hero arrives with ?story=<id>: that card scrolls
    into view and wears a yellow ring for a moment (NewsPage.tsx). */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, FlatList, Image, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { FlatList, Image, RefreshControl, StyleSheet, Text, View } from "react-native";
+import Reanimated, { Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming } from "react-native-reanimated";
 import { Pressable } from "../../src/pressable";
 import { FOCUS, Img } from "../../src/img";
 import { router, useLocalSearchParams } from "expo-router";
@@ -159,20 +160,16 @@ function News() {
 }
 
 /* The yellow ring on the story the hero sent: in quickly, out slowly.
-   On the JS driver: a native-driven fade on a view mounted in the same
-   moment never drew on iOS (toast.tsx). */
+   Reanimated, at the phone's 120 Hz (sheetModal.tsx has why). */
 function Ring() {
-  const o = useRef(new Animated.Value(0)).current;
+  const o = useSharedValue(0);
   useEffect(() => {
-    const anim = Animated.sequence([
-      Animated.timing(o, { toValue: 1, duration: 250, useNativeDriver: false }),
-      Animated.delay(2400),
-      Animated.timing(o, { toValue: 0, duration: 900, useNativeDriver: false }),
-    ]);
-    anim.start();
-    return () => anim.stop();
+    const ease = Easing.inOut(Easing.ease);
+    o.value = withSequence(withTiming(1, { duration: 250, easing: ease }), withDelay(2400, withTiming(0, { duration: 900, easing: ease })));
+    return () => cancelAnimation(o);
   }, [o]);
-  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: 2, borderRadius: 12, borderWidth: 2, borderColor: colors.yellow, opacity: o }]} />;
+  const style = useAnimatedStyle(() => ({ opacity: o.value }));
+  return <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: 2, borderRadius: 12, borderWidth: 2, borderColor: colors.yellow }, style]} />;
 }
 
 /* A row's picture; the dot stands in when a story has none, or when its

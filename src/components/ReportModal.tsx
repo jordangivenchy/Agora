@@ -8,11 +8,28 @@ import useEscapeClose from "@/lib/useEscapeClose";
 export interface ReportTarget {
   userId: string;
   username: string;
-  context: "room" | "profile" | "chat" | "history";
+  context: "room" | "profile" | "chat" | "history" | "post" | "comment";
   roomId?: string | null;
   messageId?: string | null;
+  /** A reported post: its id. */
+  postId?: string | null;
+  /** A reported comment: its id. */
+  commentId?: string | null;
   /** Shown to the reporter as a quote so they can confirm what they're reporting. */
   messagePreview?: string | null;
+}
+
+/* What the person reported wrote, as plain words for the quote: no
+   markdown, no links' addresses, one line. */
+export function reportPreview(md: string | null | undefined): string {
+  return (md ?? "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/^[ \t]{0,3}(#{1,6}|>|[-*+]|\d+\.)[ \t]+/gm, "")
+    .replace(/[*_~`]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 const REASONS: { value: string; label: string }[] = [
@@ -75,6 +92,10 @@ export default function ReportModal({
       p_context: target.context,
       p_room: target.roomId ?? null,
       p_message: target.messageId ?? null,
+      /* Only a post or a comment names one: a person's report keeps the
+         six arguments it has always sent. */
+      ...(target.context === "post" ? { p_post: target.postId ?? null } : {}),
+      ...(target.context === "comment" ? { p_comment: target.commentId ?? null } : {}),
     });
     setBusy(false);
     if (rpcErr) {
@@ -83,6 +104,8 @@ export default function ReportModal({
       else if (m.includes("cannot_report_self")) setError("You can't report yourself.");
       else if (m.includes("description_required"))
         setError("Please describe the problem when choosing Other.");
+      else if (m.includes("content_not_found"))
+        setError(`That ${target.context === "comment" ? "comment" : "post"} isn't there any more.`);
       else setError("Could not submit report — " + m);
       return;
     }
@@ -174,7 +197,7 @@ export default function ReportModal({
                   color: "var(--text-primary)",
                 }}
               >
-                Report @{target.username}
+                Report @{target.username}{target.context === "post" ? "'s post" : target.context === "comment" ? "'s comment" : ""}
               </h2>
               <button
                 onClick={onClose}
@@ -192,7 +215,8 @@ export default function ReportModal({
               </button>
             </div>
             <p style={{ color: "var(--text-muted)", fontSize: 12.5, lineHeight: 1.5, marginBottom: 16 }}>
-              Your report is confidential — @{target.username} won&apos;t know who reported them.
+              {/* One string: as JSX text, the space after the name was lost ("@samwon't"). */}
+              {`Your report is confidential — @${target.username} won't know who reported them.`}
             </p>
 
             {target.messagePreview && (

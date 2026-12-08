@@ -16,6 +16,7 @@ import { NewMessageSheet } from "../../src/newMessage";
 import { LoadingLine } from "../../src/sky";
 import { VerifiedMark } from "../../src/verifiedMark";
 import { colors, fonts } from "../../src/theme";
+import { GlassButton, GlassHeader } from "../../src/glassHeader";
 import { Button, Screen, Sub, Title } from "../../src/ui";
 
 type RailItem = { kind: "dm"; at: string; t: Thread } | { kind: "group"; at: string; g: GroupRow };
@@ -63,7 +64,7 @@ export default function Messages() {
   if (!me) {
     return (
       <Screen>
-        <Stack.Screen options={{ title: "Messages" }} />
+        <Stack.Screen options={{ header: () => <GlassHeader title="Messages" /> }} />
         <View style={{ paddingTop: 24 }}>
           <Title>Messages are for members</Title>
           <Sub>Sign in to talk with your friends.</Sub>
@@ -83,13 +84,9 @@ export default function Messages() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       {/* A plus, not a group: from here you start any conversation — the
           sheet behind it searches people and offers a group as one of
-          its rows. Bare, because iOS draws the capsule behind a bar
-          button itself. */}
-      <Stack.Screen options={{ title: "Messages", headerBackTitle: "Back", headerRight: () => (
-        <Pressable onPress={() => setNewMessage(true)} hitSlop={10} accessibilityLabel="New message" style={{ paddingHorizontal: 2 }}>
-          <Ionicons name="add" size={26} color={colors.text} />
-        </Pressable>
-      ) }} />
+          its rows. The head is the app's (glassHeader.tsx): the system's
+          wrapped Back and + in Apple's clear glass capsules. */}
+      <Stack.Screen options={{ header: () => <GlassHeader title="Messages" right={<GlassButton icon="add" label="New message" iconSize={24} onPress={() => setNewMessage(true)} />} /> }} />
       <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", height: 36, borderRadius: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 10, gap: 8 }}>
           <Ionicons name="search-outline" size={14} color={colors.faint} />

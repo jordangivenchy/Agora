@@ -18,7 +18,7 @@ export interface CommentHandlers {
   onRemoved?: () => void;
 }
 
-export type MenuPost = Pick<PostRow, "id" | "community_id" | "author_id" | "title" | "body" | "pinned_at"> & Partial<Pick<PostRow, "featured_at" | "edited_at" | "community_name">>;
+export type MenuPost = Pick<PostRow, "id" | "community_id" | "author_id" | "title" | "body" | "pinned_at"> & Partial<Pick<PostRow, "featured_at" | "edited_at" | "community_name" | "author_username">>;
 
 interface Opener {
   openPost(post: MenuPost, h?: PostHandlers): void;

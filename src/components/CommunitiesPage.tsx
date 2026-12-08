@@ -47,6 +47,7 @@ import { EMPTY_TOPIC, attachPostTopic, type TopicDraft } from "@/lib/postTopics"
 import RichEditor, { type RichEditorHandle } from "./community/RichEditor";
 import CommentSheet from "./community/CommentSheet";
 import ActionSheet, { type SheetItem } from "./community/ActionSheet";
+import ReportModal, { reportPreview, type ReportTarget } from "./ReportModal";
 import { createLongPress } from "@/lib/longPress";
 import PostComposer, { POST_BODY_MAX } from "./community/PostComposer";
 import { sessionUser } from "@/lib/session";
@@ -433,6 +434,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   const [postMenu, setPostMenu] = useState<{ id: string; top: number; right: number } | null>(null);
   /* Phones: press-and-hold on a post or a comment opens its action sheet. */
   const [sheet, setSheet] = useState<null | { kind: "post"; post: Post } | { kind: "comment"; comment: Comment }>(null);
+  /* Report a post or a comment: the same modal and reasons as reporting a person. */
+  const [reportFor, setReportFor] = useState<ReportTarget | null>(null);
   const [pressComment] = useState(() => createLongPress<Comment>((c) => {
     if (navigator.vibrate) navigator.vibrate(8);
     setSheet({ kind: "comment", comment: c });
@@ -1266,6 +1269,23 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     if (!err) loadComments(openPost.id);
   }, [supabase, openPost, loadComments]);
 
+  /* Anyone but its author can report a post or a comment (signed out: to the login page first). */
+  const canReport = (authorId: string | null) => !!authorId && authorId !== userId;
+  const reportPost = (p: Post) => {
+    if (!p.author_id || !requireAuth()) return;
+    setReportFor({
+      userId: p.author_id, username: p.author_username, context: "post", postId: p.id,
+      messagePreview: reportPreview([p.title, p.body].filter(Boolean).join(" — ")),
+    });
+  };
+  const reportComment = (c: Comment) => {
+    if (!c.author_id || !requireAuth()) return;
+    setReportFor({
+      userId: c.author_id, username: c.author_username, context: "comment", postId: c.post_id, commentId: c.id,
+      messagePreview: reportPreview(c.body),
+    });
+  };
+
   /* Join / request / leave. Private boards go through join requests. */
   const toggleJoin = useCallback(async (c: Community) => {
     if (!requireAuth()) return;
@@ -1733,6 +1753,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   const postActions = (p: Post, inDetail: boolean) => {
     const canPin = canModerate(p.community_id);
     const canDelete = p.author_id === userId || canModerate(p.community_id);
+    const canReportP = canReport(p.author_id);
     const quiet: React.CSSProperties = { color: "#c9c9d2", fontFamily: "inherit" };
     /* The same row as everywhere else posts show (PostActions): icons,
        each a 28px target, named in aria-label and the tooltip. */
@@ -1766,7 +1787,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
           {copied ? <Icon name="check" size={16} /> : <Icon name="share" size={16} />}
           <span aria-live="polite">{copied ? "Copied" : ""}</span>
         </button>
-        {(canPin || canDelete || siteMod) && (
+        {(canPin || canDelete || siteMod || canReportP) && (
           <span className="inline-flex ml-auto">
             <button
               onClick={(e) => {
@@ -1799,6 +1820,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                   {p.author_id === userId && <PostMenuItem icon="pencil" label="Edit post" onClose={closePostMenu} onSelect={() => startEdit(p)} />}
                   {siteMod && <PostMenuItem icon="star" label={p.featured_at ? "Remove from home" : "Feature on home"} onClose={closePostMenu} onSelect={() => toggleFeatured(p)} />}
                   {canPin && <PostMenuItem icon="pin" label={p.pinned_at ? "Unpin post" : "Pin post"} onClose={closePostMenu} onSelect={() => togglePostPin(p)} />}
+                  {canReportP && <PostMenuItem icon="flag" label="Report post" onClose={closePostMenu} onSelect={() => reportPost(p)} />}
                   {canDelete && <PostMenuItem icon="trash" label={p.author_id === userId ? "Delete post" : "Remove post (mod)"} onClose={closePostMenu} onSelect={() => deletePost(p)} danger />}
                 </div>
               </>,
@@ -1821,6 +1843,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     const isAuthor = !!openPost && !!c.author_id && c.author_id === openPost.author_id; // the post's author
     const canPinC = !c.parent_id && canModC; // mods pin root comments (children live under parents)
     const canDeleteC = c.author_id === userId || canModC;
+    const canReportC = canReport(c.author_id);
     return (
       <div key={c.id} className={depth === 0 ? "cm-node cm-node--root" : "cm-node"} id={`comment-${c.id}`}>
         {/* After Reddit's app: no card — the avatar row, the text flush
@@ -1911,12 +1934,17 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                   <button onClick={() => shareComment(c)} className="cm-act" style={copiedCommentId === c.id ? { color: "#00b894" } : undefined}>
                     {copiedCommentId === c.id ? <><Icon name="check" size={13} /> Link copied</> : <><Icon name="share" size={13} /> Share</>}
                   </button>
-                  {/* Pin and delete stay inline on wide screens; the ⋯ sheet carries them on phones. */}
-                  {(canPinC || canDeleteC) && (
+                  {/* Pin, delete and report stay inline on wide screens; the ⋯ sheet carries them on phones. */}
+                  {(canPinC || canDeleteC || canReportC) && (
                     <span className="cm-mod-inline">
                       {canPinC && (
                         <button onClick={() => togglePin(c)} className="cm-act">
                           {c.pinned_at ? "Unpin" : <><Icon name="pin" size={12} /> Pin</>}
+                        </button>
+                      )}
+                      {canReportC && (
+                        <button onClick={() => reportComment(c)} className="cm-act">
+                          <Icon name="flag" size={12} /> Report
                         </button>
                       )}
                       {canDeleteC && (
@@ -2037,6 +2065,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
       const remove: SheetItem[] = c.author_id === userId || modHere
         ? [{ icon: "trash", label: c.author_id === userId ? "Delete" : "Remove (mod)", run: () => { void deleteComment(c); }, danger: true }]
         : [];
+      const report: SheetItem[] = canReport(c.author_id)
+        ? [{ icon: "flag", label: "Report comment", run: () => reportComment(c) }]
+        : [];
       return [
         { icon: "message-circle", label: "Reply", run: () => {
           if (!requireAuth()) return;
@@ -2047,6 +2078,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         { icon: "share", label: "Copy link", run: () => { void shareComment(c); } },
         { icon: collapsed.has(c.id) ? "chevron-down" : "chevron-up", label: collapsed.has(c.id) ? "Show comment" : "Hide comment", run: () => toggleCollapse(c.id) },
         ...pin,
+        ...report,
         ...remove,
       ];
     }
@@ -2063,6 +2095,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     const remove: SheetItem[] = mine || modHere
       ? [{ icon: "trash", label: mine ? "Delete post" : "Remove post (mod)", run: () => { void deletePost(p); }, danger: true }]
       : [];
+    const report: SheetItem[] = canReport(p.author_id)
+      ? [{ icon: "flag", label: "Report post", run: () => reportPost(p) }]
+      : [];
     return [
       { icon: "share", label: "Copy link", run: () => { void sharePost(p); } },
       { icon: "repeat", label: "Repost", run: () => { if (requireAuth()) setRepostFor(p); } },
@@ -2070,12 +2105,15 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
       ...edit,
       ...feature,
       ...pin,
+      ...report,
       ...remove,
     ];
   };
 
   return (
     <>
+    {/* Portaled: the page's layer sits under the top bar. */}
+    {reportFor && isClient && createPortal(<ReportModal target={reportFor} onClose={() => setReportFor(null)} />, document.body)}
     {sheet && (
       <ActionSheet
         title={sheet.kind === "comment" ? `@${sheet.comment.author_username}'s comment` : sheet.post.title}

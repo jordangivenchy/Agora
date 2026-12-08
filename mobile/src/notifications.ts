@@ -211,31 +211,80 @@ export async function markAllRead(supabase: SupabaseClient): Promise<void> {
   await supabase.rpc("mark_all_notifications_read");
 }
 
-/* The bell's count, kept fresh by realtime across the app. */
+/* The bell's count, kept fresh by realtime across the app, and each new
+   notification handed to whoever shows the pop-ups (notificationPopups.tsx),
+   as the site's bell does (NotificationsBell): a row that is new, or a
+   grouped row that grew (an update that moves an unread row's time, not
+   marking it read). */
 import { useEffect, useState } from "react";
+import { router } from "expo-router";
 import { supabase as client } from "./supabase";
+import { showToast } from "./toast";
 
 let unreadCount = 0;
 const listeners = new Set<(n: number) => void>();
+const arrivals = new Set<(n: NotifRow) => void>();
+/* Each row as last seen, id → created_at. */
+const seen = new Map<string, string>();
 let watching: string | null = null;
 let channel: ReturnType<typeof client.channel> | null = null;
 
-async function refreshUnread() {
+async function refreshUnread(): Promise<NotifRow[]> {
   const rows = await fetchNotifications(client, null, NOTIF_PAGE);
+  for (const r of rows) seen.set(r.id, r.created_at);
   unreadCount = rows.filter((n) => !n.read_at).length;
   listeners.forEach((l) => l(unreadCount));
+  return rows;
+}
+
+/* Read again so names come joined, then announced if still unread. */
+async function arrived(id: string) {
+  const rows = await refreshUnread();
+  const n = rows.find((r) => r.id === id);
+  if (n && !n.read_at) arrivals.forEach((l) => l(n));
 }
 
 export function watchUnread(uid: string | null) {
   if (watching === uid) return;
   watching = uid;
+  seen.clear();
   if (channel) { void client.removeChannel(channel); channel = null; }
   if (!uid) { unreadCount = 0; listeners.forEach((l) => l(0)); return; }
   void refreshUnread();
+  const mine = { schema: "public", table: "notifications", filter: `user_id=eq.${uid}` };
   channel = client
     .channel("notif-bell-app")
-    .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${uid}` }, () => void refreshUnread())
+    .on("postgres_changes", { event: "INSERT", ...mine }, (payload) => void arrived((payload.new as { id: string }).id))
+    .on("postgres_changes", { event: "UPDATE", ...mine }, (payload) => {
+      const row = payload.new as { id: string; read_at: string | null; created_at: string };
+      const was = seen.get(row.id);
+      if (!row.read_at && was !== undefined && was !== row.created_at) void arrived(row.id);
+      else void refreshUnread();
+    })
+    .on("postgres_changes", { event: "DELETE", ...mine }, () => void refreshUnread())
     .subscribe();
+}
+
+/** Each notification as it arrives (new, or a grouped one that grew). */
+export function onNotification(listener: (n: NotifRow) => void): () => void {
+  arrivals.add(listener);
+  return () => { arrivals.delete(listener); };
+}
+
+/** Opens what a notification is about, marking it read: the list's rows and the pop-ups. */
+export async function openNotification(n: NotifRow): Promise<void> {
+  if (!n.read_at) void markRead(client, n.id).then(bumpUnread);
+  const t = notifTarget(n);
+  if (!t) return;
+  if (t.kind === "post") router.push({ pathname: "/posts/[id]", params: { id: t.id } });
+  else if (t.kind === "room") router.push(t.ended ? { pathname: "/replay/[id]", params: { id: t.id } } : { pathname: "/room/[id]", params: { id: t.id } });
+  else if (t.kind === "user") router.push({ pathname: "/u/[username]", params: { username: t.username } });
+  else {
+    const { data } = await client.from("communities").select("id").eq("name", t.name).maybeSingle();
+    const id = (data as { id: string } | null)?.id;
+    if (id) router.push({ pathname: "/c/[id]", params: { id } });
+    else showToast("That community isn't around any more.");
+  }
 }
 
 export function bumpUnread() { void refreshUnread(); }

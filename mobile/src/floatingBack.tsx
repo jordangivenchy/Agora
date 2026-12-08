@@ -10,19 +10,24 @@ import { router } from "expo-router";
 import { Glass } from "./glass";
 import { colors } from "./theme";
 
-export function FloatingBack({ top, fallback = colors.bg, home = "/", style }: {
+export function FloatingBack({ top, fallback = colors.bg, home = "/", icon = "chevron-back", label = "Back", style, onPress }: {
   /** Where its top edge sits — the page's safe-area inset, give or take. */
   top: number;
   /** Its solid colour where there is no glass. */
   fallback?: string;
   /** Where to go when there is nothing to go back to. */
   home?: string;
+  /** A replay's page goes down, not back: "chevron-down". */
+  icon?: "chevron-back" | "chevron-down";
+  label?: string;
   style?: StyleProp<ViewStyle>;
+  /** Leaves in its own way (the replay page shrinks its video into the corner first). */
+  onPress?: () => void;
 }) {
   return (
     <Pressable
-      onPress={() => (router.canGoBack() ? router.back() : router.navigate(home))}
-      accessibilityLabel="Back"
+      onPress={onPress ?? (() => (router.canGoBack() ? router.back() : router.navigate(home)))}
+      accessibilityLabel={label}
       hitSlop={8}
       style={[{ position: "absolute", top, left: 12, width: 36, height: 36 }, style]}
     >
@@ -32,7 +37,7 @@ export function FloatingBack({ top, fallback = colors.bg, home = "/", style }: {
           interactive
           style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", overflow: "hidden" }}
         >
-          <Ionicons name="chevron-back" size={22} color={colors.text} />
+          <Ionicons name={icon} size={22} color={colors.text} />
         </Glass>
       )}
     </Pressable>

@@ -9,7 +9,8 @@
    tap anywhere else opens it on the News page; a notice, its opening
    and its list, or its picture. No slide leaves a blank band: a panel
    is as tall as its words and the picture takes the rest, and the hero
-   grows to its fullest slide. */
+   grows to its fullest slide. The picture is at least 16:9 across the
+   screen (Jordan, 2026-12-07: "so the news thumbnail is larger"). */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FlatList, Image, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Pressable } from "./pressable";
@@ -24,9 +25,9 @@ import { openUrl } from "./web";
 import { VerifiedMark } from "./verifiedMark";
 import { colors, fonts } from "./theme";
 
-/* The hero's least height; a slide with more to say makes it taller. */
-export const HERO_HEIGHT = 264;
-const MIN_PICTURE = 150; // the least a room's or a story's picture keeps
+/* The least a room's or a story's picture keeps, as a share of the
+   screen's width: 16:9, as a video's. A slide's panel adds to it. */
+const PICTURE_ASPECT = 9 / 16;
 const SLIDE_MS = 9000;
 
 /* The site's topic chips: labels and accents by the database's keys. */
@@ -131,13 +132,15 @@ export function HeroCarousel({ rooms, news, onSettled }: { rooms: HeroRoom[]; ne
     return () => clearInterval(t);
   }, []);
 
-  /* Every slide reports its natural height; the hero is the tallest. */
+  /* Every slide reports its panel's height; the hero is the tallest
+     panel over the least picture. */
   const [heights, setHeights] = useState<Record<string, number>>({});
   const measure = useCallback((key: string, h: number) => {
     const v = Math.ceil(h);
     setHeights((prev) => (prev[key] === v ? prev : { ...prev, [key]: v }));
   }, []);
-  const height = useMemo(() => Math.max(HERO_HEIGHT, ...slides.map((s) => heights[s.key] ?? 0)), [slides, heights]);
+  const picture = Math.round(width * PICTURE_ASPECT);
+  const height = useMemo(() => picture + Math.max(0, ...slides.map((s) => heights[s.key] ?? 0)), [picture, slides, heights]);
   /* Settled: every slide has been measured, so the hero is at its final height (the opening waits for this). */
   const pending = slides.some((s) => heights[s.key] === undefined);
   useEffect(() => {
@@ -178,8 +181,9 @@ export function HeroCarousel({ rooms, news, onSettled }: { rooms: HeroRoom[]; ne
           );
         }}
       />
+      {/* The dots sit low, nearer Browse under them than the slide's buttons above. */}
       {n > 1 && (
-        <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8, height: 22 }}>
+        <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8, paddingTop: 8, paddingBottom: 2 }}>
           {slides.map((s, i) => (
             <Pressable
               key={s.key}
@@ -240,7 +244,7 @@ function NewsSlide({ story, ground, onMeasure }: { story: NewsStory; ground: str
   return (
     <Pressable onPress={open} style={{ flex: 1 }}>
       <Picture uri={story.imageUrl ?? null} ground={ground} />
-      <View onLayout={(e) => onMeasure(e.nativeEvent.layout.height + MIN_PICTURE)} style={{ backgroundColor: colors.bg, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12 }}>
+      <View onLayout={(e) => onMeasure(e.nativeEvent.layout.height)} style={{ backgroundColor: colors.bg, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12 }}>
         {story.sources.length > 0 && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, overflow: "hidden" }}>
             {story.sources.slice(0, 4).map((s) => (
@@ -301,7 +305,7 @@ function RoomSlide({ room, ground, onMeasure }: { room: HeroRoom; ground: string
           <Text style={{ color: "#fff", fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.4 }}>Live</Text>
         </View>
       </Picture>
-      <View onLayout={(e) => onMeasure(e.nativeEvent.layout.height + MIN_PICTURE)} style={{ backgroundColor: colors.bg, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12 }}>
+      <View onLayout={(e) => onMeasure(e.nativeEvent.layout.height)} style={{ backgroundColor: colors.bg, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
           <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.live }} />
           <Text style={{ color: "#ff6b6b", fontFamily: fonts.extra, fontSize: 11, letterSpacing: 0.9 }}>{`LIVE ${liveFor(room.liveSince).toUpperCase()}`}</Text>

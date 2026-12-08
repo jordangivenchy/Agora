@@ -11,7 +11,8 @@
    rows; realtime brings every change back; a promotion re-asks for a
    token that can publish; a drop that wasn't ours comes straight back. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Animated, AppState, StyleSheet, View } from "react-native";
+import { Alert, AppState, StyleSheet, View } from "react-native";
+import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { success } from "../../src/haptics";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { supabase } from "../../src/supabase";
@@ -350,6 +351,17 @@ function Room({ roomId }: { roomId: string }) {
   }
 
   /* ── Leaving ── */
+  /* What the bar above the tabs needs to leave properly once you've gone
+     back from here (miniPlayer.tsx): your seat, and whether you host. */
+  const hosting = !!room && !!meId && isHostRole(myRole) && !duel && room.status !== "ended";
+  const seatId = mySeat?.id ?? null;
+  /* And for the recorder check, which goes on wherever you are in the app (recordingWatch.tsx). */
+  const recording = !!room && room.status === "live" && !!room.hls_url && meId === room.host_id;
+  useEffect(() => {
+    if (!active || active.roomId !== roomId) return;
+    if ((active.seatId ?? null) === seatId && !!active.hosting === hosting && !!active.recording === recording) return;
+    update({ seatId, hosting, recording });
+  }, [active, roomId, seatId, hosting, recording, update]);
   const goHome = () => (router.canGoBack() ? router.back() : router.navigate("/"));
   const walkOut = async () => {
     leftRef.current = true;
@@ -379,7 +391,9 @@ function Room({ roomId }: { roomId: string }) {
   /* ── The sky while the call connects: at least a beat, at most twelve seconds ── */
   const [entering, setEntering] = useState<"up" | "leaving" | "gone">("up");
   const enteredAt = useRef(Date.now());
-  const skyOpacity = useRef(new Animated.Value(1)).current;
+  /* Reanimated, at the phone's 120 Hz (sheetModal.tsx has why). */
+  const skyOpacity = useSharedValue(1);
+  const skyStyle = useAnimatedStyle(() => ({ opacity: skyOpacity.value }));
   const done = !!denied || missing || !!joinError || gated || ended;
   useEffect(() => {
     if (entering !== "up") return;
@@ -390,7 +404,7 @@ function Room({ roomId }: { roomId: string }) {
   }, [entering, callUp, done]);
   useEffect(() => {
     if (entering !== "leaving") return;
-    Animated.timing(skyOpacity, { toValue: 0, duration: reduce ? 0 : ENTER_FADE_MS, useNativeDriver: true }).start();
+    skyOpacity.value = withTiming(0, { duration: reduce ? 0 : ENTER_FADE_MS, easing: Easing.inOut(Easing.ease) });
     /* A timer, not the animation's callback, takes the sky down: a
        native-driven fade that never reports back must not leave the
        sky over the room. */
@@ -453,9 +467,9 @@ function Room({ roomId }: { roomId: string }) {
       <Stack.Screen options={{ headerShown: false }} />
       {body}
       {entering !== "gone" && (
-        <Animated.View pointerEvents={entering === "up" ? "auto" : "none"} style={[StyleSheet.absoluteFill, { opacity: skyOpacity }]}>
+        <Reanimated.View pointerEvents={entering === "up" ? "auto" : "none"} style={[StyleSheet.absoluteFill, skyStyle]}>
           <LoadingScreen label="Entering the Agora" />
-        </Animated.View>
+        </Reanimated.View>
       )}
     </View>
   );

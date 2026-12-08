@@ -5,7 +5,13 @@
    repost's original, and the actions: comments, share, repost. The ⋯
    menu sits at the top right, where a phone's width has room for it
    (press and hold opens it too, as on the site's phones). The thread
-   view uses it whole. */
+   view uses it whole.
+
+   `large` is the feed's tile (Jordan, 2026-12-06: "single tile user
+   posts larger tile larger thumbnails"): one post to the width of the
+   screen, the community and author across the top, a bigger title,
+   the picture edge to edge at 4:3, and the votes in a row at the foot
+   with the other actions. Same menu, same repost, same votes. */
 import { Image, Share, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "./pressable";
 import { Img } from "./img";
@@ -16,11 +22,12 @@ import { RichText } from "./richText";
 import { SITE } from "./api";
 import { openImage } from "./lightbox";
 import { clipIdInBody, stripClipLink } from "./clips";
+import { ClipEmbed } from "./embeds";
 import { PostTopicQueue } from "./postTopic";
 import { openPostMenu, startRepost, type PostHandlers } from "./postMenu";
 import { VerifiedMark } from "./verifiedMark";
 import { colors, fonts } from "./theme";
-import { felt } from "./haptics";
+
 import { rememberPost } from "./threadCache";
 
 export const META = "rgba(238,238,245,0.5)";
@@ -86,10 +93,27 @@ export function VoteBox({ score, myVote, onVote, size = 13 }: { score: number; m
   );
 }
 
+/* The votes in a row, for the large tile's foot: ▲ score ▼ on a solid pill. */
+function VoteRow({ score, myVote, onVote }: { score: number; myVote: number; onVote: (v: number) => void }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", height: 32, paddingHorizontal: 4, borderRadius: 16, backgroundColor: colors.surface2 }}>
+      <Pressable onPress={() => onVote(myVote === 1 ? 0 : 1)} hitSlop={6} accessibilityLabel="Upvote" style={{ paddingHorizontal: 4 }}>
+        <Ionicons name="chevron-up" size={19} color={myVote === 1 ? colors.gold : "rgba(238,238,245,0.6)"} />
+      </Pressable>
+      <Text style={{ minWidth: 18, textAlign: "center", color: "#eeeef5", fontFamily: fonts.semi, fontSize: 13 }}>{score}</Text>
+      <Pressable onPress={() => onVote(myVote === -1 ? 0 : -1)} hitSlop={6} accessibilityLabel="Downvote" style={{ paddingHorizontal: 4 }}>
+        <Ionicons name="chevron-down" size={19} color={myVote === -1 ? "#64B5F6" : "rgba(238,238,245,0.6)"} />
+      </Pressable>
+    </View>
+  );
+}
+
 export interface CommunityArt { name: string; color?: string | null; avatarUrl?: string | null }
 
-export function PostCard({ post: p, communityArt, showCommunity, full, onVote, onOpen, onOpenCommunity, actions, onChanged, onRemoved }: {
+export function PostCard({ post: p, communityArt, showCommunity, full, large, onVote, onOpen, onOpenCommunity, actions, onChanged, onRemoved }: {
   post: PostRow;
+  /** The feed's big single tile (see the top of this file). */
+  large?: boolean;
   communityArt?: CommunityArt;
   showCommunity?: boolean;
   /** The thread view: the whole body, no card press. */
@@ -111,6 +135,89 @@ export function PostCard({ post: p, communityArt, showCommunity, full, onVote, o
   const origBody = stripClipLink(p.orig_body);
   /* The thread opens with this post already drawn (threadCache). */
   const open = onOpen ? () => { rememberPost(p, communityArt); onOpen(); } : undefined;
+  /* The repost's original, inside either card. */
+  const repostBox = (big: boolean) => (
+    <View style={{ marginTop: 8, padding: 10, borderRadius: 8, backgroundColor: colors.surface2, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline }}>
+      {p.repost_of ? (
+        <>
+          <Text style={{ color: META, fontFamily: fonts.body, fontSize: 10 }}>
+            <Ionicons name="repeat-outline" size={10} color={META} /> from <Text style={{ color: colors.gold }}>{p.orig_community_name}</Text> · @{p.orig_author_username}
+            <VerifiedMark inline username={p.orig_author_username} size={10} />
+          </Text>
+          {!!p.orig_title && <Text onPress={() => router.push({ pathname: "/posts/[id]", params: { id: p.repost_of! } })} style={{ color: "rgba(238,238,245,0.88)", fontFamily: fonts.medium, fontSize: 12.5, marginTop: 5 }}>{p.orig_title}</Text>}
+          {!!origBody && <RichText text={origBody} numberOfLines={2} style={{ color: "rgba(238,238,245,0.55)", fontFamily: fonts.body, fontSize: 11.5, lineHeight: 16, marginTop: 3 }} />}
+          <ClipChip clipId={clipIdInBody(p.orig_body)} small />
+          {p.orig_image_url && <Pressable onPress={() => openImage(p.orig_image_url!)}><Image source={{ uri: p.orig_image_url }} style={{ marginTop: 6, borderRadius: 8, width: "100%", height: big ? 190 : 140 }} resizeMode="cover" /></Pressable>}
+        </>
+      ) : (
+        <Text style={{ color: META, fontFamily: fonts.body, fontSize: 11.5 }}>The original post was unavailable or deleted.</Text>
+      )}
+    </View>
+  );
+  /* Comments, share, repost, and whatever the page adds. */
+  const actionLinks = (
+    <>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <Ionicons name="chatbubble-outline" size={13} color="#c9c9d2" />
+        <Text style={{ color: "#c9c9d2", fontFamily: fonts.medium, fontSize: 11.5 }}>{p.comment_count} comment{Number(p.comment_count) === 1 ? "" : "s"}</Text>
+      </View>
+      <Pressable onPress={share} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <Ionicons name="share-social-outline" size={13} color="#c9c9d2" />
+        <Text style={{ color: "#c9c9d2", fontFamily: fonts.medium, fontSize: 11.5 }}>Share</Text>
+      </Pressable>
+      <Pressable onPress={() => startRepost(p, handlers)} hitSlop={6} accessibilityLabel="Repost" style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <Ionicons name="repeat-outline" size={14} color="#c9c9d2" />
+        <Text style={{ color: "#c9c9d2", fontFamily: fonts.medium, fontSize: 11.5 }}>Repost</Text>
+      </Pressable>
+      {actions}
+    </>
+  );
+  const openAuthor = () => router.push({ pathname: "/u/[username]", params: { username: p.author_username } });
+  if (large && !full) {
+    return (
+      <Pressable onPress={open} onLongPress={menu} delayLongPress={350} style={({ pressed }) => [CARD, { marginBottom: 16, overflow: "hidden", opacity: pressed && onOpen ? 0.92 : 1 }]}>
+        <View style={{ padding: 14, paddingBottom: 12 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            {communityArt && (
+              <Pressable onPress={onOpenCommunity} disabled={!onOpenCommunity}>
+                <CommunityTile name={communityArt.name} color={communityArt.color} avatarUrl={communityArt.avatarUrl} size={38} />
+              </Pressable>
+            )}
+            <View style={{ flex: 1, minWidth: 0 }}>
+              {showCommunity && <Text numberOfLines={1} onPress={onOpenCommunity} style={{ color: colors.gold, fontFamily: fonts.semi, fontSize: 13.5 }}>{p.community_name}</Text>}
+              <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, marginTop: 1 }}>
+                <Text style={{ color: META, fontFamily: fonts.body, fontSize: 12 }}>
+                  <Text onPress={openAuthor}>@{p.author_username}</Text>
+                  <VerifiedMark inline id={p.author_id} username={p.author_username} size={11} /> · {timeAgo(p.created_at)}{p.edited_at ? " · edited" : ""}
+                </Text>
+                <RoleBadge role={p.author_role} />
+                {p.pinned_at && <Badge label="PINNED" color={colors.blueText} icon="pin-outline" />}
+                {p.tag_name && <TagChip name={p.tag_name} color={p.tag_color} />}
+              </View>
+            </View>
+            <Pressable onPress={menu} hitSlop={10} accessibilityLabel="More actions" style={({ pressed }) => ({ width: 30, height: 30, marginRight: -6, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? "#1a1a1f" : "transparent" })}>
+              <Ionicons name="ellipsis-horizontal" size={18} color="#c9c9d2" />
+            </Pressable>
+          </View>
+          <RichText text={p.title} numberOfLines={4} style={{ color: "#f2f2f7", fontFamily: fonts.semi, fontSize: 17, lineHeight: 23, marginTop: 12 }} />
+          {!!body && <RichText text={body} numberOfLines={3} style={{ color: "rgba(238,238,245,0.62)", fontFamily: fonts.body, fontSize: 13.5, lineHeight: 19, marginTop: 6 }} />}
+          <ClipChip clipId={clipIdInBody(p.body)} />
+        </View>
+        {/* The picture, the tile's full width. */}
+        {p.image_url && (
+          <Pressable onPress={() => openImage(p.image_url!)} accessibilityLabel="Open image">
+            <Img uri={p.image_url} style={{ width: "100%", aspectRatio: 4 / 3, backgroundColor: colors.surface2 }} recyclingKey={p.id} />
+          </Pressable>
+        )}
+        {p.is_repost && <View style={{ paddingHorizontal: 14, paddingTop: p.image_url ? 12 : 0 }}>{repostBox(true)}</View>}
+        <View style={{ paddingHorizontal: 14 }}><PostTopicQueue postId={p.id} compact /></View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 18, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 14 }}>
+          <VoteRow score={p.score} myVote={p.my_vote} onVote={onVote} />
+          {actionLinks}
+        </View>
+      </Pressable>
+    );
+  }
   return (
     <Pressable onPress={open} onLongPress={menu} delayLongPress={350} style={({ pressed }) => [CARD, { padding: 14, marginBottom: 12, opacity: pressed && onOpen ? 0.92 : 1 }]}>
       {/* One rail, not two: the picture with the score under it. The
@@ -135,8 +242,8 @@ export function PostCard({ post: p, communityArt, showCommunity, full, onVote, o
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
           <View style={{ flex: 1, flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
             <Text style={{ color: META, fontFamily: fonts.body, fontSize: 10.5 }}>
-              {showCommunity && <Text style={{ color: colors.gold }} onPress={felt(onOpenCommunity)}>{p.community_name} · </Text>}
-              <Text onPress={felt(() => router.push({ pathname: "/u/[username]", params: { username: p.author_username } }))}>@{p.author_username}</Text>
+              {showCommunity && <Text style={{ color: colors.gold }} onPress={onOpenCommunity}>{p.community_name} · </Text>}
+              <Text onPress={() => router.push({ pathname: "/u/[username]", params: { username: p.author_username } })}>@{p.author_username}</Text>
               <VerifiedMark inline id={p.author_id} username={p.author_username} size={11} /> · {timeAgo(p.created_at)}{p.edited_at ? " · edited" : ""}
             </Text>
             <RoleBadge role={p.author_role} />
@@ -153,45 +260,17 @@ export function PostCard({ post: p, communityArt, showCommunity, full, onVote, o
               <RichText text={body} numberOfLines={full ? undefined : 2} style={{ color: full ? "#d6d6de" : "rgba(238,238,245,0.55)", fontFamily: fonts.body, fontSize: full ? 13.5 : 12, lineHeight: full ? 20 : 18 }} />
             </View>
           )}
-          <ClipChip clipId={clipIdInBody(p.body)} small={!full} />
+          {/* In its thread, the clip itself (embeds.tsx); in a list, the chip. */}
+          {full ? (clipIdInBody(p.body) ? <ClipEmbed clipId={clipIdInBody(p.body)!} /> : null) : <ClipChip clipId={clipIdInBody(p.body)} small />}
           {p.image_url && (
             <Pressable onPress={() => openImage(p.image_url!)} accessibilityLabel="Open image">
               <Img uri={p.image_url} style={{ marginTop: 8, borderRadius: 8, width: "100%", height: full ? 260 : 180 }} recyclingKey={p.id} />
             </Pressable>
           )}
           <PostTopicQueue postId={p.id} compact={!full} />
-          {p.is_repost && (
-            <View style={{ marginTop: 8, padding: 10, borderRadius: 8, backgroundColor: colors.surface2, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline }}>
-              {p.repost_of ? (
-                <>
-                  <Text style={{ color: META, fontFamily: fonts.body, fontSize: 10 }}>
-                    <Ionicons name="repeat-outline" size={10} color={META} /> from <Text style={{ color: colors.gold }}>{p.orig_community_name}</Text> · @{p.orig_author_username}
-                    <VerifiedMark inline username={p.orig_author_username} size={10} />
-                  </Text>
-                  {!!p.orig_title && <Text onPress={felt(() => router.push({ pathname: "/posts/[id]", params: { id: p.repost_of! } }))} style={{ color: "rgba(238,238,245,0.88)", fontFamily: fonts.medium, fontSize: 12.5, marginTop: 5 }}>{p.orig_title}</Text>}
-                  {!!origBody && <RichText text={origBody} numberOfLines={2} style={{ color: "rgba(238,238,245,0.55)", fontFamily: fonts.body, fontSize: 11.5, lineHeight: 16, marginTop: 3 }} />}
-                  <ClipChip clipId={clipIdInBody(p.orig_body)} small />
-                  {p.orig_image_url && <Pressable onPress={() => openImage(p.orig_image_url!)}><Image source={{ uri: p.orig_image_url }} style={{ marginTop: 6, borderRadius: 8, width: "100%", height: 140 }} resizeMode="cover" /></Pressable>}
-                </>
-              ) : (
-                <Text style={{ color: META, fontFamily: fonts.body, fontSize: 11.5 }}>The original post was unavailable or deleted.</Text>
-              )}
-            </View>
-          )}
+          {p.is_repost && repostBox(false)}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 16, marginTop: 12 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Ionicons name="chatbubble-outline" size={13} color="#c9c9d2" />
-              <Text style={{ color: "#c9c9d2", fontFamily: fonts.medium, fontSize: 11.5 }}>{p.comment_count} comment{Number(p.comment_count) === 1 ? "" : "s"}</Text>
-            </View>
-            <Pressable onPress={share} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Ionicons name="share-social-outline" size={13} color="#c9c9d2" />
-              <Text style={{ color: "#c9c9d2", fontFamily: fonts.medium, fontSize: 11.5 }}>Share</Text>
-            </Pressable>
-            <Pressable onPress={() => startRepost(p, handlers)} hitSlop={6} accessibilityLabel="Repost" style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Ionicons name="repeat-outline" size={14} color="#c9c9d2" />
-              <Text style={{ color: "#c9c9d2", fontFamily: fonts.medium, fontSize: 11.5 }}>Repost</Text>
-            </Pressable>
-            {actions}
+            {actionLinks}
           </View>
         </View>
       </View>

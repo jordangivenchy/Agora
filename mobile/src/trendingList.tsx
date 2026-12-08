@@ -14,7 +14,7 @@ import { Img } from "./img";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { supabase } from "./supabase";
-import { TRENDING_CHIPS, agoDays, fetchTrendingRooms, fmtCount, type TrendingRoom } from "./discover";
+import { TRENDING_CHIPS, TRENDING_SHOW, agoDays, fetchTrendingRooms, fmtCount, type TrendingRoom } from "./discover";
 import { personName } from "./home";
 import { viewsAndAgo } from "./duration";
 import { LengthPill } from "./replayCard";
@@ -52,7 +52,7 @@ export function TrendingList({ top, bottomPad }: { top: ReactNode; bottomPad: nu
     return () => { void supabase.removeChannel(ch); };
   }, [load, channelId]);
 
-  const shown = (rooms ?? []).filter((r) => !chip || r.topic_key === chip);
+  const shown = (rooms ?? []).filter((r) => !chip || r.topic_key === chip).slice(0, TRENDING_SHOW);
   const open = (r: TrendingRoom) => (r.status === "ended" ? router.push({ pathname: "/replay/[id]", params: { id: r.id } }) : router.push({ pathname: "/room/[id]", params: { id: r.id } }));
 
   return (
@@ -87,13 +87,18 @@ export function TrendingList({ top, bottomPad }: { top: ReactNode; bottomPad: nu
         const live = r.status === "live";
         const ended = r.status === "ended";
         return (
-          <Pressable onPress={() => open(r)} style={({ pressed }) => ({ marginBottom: 18, opacity: pressed ? 0.9 : 1 })}>
+          <Pressable onPress={() => open(r)} style={({ pressed }) => ({ marginBottom: 20, opacity: pressed ? 0.9 : 1 })}>
             <View style={{ aspectRatio: 16 / 9, borderRadius: 12, overflow: "hidden", backgroundColor: GRADIENT_STANDINS[index % GRADIENT_STANDINS.length], borderWidth: StyleSheet.hairlineWidth, borderColor: "#3a3a44" }}>
               {img && <Img uri={img} style={StyleSheet.absoluteFill} />}
-              <View style={{ position: "absolute", top: 8, left: 8, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: live ? "#e24b4a" : r.status === "created" ? "#111114" : colors.bg, borderWidth: r.status === "created" ? StyleSheet.hairlineWidth : 0, borderColor: colors.gold }}>
-                {live && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#fff" }} />}
-                <Text style={{ color: live ? "#fcebeb" : r.status === "created" ? colors.gold : "#c0c0c8", fontFamily: fonts.medium, fontSize: 10 }}>{live ? "LIVE" : r.status === "created" ? "OPEN — JOIN" : "ENDED"}</Text>
-              </View>
+              {/* A tag only for what is happening: LIVE, or OPEN — JOIN. A past
+                  discussion wears none (Jordan, 2026-12-06: "remove the ended
+                  tag"); its length in the corner says what it is. */}
+              {(live || r.status === "created") && (
+                <View style={{ position: "absolute", top: 8, left: 8, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: live ? "#e24b4a" : "#111114", borderWidth: live ? 0 : StyleSheet.hairlineWidth, borderColor: colors.gold }}>
+                  {live && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#fff" }} />}
+                  <Text style={{ color: live ? "#fcebeb" : colors.gold, fontFamily: fonts.medium, fontSize: 10 }}>{live ? "LIVE" : "OPEN — JOIN"}</Text>
+                </View>
+              )}
               {ended ? (
                 <LengthPill room={r} inset={8} />
               ) : (
@@ -103,16 +108,18 @@ export function TrendingList({ top, bottomPad }: { top: ReactNode; bottomPad: nu
                 </View>
               )}
             </View>
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>
-              <Avatar url={host?.avatar_url} name={personName(host)} size={32} />
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: colors.text, fontFamily: fonts.body, fontSize: 13, lineHeight: 18 }}>{r.motion}</Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 }}>
-                  <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.muted, fontFamily: fonts.body, fontSize: 11 }}>{personName(host)}</Text>
-                  <VerifiedMark id={host?.id} username={host?.username} size={11} />
-                  {!ended && <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 11 }}>· {live ? "watching now" : agoDays(r.created_at)}</Text>}
+            {/* The caption the feed's big cards have (feed.tsx): a larger
+                face, a larger title, larger lines under it. */}
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
+              <Avatar url={host?.avatar_url} name={personName(host)} size={36} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={2} style={{ color: colors.text, fontFamily: fonts.semi, fontSize: 15, lineHeight: 20 }}>{r.motion}</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 }}>
+                  <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.muted, fontFamily: fonts.body, fontSize: 12 }}>{personName(host)}</Text>
+                  <VerifiedMark id={host?.id} username={host?.username} size={12} />
+                  {!ended && <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12 }}>· {live ? "watching now" : agoDays(r.created_at)}</Text>}
                 </View>
-                {ended && <Text numberOfLines={1} style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 11, marginTop: 1 }}>{viewsAndAgo(r.replay_views, r, !!r.recording_url)}</Text>}
+                {ended && <Text numberOfLines={1} style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12, marginTop: 1 }}>{viewsAndAgo(r.replay_views, r, !!r.recording_url)}</Text>}
               </View>
             </View>
           </Pressable>

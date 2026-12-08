@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { ActivityIndicator, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from "react-native";
 import { Pressable } from "./pressable";
-import { colors } from "./theme";
+import { colors, fonts } from "./theme";
 
 export function Screen({ children, style }: { children: ReactNode; style?: ViewStyle }) {
   return <View style={[styles.screen, style]}>{children}</View>;
@@ -56,6 +56,24 @@ export function Button({
   );
 }
 
+/** The next page of a list, as the site's "Load more": the wheel while it
+    comes. Where a list fetches its next page by itself as it nears the
+    end (the feed), this is the way to try again if that failed. */
+export function MoreButton({ onPress, loading, label = "Load more" }: { onPress: () => void; loading: boolean; label?: string }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={loading}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ busy: loading }}
+      style={({ pressed }) => [styles.more, pressed && !loading && { backgroundColor: colors.surface2 }]}
+    >
+      {loading ? <ActivityIndicator color={colors.muted} /> : <Text style={styles.moreText}>{label}</Text>}
+    </Pressable>
+  );
+}
+
 export function Spinner() {
   return (
     <View style={[styles.screen, { alignItems: "center", justifyContent: "center" }]}>
@@ -65,6 +83,11 @@ export function Spinner() {
 }
 
 const styles = StyleSheet.create({
+  more: {
+    height: 42, borderRadius: 12, alignItems: "center", justifyContent: "center", marginTop: 4, marginBottom: 12,
+    backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline,
+  },
+  moreText: { color: colors.text, fontFamily: fonts.semi, fontSize: 13 },
   screen: { flex: 1, backgroundColor: colors.bg, paddingHorizontal: 20 },
   title: { color: colors.text, fontSize: 24, fontWeight: "800", letterSpacing: -0.3, marginBottom: 6 },
   sub: { color: colors.muted, fontSize: 13.5, lineHeight: 20, marginBottom: 18 },

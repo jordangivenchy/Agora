@@ -20,9 +20,13 @@
    had to finish leaving before the sheet could start — a dead beat
    between the two. As a plain layer, the sheet starts the moment a row
    is tapped, its backdrop fading in over the page while the menu melts
-   back into the + beneath it. */
-import { useEffect, useRef, useState } from "react";
-import { Animated, StyleSheet, Text, View } from "react-native";
+   back into the + beneath it.
+
+   Its motion is Reanimated's, at the phone's 120 Hz; React Native's
+   Animated draws at 60 (sheetModal.tsx). */
+import { useCallback, useEffect, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import Reanimated, { Easing, cancelAnimation, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { Pressable } from "./pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { tap } from "./haptics";
@@ -46,12 +50,24 @@ const ABOVE_BAR = 10;
 export function CreateMenu({ open, items, onClose }: { open: boolean; items: CreateMenuItem[]; onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const still = useReduceMotion();
-  const t = useRef(new Animated.Value(0)).current;
+  const t = useSharedValue(0);
   /* Kept on screen while it leaves. */
   const [shown, setShown] = useState(open);
   if (open && !shown) setShown(true);
   /* On screen and laid out: its material can be turned on. */
   const [ready, setReady] = useState(false);
+  const gone = useCallback(() => { setShown(false); setReady(false); }, []);
+  /* It grows from its foot, where the + is. The fade is on the words
+     where there is glass (which has its own way in), and on the whole
+     panel where there isn't. */
+  const panelStyle = useAnimatedStyle(() => {
+    const fade = interpolate(t.value, [0, 0.6, 1], [0, 1, 1], "clamp");
+    return {
+      opacity: glassAvailable ? 1 : fade,
+      transform: [{ translateY: still ? 0 : interpolate(t.value, [0, 1], [14, 0]) }, { scale: still ? 1 : interpolate(t.value, [0, 1], [0.72, 1]) }],
+    };
+  });
+  const wordsStyle = useAnimatedStyle(() => ({ opacity: glassAvailable ? interpolate(t.value, [0, 0.6, 1], [0, 1, 1], "clamp") : 1 }));
 
   useEffect(() => {
     if (open) {
@@ -61,26 +77,17 @@ export function CreateMenu({ open, items, onClose }: { open: boolean; items: Cre
          glass is laid out before its material is asked for. */
       const frame = requestAnimationFrame(() => {
         setReady(true);
-        if (still) Animated.timing(t, { toValue: 1, duration: 120, useNativeDriver: true }).start();
-        else Animated.spring(t, { toValue: 1, damping: 16, stiffness: 260, mass: 0.7, useNativeDriver: true }).start();
+        t.value = still ? withTiming(1, { duration: 120 }) : withSpring(1, { damping: 16, stiffness: 260, mass: 0.7 });
       });
       return () => cancelAnimationFrame(frame);
     }
-    const leave = Animated.timing(t, { toValue: 0, duration: LEAVE_MS, useNativeDriver: true });
-    leave.start(({ finished }) => { if (finished) { setShown(false); setReady(false); } });
-    return () => leave.stop();
-  }, [open, still, t]);
+    t.value = withTiming(0, { duration: LEAVE_MS, easing: Easing.inOut(Easing.ease) }, (finished) => {
+      if (finished) runOnJS(gone)();
+    });
+    return () => cancelAnimation(t);
+  }, [open, still, t, gone]);
 
   if (!shown) return null;
-
-  /* It grows from its foot, where the + is. */
-  const scale = still ? 1 : t.interpolate({ inputRange: [0, 1], outputRange: [0.72, 1] });
-  const translateY = still ? 0 : t.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
-  const opacity = t.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 1, 1], extrapolate: "clamp" });
-  /* The fade is on the words where there is glass (which has its own way
-     in), and on the whole panel where there isn't. */
-  const panelOpacity = glassAvailable ? 1 : opacity;
-  const wordsOpacity = glassAvailable ? opacity : 1;
 
   return (
     /* Over the whole screen, the bar included; out of the way of touches
@@ -88,7 +95,7 @@ export function CreateMenu({ open, items, onClose }: { open: boolean; items: Cre
     <View pointerEvents={open ? "box-none" : "none"} style={StyleSheet.absoluteFill}>
       <Pressable onPress={onClose} accessibilityLabel="Close the Create menu" style={StyleSheet.absoluteFill} />
       <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: tabBarTop(insets.bottom) + ABOVE_BAR, alignItems: "center" }}>
-        <Animated.View style={{ opacity: panelOpacity, transform: [{ translateY }, { scale }], transformOrigin: "bottom" }}>
+        <Reanimated.View style={[{ transformOrigin: "bottom" }, panelStyle]}>
           <Glass
             interactive
             present={open && ready}
@@ -99,7 +106,7 @@ export function CreateMenu({ open, items, onClose }: { open: boolean; items: Cre
             accessibilityViewIsModal
             style={{ width: 236, borderRadius: 26, padding: 6, overflow: "hidden" }}
           >
-            <Animated.View style={{ opacity: wordsOpacity }}>
+            <Reanimated.View style={wordsStyle}>
               {items.map((it) => (
                 <Pressable
                   key={it.label}
@@ -117,9 +124,9 @@ export function CreateMenu({ open, items, onClose }: { open: boolean; items: Cre
                   )}
                 </Pressable>
               ))}
-            </Animated.View>
+            </Reanimated.View>
           </Glass>
-        </Animated.View>
+        </Reanimated.View>
       </View>
     </View>
   );

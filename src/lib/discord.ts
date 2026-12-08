@@ -151,6 +151,9 @@ export interface DiscordReport {
   message_content: string | null;
   created_at: string;
   status?: string | null;
+  /** A report of a post or a comment: which one (a comment's post too, for its link). */
+  post_id?: string | null;
+  comment_id?: string | null;
 }
 
 const BRAND = "AgoraSphere beta";
@@ -458,7 +461,7 @@ const REASON_LABEL: Record<string, string> = {
   inappropriate_username: "Inappropriate username",
   other: "Other",
 };
-const CONTEXT_LABEL: Record<string, string> = { room: "in a room", profile: "on a profile", chat: "in chat", history: "in the history" };
+const CONTEXT_LABEL: Record<string, string> = { room: "in a room", profile: "on a profile", chat: "in chat", history: "in the history", post: "in a post", comment: "in a comment" };
 
 function reasonLabel(reason: string | null): string {
   const raw = (reason ?? "").trim();
@@ -485,6 +488,8 @@ export function reportMessage(
           .join("\n")
       : null;
   const when = timeChip(report.created_at, "R");
+  const written = report.context === "post" ? "post" : report.context === "comment" ? "comment" : null;
+  const writtenUrl = written && report.post_id ? `${origin}${pathFor.post(report.post_id, written === "comment" ? report.comment_id : null)}` : null;
   return card(origin, {
     title: `Report: ${clip(reasonLabel(report.reason) || "no reason given", 120)}`,
     url: target,
@@ -495,8 +500,9 @@ export function reportMessage(
       `**${person(reporter, origin)}** reported **${person(reported, origin)}**${when ? ` ${when}` : ""}`,
       report.context ? `${TREE}Where: **${CONTEXT_LABEL[report.context] ?? escapeMd(report.context)}**` : null,
       room ? `${TREE}Room: **[${escapeMd(motionOf(room))}](${origin}${roomPath(room)})**` : null,
+      writtenUrl ? `${TREE}**[Open the ${written}](${writtenUrl})**` : null,
       quote(report.description, 400),
-      report.message_content ? `${TREE}The message:` : null,
+      report.message_content ? `${TREE}The ${written ?? "message"}:` : null,
       quote(report.message_content, 200),
       "",
       "*Handle it in the app, then say what was done in a thread here.*",

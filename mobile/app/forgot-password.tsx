@@ -3,7 +3,8 @@
    and per network and answers the same way whether or not the address
    has an account. The link in the email opens the site's reset page. */
 import { useEffect, useState } from "react";
-import { KeyboardAvoidingView, Platform, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { KeyboardLift } from "../src/sheetModal";
 import { Pressable } from "../src/pressable";
 import { Stack, router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -47,7 +48,7 @@ export default function ForgotPassword() {
   return (
     <Screen>
       <Stack.Screen options={{ title: "", headerBackTitle: "Back" }} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, justifyContent: "center" }}>
+      <KeyboardLift style={{ flex: 1, justifyContent: "center" }}>
         <View style={{ maxWidth: 420, width: "100%", alignSelf: "center" }}>
           {!submitted ? (
             <>
@@ -72,7 +73,7 @@ export default function ForgotPassword() {
             <Text style={{ color: colors.blueText, fontFamily: fonts.medium, fontSize: 12.5 }}>Back to sign in</Text>
           </Pressable>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Screen>
   );
 }

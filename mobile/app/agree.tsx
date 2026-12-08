@@ -13,7 +13,8 @@
    Settings. A date of birth that is under age puts the account on hold
    instead (accept_terms). */
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Image, Keyboard, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { KeyboardLift } from "../src/sheetModal";
 import { Pressable } from "../src/pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
@@ -340,7 +341,7 @@ export default function Agree() {
   return (
     <View style={{ flex: 1, backgroundColor: "#000" }}>
       <Starfield width={width} height={height} count={110} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+      <KeyboardLift style={{ flex: 1 }}>
         {/* A tall card: it starts clear of the clock and ends clear of the
             home bar, and on most phones the box and the button are on the
             first screen. */}
@@ -350,7 +351,7 @@ export default function Agree() {
             {body}
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </View>
   );
 }

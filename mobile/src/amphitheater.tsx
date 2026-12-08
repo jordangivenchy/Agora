@@ -14,7 +14,8 @@
    camera climbs to the seats. A queue-matched duel never gets this view:
    its two speakers, face to face, are the whole room. */
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { Pressable } from "./pressable";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import AmphitheaterScene from "./amphitheaterScene";
@@ -22,6 +23,7 @@ import { Avatar } from "./avatar";
 import { Tile, type StageTile } from "./roomTiles";
 import type { StageRole } from "./stageModel";
 import { colors, fonts } from "./theme";
+import { useSimpleStage } from "./stageQuality";
 
 export interface AmphiPerson { id: string; name: string; handle: string | null; avatarUrl: string | null }
 export type AmphiView = "audience" | "speaker";
@@ -133,6 +135,8 @@ export function Amphitheater(p: {
 }) {
   const { width, height, bottomInset, view } = p;
   const topInset = p.topInset ?? 0;
+  /* Simple stage (call settings): no scene drawn, plain black under everything. */
+  const simple = useSimpleStage();
   /* Where the camera has landed. The pictures wait for the speaker vantage
      (the site holds its stage back the same way); the fallback covers a
      report lost over the bridge. */
@@ -142,22 +146,27 @@ export function Amphitheater(p: {
   const onSettled = useCallback(async (v: AmphiView) => { if (v === viewRef.current) setLanded(v); }, []);
   useEffect(() => {
     if (landed === view) return;
+    /* No scene, no camera to wait for. */
+    if (simple) { setLanded(view); return; }
     const t = setTimeout(() => setLanded(viewRef.current), 1800);
     return () => clearTimeout(t);
-  }, [view, landed]);
+  }, [view, landed, simple]);
   const inSpeaker = view === "speaker";
   const picturesUp = inSpeaker && landed === "speaker";
   /* The scene dims as the camera goes down; the pictures fade in on arrival. */
-  const veil = useRef(new Animated.Value(inSpeaker ? 1 : 0)).current;
+  /* Reanimated, at the phone's 120 Hz (sheetModal.tsx has why). */
+  const veil = useSharedValue(inSpeaker ? 1 : 0);
   useEffect(() => {
-    Animated.timing(veil, { toValue: inSpeaker ? 1 : 0, duration: 600, useNativeDriver: true }).start();
+    veil.value = withTiming(inSpeaker ? 1 : 0, { duration: 600, easing: Easing.inOut(Easing.ease) });
   }, [inSpeaker, veil]);
-  const shown = useRef(new Animated.Value(0)).current;
+  const shown = useSharedValue(0);
   useEffect(() => {
-    if (!picturesUp) { shown.setValue(0); return; }
-    const frame = requestAnimationFrame(() => Animated.timing(shown, { toValue: 1, duration: 260, useNativeDriver: true }).start());
+    if (!picturesUp) { shown.value = 0; return; }
+    const frame = requestAnimationFrame(() => { shown.value = withTiming(1, { duration: 260, easing: Easing.inOut(Easing.ease) }); });
     return () => cancelAnimationFrame(frame);
   }, [picturesUp, shown]);
+  const veilStyle = useAnimatedStyle(() => ({ opacity: veil.value * 0.62 }));
+  const shownStyle = useAnimatedStyle(() => ({ opacity: shown.value }));
 
   const base = height - bottomInset;
   const dockH = !inSpeaker && (p.dock.length || p.broadcast) ? DOCK_H : 0;
@@ -170,17 +179,19 @@ export function Amphitheater(p: {
   const sceneH = Math.max(220, height - bottomInset + 20);
 
   return (
-    <View style={{ width, height, overflow: "hidden", backgroundColor: "#05070f" }}>
-      <View pointerEvents="none" style={{ position: "absolute", top: 0, left: Math.round((width - sceneW) / 2), width: sceneW, height: sceneH }}>
-        <Scene roomId={p.roomId} audience={p.audience} viewerCount={p.viewerCount} queue={p.queue} micHolder={p.micHolder} micLive={p.micLive} view={view} onSettled={onSettled} />
-      </View>
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "#05070f", opacity: veil.interpolate({ inputRange: [0, 1], outputRange: [0, 0.62] }) }]} />
+    <View style={{ width, height, overflow: "hidden", backgroundColor: simple ? "#000" : "#05070f" }}>
+      {!simple && (
+        <View pointerEvents="none" style={{ position: "absolute", top: 0, left: Math.round((width - sceneW) / 2), width: sceneW, height: sceneH }}>
+          <Scene roomId={p.roomId} audience={p.audience} viewerCount={p.viewerCount} queue={p.queue} micHolder={p.micHolder} micLive={p.micLive} view={view} onSettled={onSettled} />
+        </View>
+      )}
+      <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "#05070f" }, veilStyle]} />
 
       {/* The speaker view: the call layout over the dimmed scene, once the camera has landed. */}
       {inSpeaker && (
-        <Animated.View pointerEvents={picturesUp ? "box-none" : "none"} style={{ position: "absolute", left: 10, top: topInset + 8, width: width - 20, height: Math.max(120, switchTop - 18 - topInset), opacity: shown }}>
+        <Reanimated.View pointerEvents={picturesUp ? "box-none" : "none"} style={[{ position: "absolute", left: 10, top: topInset + 8, width: width - 20, height: Math.max(120, switchTop - 18 - topInset) }, shownStyle]}>
           {picturesUp && p.speakerLayout({ width: width - 20, height: Math.max(120, switchTop - 18 - topInset) })}
-        </Animated.View>
+        </Reanimated.View>
       )}
 
       {/* The discussion strip: the stage's people past the pane holders. */}

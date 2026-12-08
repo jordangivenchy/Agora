@@ -3,11 +3,23 @@
    the camera, cropped by the picker and resized here, up to the avatars
    bucket; display name, the @handle with its availability check and
    its 7-day cooldown, the bio, up to five social links; saved through
-   update_profile and update_profile_extras. */
-import { useEffect, useRef, useState } from "react";
-import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+   update_profile and update_profile_extras.
+
+   It comes up as the create sheets do (sheetParts.tsx; Jordan,
+   2026-12-06: "make the edit profile sheet match too"): over the page it
+   was opened from, nearly the full height, with the handle, a large
+   title and a round ×; the banner across the top with the photo over its
+   corner, both tapped to change; labelled filled fields; and a wide
+   yellow Save at the foot. It is still its own route (/edit-profile), a
+   see-through modal that draws its own scrim and slides its sheet up. */
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Image, Keyboard, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import Reanimated, { Easing, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { KeyboardLift } from "../src/sheetModal";
+import { useRevealField } from "../src/revealField";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Pressable } from "../src/pressable";
-import { Stack, router } from "expo-router";
+import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { supabase } from "../src/supabase";
 import { useSession } from "../src/session";
@@ -15,8 +27,8 @@ import { bumpMe } from "../src/me";
 import { ActionSheet, type SheetAction } from "../src/actionSheet";
 import { BIO_MAX, DISPLAY_NAME_MAX, MAX_SOCIAL_LINKS, USERNAME_REGEX, findBlockedTerm, friendlyProfileError, normalizeBio, normalizeDisplayName, normalizeSocialLink, normalizeUsername } from "../src/profileText";
 import { LoadingLine } from "../src/sky";
-import { colors, fonts } from "../src/theme";
-import { Screen } from "../src/ui";
+import { fonts } from "../src/theme";
+import { DIM, ErrorBox, FIELD, FOCUS_EDGE, Grabber, Group, SHEET, SHEET_STYLE, SheetHeader, TEXT, YellowButton } from "../src/sheetParts";
 
 const AVAILABILITY_DEBOUNCE_MS = 450;
 const COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
@@ -65,6 +77,36 @@ export default function EditProfile() {
   const [sheet, setSheet] = useState<"avatar" | "banner" | null>(null);
   const [availability, setAvailability] = useState<"idle" | "checking" | "ok" | "taken" | "invalid">("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const [focus, setFocus] = useState<string | null>(null);
+  /* A field the keyboard would cover scrolls into sight once it is up, as New community's do (revealField.ts). */
+  const scrollRef = useRef<ScrollView>(null);
+  const nameRef = useRef<TextInput>(null);
+  const handleRef = useRef<TextInput>(null);
+  const bioRef = useRef<TextInput>(null);
+  /* One box per link field, kept from render to render. */
+  const linkBoxes = useRef<Array<{ current: TextInput | null }>>([]);
+  const linkBox = (i: number) => (linkBoxes.current[i] ??= { current: null });
+  const reveal = useRevealField(scrollRef);
+
+  /* In and out: the scrim fades while the sheet rises (sheetModal.tsx's
+     timing); leaving plays it back, then the route goes. */
+  /* Reanimated, at the phone's 120 Hz (sheetModal.tsx has why). */
+  const t = useSharedValue(0);
+  const leaving = useRef(false);
+  useEffect(() => {
+    t.value = withTiming(1, { duration: 250, easing: Easing.bezier(0.25, 0.46, 0.45, 0.94) });
+  }, [t]);
+  const goBack = () => router.back();
+  const leave = () => {
+    if (leaving.current) return;
+    leaving.current = true;
+    Keyboard.dismiss();
+    t.value = withTiming(0, { duration: 180, easing: Easing.in(Easing.quad) }, () => { runOnJS(goBack)(); });
+  };
+  const scrimStyle = useAnimatedStyle(() => ({ opacity: t.value }));
+  const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: interpolate(t.value, [0, 1], [height, 0]) }] }));
 
   useEffect(() => {
     if (!uid) return;
@@ -148,7 +190,7 @@ export default function EditProfile() {
     setSaving(false);
     if (e2) { setError(friendlyProfileError(e2.message || "") ?? "Could not save — " + e2.message); return; }
     bumpMe();
-    router.back();
+    leave();
   }
 
   const sheetActions: SheetAction[] = sheet ? [
@@ -157,108 +199,127 @@ export default function EditProfile() {
     ...((sheet === "avatar" ? avatarUrl : bannerUrl) ? [{ label: sheet === "avatar" ? "Remove photo" : "Remove banner", danger: true, onPress: () => (sheet === "avatar" ? setAvatarUrl("") : setBannerUrl("")) }] : []),
   ] : [];
 
-  const label = (text: string, hint?: string) => (
-    <Text style={{ color: colors.muted, fontFamily: fonts.semi, fontSize: 11.5, letterSpacing: 0.2, marginBottom: 6, marginTop: 4 }}>{text}{hint ? <Text style={{ color: colors.faint, fontFamily: fonts.body }}> — {hint}</Text> : null}</Text>
-  );
-  const counter = (n: number, max: number, blocked: boolean, note: string) => (
-    <View style={{ flexDirection: "row", justifyContent: "space-between", minHeight: 16, marginTop: 5, marginBottom: 14 }}>
-      <Text style={{ color: blocked ? "#fca5a5" : colors.faint, fontFamily: fonts.body, fontSize: 11 }}>{blocked ? note : ""}</Text>
-      <Text style={{ color: blocked ? "#fca5a5" : n >= max ? "#fbbf24" : colors.faint, fontFamily: fonts.body, fontSize: 11 }}>{n}/{max}</Text>
+  /* A field's look: filled, its edge lit while it has the caret, red when it holds a blocked word. */
+  const field = (key: string, bad?: boolean) => ({
+    minHeight: 50, paddingHorizontal: 14, paddingVertical: 13, borderRadius: 14, backgroundColor: FIELD,
+    borderWidth: 1, borderColor: bad ? "#7a3535" : focus === key ? FOCUS_EDGE : "transparent",
+    color: TEXT, fontFamily: fonts.body, fontSize: 15.5,
+  });
+  const hint = (left: ReactNode, right?: ReactNode, tone?: string) => (
+    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10, marginTop: 6 }}>
+      <Text style={{ flex: 1, color: tone ?? DIM, fontFamily: fonts.body, fontSize: 12.5, lineHeight: 17 }}>{left}</Text>
+      {right}
     </View>
   );
+  const count = (n: number, max: number, blocked: boolean) => (
+    <Text style={{ color: blocked ? "#fca5a5" : n >= max ? "#fbbf24" : DIM, fontFamily: fonts.body, fontSize: 12.5 }}>{n}/{max}</Text>
+  );
+  const handleNote = usernameLocked ? `Locked. You can change it again on ${cooldownUntil!.toLocaleDateString(undefined, { month: "long", day: "numeric" })}.`
+    : availability === "checking" ? "Checking…"
+    : availability === "ok" ? "✓ Available"
+    : availability === "taken" ? "Already taken"
+    : availability === "invalid" ? "3–20 characters: a–z, 0–9 and underscores"
+    : "Your @handle. You can change it once every 7 days.";
+  const handleTone = availability === "ok" ? "#22c55e" : availability === "taken" || availability === "invalid" ? "#fca5a5" : undefined;
+  const AVATAR = 84;
 
   return (
-    <Screen style={{ paddingHorizontal: 16 }}>
-      <Stack.Screen options={{ title: "Edit profile", headerBackTitle: "Back" }} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }} keyboardVerticalOffset={90}>
-        {!row ? <LoadingLine /> : (
-          <ScrollView contentContainerStyle={{ paddingTop: 14, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
-            {error && <Text style={{ color: "#fca5a5", fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, marginBottom: 14, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 8, borderWidth: 1, borderColor: "#2e2e38", backgroundColor: "#141418" }}>{error}</Text>}
+    <View style={{ flex: 1 }}>
+      <Reanimated.View style={[{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.78)" }, scrimStyle]}>
+        <Pressable quiet onPress={leave} accessibilityLabel="Close" style={{ flex: 1 }} />
+      </Reanimated.View>
+      <KeyboardLift cover pointerEvents="box-none" style={{ flex: 1 }}>
+        <Reanimated.View pointerEvents="box-none" style={[{ flex: 1, justifyContent: "flex-end" }, sheetStyle]}>
+          <View style={[SHEET_STYLE, { flex: 1, marginTop: insets.top + 10 }]}>
+            <Grabber />
+            <SheetHeader title="Edit profile" onClose={leave} />
+            {!row ? <View style={{ paddingHorizontal: 20 }}><LoadingLine /></View> : (
+              <>
+                <ScrollView ref={scrollRef} onScroll={reveal.onScroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 18, gap: 18 }}>
+                  {error && <ErrorBox>{error}</ErrorBox>}
 
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 16, marginBottom: 18 }}>
-              <Pressable onPress={() => setSheet("avatar")} disabled={!!uploading} accessibilityLabel="Change photo">
-                <View style={{ width: 72, height: 72, borderRadius: 36, borderWidth: 2, borderColor: avatarUrl ? colors.border : "#3a3a44", borderStyle: avatarUrl ? "solid" : "dashed", backgroundColor: colors.surface2, overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
-                  {avatarUrl ? <Image source={{ uri: avatarUrl }} style={{ width: 68, height: 68 }} /> : <Ionicons name="person-outline" size={26} color={colors.faint} />}
+                  {/* The banner across the top, the photo over its lower left, as the profile shows them. */}
+                  <View style={{ marginBottom: AVATAR / 2 - 6 }}>
+                    <Pressable onPress={() => setSheet("banner")} disabled={!!uploading} accessibilityLabel={bannerUrl ? "Change banner" : "Add a banner"} style={({ pressed }) => ({ aspectRatio: 3, borderRadius: 14, overflow: "hidden", backgroundColor: pressed ? "#202027" : FIELD, alignItems: "center", justifyContent: "center" })}>
+                      {bannerUrl ? <Image source={{ uri: bannerUrl }} style={{ width: "100%", height: "100%" }} resizeMode="cover" /> : (
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                          <Ionicons name="image-outline" size={17} color={DIM} />
+                          <Text style={{ color: DIM, fontFamily: fonts.body, fontSize: 13.5 }}>{uploading === "banner" ? "Uploading…" : "Add a banner"}</Text>
+                        </View>
+                      )}
+                      {!!bannerUrl && (
+                        <View style={{ position: "absolute", top: 8, right: 8, flexDirection: "row", alignItems: "center", gap: 5, height: 28, paddingHorizontal: 10, borderRadius: 14, backgroundColor: SHEET }}>
+                          <Ionicons name="camera" size={13} color={TEXT} />
+                          <Text style={{ color: TEXT, fontFamily: fonts.semi, fontSize: 12 }}>{uploading === "banner" ? "Uploading…" : "Change"}</Text>
+                        </View>
+                      )}
+                    </Pressable>
+                    <Pressable onPress={() => setSheet("avatar")} disabled={!!uploading} accessibilityLabel="Change photo" style={{ position: "absolute", left: 14, bottom: -(AVATAR / 2) }}>
+                      <View style={{ width: AVATAR, height: AVATAR, borderRadius: AVATAR / 2, borderWidth: 4, borderColor: SHEET, backgroundColor: "#24242b", overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+                        {avatarUrl ? <Image source={{ uri: avatarUrl }} style={{ width: AVATAR - 8, height: AVATAR - 8 }} /> : <Ionicons name="person" size={30} color={DIM} />}
+                        {uploading === "avatar" && (
+                          <View style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: SHEET, opacity: 0.7, alignItems: "center", justifyContent: "center" }}>
+                            <Text style={{ color: TEXT, fontFamily: fonts.semi, fontSize: 11 }}>Uploading…</Text>
+                          </View>
+                        )}
+                      </View>
+                      <View style={{ position: "absolute", right: 0, bottom: 2, width: 28, height: 28, borderRadius: 14, backgroundColor: "#f1f1f1", borderWidth: 3, borderColor: SHEET, alignItems: "center", justifyContent: "center" }}>
+                        <Ionicons name="camera" size={13} color="#111" />
+                      </View>
+                    </Pressable>
+                  </View>
+
+                  <Group label="Display name">
+                    <TextInput ref={nameRef} value={displayName} onChangeText={(v) => setDisplayName(v.slice(0, DISPLAY_NAME_MAX))} onFocus={() => { setFocus("name"); reveal.focused(nameRef); }} onBlur={() => { setFocus(null); reveal.blurred(nameRef); setDisplayName((v) => normalizeDisplayName(v)); }} maxLength={DISPLAY_NAME_MAX} placeholder="e.g. Jordan J." placeholderTextColor={DIM} style={field("name", displayNameBlocked)} />
+                    {hint(displayNameBlocked ? "Display name contains a blocked term" : "Shown next to your @handle. Change it anytime.", count(displayName.length, DISPLAY_NAME_MAX, displayNameBlocked), displayNameBlocked ? "#fca5a5" : undefined)}
+                  </Group>
+
+                  <Group label="Username">
+                    <View>
+                      <Text style={{ position: "absolute", left: 14, top: 14, color: DIM, fontFamily: fonts.medium, fontSize: 15.5, zIndex: 1 }}>@</Text>
+                      <TextInput ref={handleRef} value={username} editable={!usernameLocked} onChangeText={(v) => setUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20))} onFocus={() => { setFocus("handle"); reveal.focused(handleRef); }} onBlur={() => { setFocus(null); reveal.blurred(handleRef); }} autoCapitalize="none" autoCorrect={false} placeholder="your_handle" placeholderTextColor={DIM} style={[field("handle"), { paddingLeft: 32, opacity: usernameLocked ? 0.55 : 1 }]} />
+                      {usernameLocked && <Ionicons name="lock-closed-outline" size={15} color={DIM} style={{ position: "absolute", right: 14, top: 17 }} />}
+                    </View>
+                    {hint(handleNote, undefined, handleTone)}
+                  </Group>
+
+                  <Group label="Bio" optional>
+                    <TextInput ref={bioRef} value={bio} onChangeText={(v) => setBio(v.slice(0, BIO_MAX))} onFocus={() => { setFocus("bio"); reveal.focused(bioRef); }} onBlur={() => { setFocus(null); reveal.blurred(bioRef); setBio((v) => normalizeBio(v)); }} maxLength={BIO_MAX} multiline placeholder="Tell people something about you…" placeholderTextColor={DIM} style={[field("bio", bioBlocked), { minHeight: 104, lineHeight: 21, textAlignVertical: "top" }]} />
+                    {hint(bioBlocked ? "Bio contains a blocked term" : "", count(bio.length, BIO_MAX, bioBlocked), bioBlocked ? "#fca5a5" : undefined)}
+                  </Group>
+
+                  <Group label="Links" optional>
+                    <View style={{ gap: 8 }}>
+                      {links.map((link, i) => {
+                        const invalid = link.trim() !== "" && normalizeSocialLink(link) === null;
+                        return (
+                          <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                            <TextInput ref={(el) => { linkBox(i).current = el; }} value={link} onChangeText={(v) => setLinks((prev) => prev.map((l, j) => (j === i ? v.slice(0, 200) : l)))} onFocus={() => { setFocus(`link${i}`); reveal.focused(linkBox(i)); }} onBlur={() => { setFocus(null); reveal.blurred(linkBox(i)); }} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="instagram.com/your_handle" placeholderTextColor={DIM} style={[field(`link${i}`, invalid), { flex: 1 }]} />
+                            <Pressable onPress={() => setLinks((prev) => prev.filter((_, j) => j !== i))} accessibilityLabel="Remove link" style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? "#26262d" : "#1c1c22" })}>
+                              <Ionicons name="close" size={16} color="#d6d6de" />
+                            </Pressable>
+                          </View>
+                        );
+                      })}
+                      {links.length < MAX_SOCIAL_LINKS && (
+                        <Pressable onPress={() => setLinks((prev) => [...prev, ""])} style={({ pressed }) => ({ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, height: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: pressed ? "#202027" : "#24242b" })}>
+                          <Ionicons name="add" size={16} color={TEXT} />
+                          <Text style={{ color: TEXT, fontFamily: fonts.semi, fontSize: 13.5 }}>Add link</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                    {hint(`Up to ${MAX_SOCIAL_LINKS}, https only.`)}
+                  </Group>
+                </ScrollView>
+                <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: insets.bottom + 14, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.06)", backgroundColor: SHEET }}>
+                  <YellowButton label={saving ? "Saving…" : "Save"} disabled={!canSave} onPress={() => void save()} />
                 </View>
-                <View style={{ position: "absolute", right: -2, bottom: -2, width: 26, height: 26, borderRadius: 13, backgroundColor: colors.blue, borderWidth: 2.5, borderColor: colors.bg, alignItems: "center", justifyContent: "center" }}>
-                  <Ionicons name="camera" size={12} color="#fff" />
-                </View>
-              </Pressable>
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text style={{ color: colors.muted, fontFamily: fonts.medium, fontSize: 12.5 }}>{uploading === "avatar" ? "Uploading…" : "Tap the photo to change it"}</Text>
-                <Text style={{ color: colors.faint, fontFamily: fonts.body, fontSize: 11 }}>From your library or the camera, cropped square</Text>
-              </View>
-            </View>
-
-            {label("Banner", "across the top of your profile, 3:1")}
-            <Pressable onPress={() => setSheet("banner")} disabled={!!uploading} style={{ aspectRatio: 3, borderRadius: 12, overflow: "hidden", backgroundColor: colors.surface2, borderWidth: bannerUrl ? 1 : 2, borderStyle: bannerUrl ? "solid" : "dashed", borderColor: bannerUrl ? colors.border : "#3a3a44", alignItems: "center", justifyContent: "center", marginBottom: 6 }}>
-              {bannerUrl ? <Image source={{ uri: bannerUrl }} style={{ width: "100%", height: "100%" }} resizeMode="cover" /> : (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Ionicons name="image-outline" size={16} color={colors.faint} />
-                  <Text style={{ color: colors.faint, fontFamily: fonts.body, fontSize: 12 }}>{uploading === "banner" ? "Uploading…" : "Tap to add a banner"}</Text>
-                </View>
-              )}
-            </Pressable>
-            <Text style={{ color: colors.faint, fontFamily: fonts.body, fontSize: 11, marginBottom: 16 }}>{uploading === "banner" ? "Uploading…" : "Resized to 1600px wide"}</Text>
-
-            {label("Display name", "shown next to your handle, change anytime")}
-            <TextInput value={displayName} onChangeText={(t) => setDisplayName(t.slice(0, DISPLAY_NAME_MAX))} onBlur={() => setDisplayName((v) => normalizeDisplayName(v))} maxLength={DISPLAY_NAME_MAX} placeholder="e.g. Jordan J." placeholderTextColor={colors.faint} style={[styles.input, displayNameBlocked && styles.inputBad]} />
-            {counter(displayName.length, DISPLAY_NAME_MAX, displayNameBlocked, "Display name contains a blocked term")}
-
-            {label("Username", "your @handle, once every 7 days")}
-            <View>
-              <Text style={{ position: "absolute", left: 14, top: 11, color: colors.faint, fontFamily: fonts.medium, fontSize: 14, zIndex: 1 }}>@</Text>
-              <TextInput value={username} editable={!usernameLocked} onChangeText={(t) => setUsername(t.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20))} autoCapitalize="none" autoCorrect={false} placeholder="your_handle" placeholderTextColor={colors.faint} style={[styles.input, { paddingLeft: 30, opacity: usernameLocked ? 0.55 : 1 }]} />
-              {usernameLocked && <Ionicons name="lock-closed-outline" size={13} color={colors.faint} style={{ position: "absolute", right: 14, top: 13 }} />}
-            </View>
-            <Text style={{ minHeight: 18, marginTop: 5, marginBottom: 14, fontFamily: fonts.body, fontSize: 11.5, color: availability === "ok" ? "#22c55e" : availability === "taken" || availability === "invalid" ? "#fca5a5" : colors.faint }}>
-              {usernameLocked ? `Locked — you can change it again on ${cooldownUntil!.toLocaleDateString(undefined, { month: "long", day: "numeric" })}`
-                : availability === "checking" ? "Checking availability…"
-                : availability === "ok" ? "✓ Available"
-                : availability === "taken" ? "Already taken"
-                : availability === "invalid" ? "3–20 chars: a–z, 0–9, underscores"
-                : "3–20 chars: lowercase letters, numbers, underscores"}
-            </Text>
-
-            {label("Bio", "optional")}
-            <TextInput value={bio} onChangeText={(t) => setBio(t.slice(0, BIO_MAX))} onBlur={() => setBio((v) => normalizeBio(v))} maxLength={BIO_MAX} multiline placeholder="Tell the community something about you…" placeholderTextColor={colors.faint} style={[styles.input, { minHeight: 84, textAlignVertical: "top" }, bioBlocked && styles.inputBad]} />
-            {counter(bio.length, BIO_MAX, bioBlocked, "Bio contains a blocked term")}
-
-            {label("Social links", `up to ${MAX_SOCIAL_LINKS}, https only`)}
-            {links.map((link, i) => {
-              const invalid = link.trim() !== "" && normalizeSocialLink(link) === null;
-              return (
-                <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                  <TextInput value={link} onChangeText={(t) => setLinks((prev) => prev.map((l, j) => (j === i ? t.slice(0, 200) : l)))} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="e.g. instagram.com/your_handle" placeholderTextColor={colors.faint} style={[styles.input, { flex: 1, marginBottom: 0 }, invalid && styles.inputBad]} />
-                  <Pressable onPress={() => setLinks((prev) => prev.filter((_, j) => j !== i))} accessibilityLabel="Remove link" style={{ width: 36, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.border }}>
-                    <Ionicons name="close" size={14} color={colors.muted} />
-                  </Pressable>
-                </View>
-              );
-            })}
-            {links.length < MAX_SOCIAL_LINKS && (
-              <Pressable onPress={() => setLinks((prev) => [...prev, ""])} style={{ alignSelf: "flex-start", paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.border, marginBottom: 20 }}>
-                <Text style={{ color: colors.muted, fontFamily: fonts.semi, fontSize: 12 }}>+ Add link</Text>
-              </Pressable>
+              </>
             )}
-
-            <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
-              <Pressable onPress={() => router.back()} disabled={saving} style={{ flex: 1, height: 44, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.border }}>
-                <Text style={{ color: colors.muted, fontFamily: fonts.semi, fontSize: 13.5 }}>Cancel</Text>
-              </Pressable>
-              <Pressable onPress={() => void save()} disabled={!canSave} style={{ flex: 1, height: 44, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: canSave ? colors.blue : colors.off }}>
-                <Text style={{ color: canSave ? "#fff" : colors.offInk, fontFamily: fonts.semi, fontSize: 13.5 }}>{saving ? "Saving…" : "Save changes"}</Text>
-              </Pressable>
-            </View>
-          </ScrollView>
-        )}
-      </KeyboardAvoidingView>
+          </View>
+        </Reanimated.View>
+      </KeyboardLift>
       <ActionSheet open={!!sheet} title={sheet === "avatar" ? "Profile photo" : "Banner"} onClose={() => setSheet(null)} actions={sheetActions} />
-    </Screen>
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  input: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 10, color: colors.text, fontFamily: fonts.body, fontSize: 13.5, paddingHorizontal: 14, paddingVertical: 10, minHeight: 40 },
-  inputBad: { borderColor: "#7a3535" },
-});
