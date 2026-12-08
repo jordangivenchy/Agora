@@ -52,7 +52,7 @@ export default function ClipEmbed({ body }: { body: string | null | undefined })
     let alive = true;
     supabase
       .from("clips")
-      .select("id, start_seconds, end_seconds, room:debate_rooms(recording_url)")
+      .select("id, start_seconds, end_seconds, room:debate_rooms(recording_url, recording_visibility)")
       .eq("id", clipId)
       .maybeSingle()
       .then(({ data }) => {
@@ -61,9 +61,10 @@ export default function ClipEmbed({ body }: { body: string | null | undefined })
            been deleted, the clip has gone with it and nothing shows. */
         const row = data as unknown as {
           start_seconds: number | null; end_seconds: number | null;
-          room: { recording_url: string | null } | null;
+          room: { recording_url: string | null; recording_visibility?: string | null } | null;
         };
-        const src = row.room?.recording_url ?? null;
+        /* Nor while the host keeps the recording to themselves. */
+        const src = (row.room?.recording_visibility ?? "posted") === "posted" ? row.room?.recording_url ?? null : null;
         if (!src) return;
         setClip({
           id: clipId,

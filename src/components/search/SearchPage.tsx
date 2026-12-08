@@ -143,12 +143,11 @@ const btnGhost: React.CSSProperties = {
   color: "rgba(238,238,245,0.8)",
   fontFamily: "inherit",
 };
+/* Section headings in sentence case, as across the site. */
 const sectionLabel: React.CSSProperties = {
-  fontFamily: "'Space Grotesk', sans-serif",
-  fontWeight: 700,
-  fontSize: 11,
-  letterSpacing: "0.06em",
-  color: "rgba(255,255,255,0.5)",
+  fontWeight: 600,
+  fontSize: 13,
+  color: "rgba(238,238,245,0.78)",
   margin: "0 0 8px",
 };
 
@@ -666,7 +665,7 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
               {recent.length > 0 ? (
                 <section className="mb-5">
                   <div className="flex items-center mb-1">
-                    <p style={sectionLabel} className="inline-flex items-center gap-1.5"><Icon name="clock" size={12} /> RECENT</p>
+                    <p style={sectionLabel} className="inline-flex items-center gap-1.5"><Icon name="clock" size={12} /> Recent</p>
                     <button onClick={clearRecent} className="ml-auto cursor-pointer text-[11px] mb-2" style={{ background: "none", border: 0, color: "rgba(238,238,245,0.5)", fontFamily: "inherit" }}>
                       Clear all
                     </button>
@@ -706,7 +705,7 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
 
               {/* A way in without typing: one chip per field of study. */}
               <section className="mb-5">
-                <p style={sectionLabel} className="inline-flex items-center gap-1.5"><Icon name="layout-grid" size={12} /> BROWSE A FIELD</p>
+                <p style={sectionLabel} className="inline-flex items-center gap-1.5"><Icon name="layout-grid" size={12} /> Browse a field</p>
                 <div className="flex gap-2 flex-wrap">
                   {TOPICS.map((cat) => (
                     <button
@@ -723,7 +722,7 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
 
               {trending && trending.length > 0 && (
                 <section>
-                  <p style={sectionLabel} className="inline-flex items-center gap-1.5"><Icon name="flame" size={12} /> TRENDING NOW</p>
+                  <p style={sectionLabel} className="inline-flex items-center gap-1.5"><Icon name="flame" size={12} /> Trending now</p>
                   <div className="flex gap-3 overflow-x-auto pb-1" style={{ scrollbarWidth: "thin" }}>
                     {trending.map((r) => (
                       <div key={r.id} className="shrink-0"><RoomCard room={r} size={168} /></div>
@@ -738,7 +737,7 @@ export default function SearchPage({ open, pinned, query: rawQuery, setQuery: se
             <>
               {suggests.length > 0 && (
                 <div className="search-panel-suggests" role="listbox" aria-label="Search suggestions">
-                  <p style={sectionLabel}>SUGGESTIONS</p>
+                  <p style={sectionLabel}>Suggestions</p>
                   {suggests.map((s, i) => (
                     <div
                       key={`${s.kind}-${s.id}`}

@@ -36,6 +36,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     .eq("status", "ended")
     .eq("is_private", false)
     .not("recording_url", "is", null)
+    .eq("recording_visibility", "posted")
     .order("ended_at", { ascending: false })
     .limit(5000);
 

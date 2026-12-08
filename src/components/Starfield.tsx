@@ -9,6 +9,7 @@
    pointer-events none) and reduce-motion handling apply unchanged. */
 
 import { useEffect, useRef } from "react";
+import { starsOn, subscribeStars } from "@/lib/starsSetting";
 import type { SkySnapshot } from "@/lib/skySplash";
 
 /* Stars per square pixel. Dense enough that a 250px column beside a
@@ -209,7 +210,12 @@ export default function Starfield() {
       targetMouseY = (e.clientY / window.innerHeight - 0.5) * 2;
     };
 
+    /* "Stars behind pages" off (lib/starsSetting.ts): the canvas is
+       hidden, so the loop stops until they're switched back on. */
+    let hidden = !starsOn();
+
     const render = () => {
+      if (hidden) return;
       // A loading screen's sky is drawing over this: don't compete for frames.
       if (!still && (window.__agoraSkyLiveCount || 0) > 0) { raf = requestAnimationFrame(render); return; }
       if (cw !== window.innerWidth || ch !== window.innerHeight) onWindowResize();
@@ -275,6 +281,14 @@ export default function Starfield() {
       if (!still) raf = requestAnimationFrame(render);
     };
 
+    const unsubscribe = subscribeStars(() => {
+      const was = hidden;
+      hidden = !starsOn();
+      if (!was || hidden) return;
+      cancelAnimationFrame(raf);
+      if (still) render();
+      else raf = requestAnimationFrame(render);
+    });
     window.addEventListener("resize", onWindowResize);
     window.addEventListener("agora:sky-settle", onSettle);
     if (!still) window.addEventListener("mousemove", onMouse, { passive: true });
@@ -286,6 +300,7 @@ export default function Starfield() {
     else raf = requestAnimationFrame(render);
 
     return () => {
+      unsubscribe();
       cancelAnimationFrame(raf);
       clearTimeout(regenTimer);
       window.removeEventListener("resize", onWindowResize);

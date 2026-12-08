@@ -1,21 +1,68 @@
-/* The home feed's grid (FeedPage, lib/feedLayout; Jordan, 2026-12-06).
-   Past discussions in rows of three — the cards and their columns are
-   VideoCard's (video-card.css) — between the posts, two across: a run
-   of four is a 2×2 block. */
-.fv-row { margin: 6px 0 24px; }
+/* The home feed (FeedPage). On a wide screen, two columns: posts down the
+   left in a narrow column, one under another as on Twitter — posts of
+   different heights side by side never lined up — scrolled with the page;
+   and the discussions down the right, coming up first, then past ones two
+   across (VideoCard), in a column pinned beside the posts with a scroll of
+   its own. Jordan liked the two scrolling apart (2026-12-08); the page
+   carrying the posts keeps the wheel working over the heading and the
+   margins, and lets Back put you where you were (lib/useScrollMemory).
 
-/* Cards in a row share its height; their own bottom margin gives way to
-   the grid's gap. */
-.fp-grid {
+   On a narrow screen, one column: rows of past discussions between runs
+   of posts (lib/feedLayout). */
+.feed-cols {
+  display: grid;
+  /* The posts' column is narrow and hugs the left; the discussions take
+     the rest ("they take up too much lateral space", Jordan, 2026-12-08). */
+  grid-template-columns: minmax(340px, 420px) minmax(300px, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+.feed-main { min-width: 0; }
+.feed-side-col {
+  position: sticky;
+  /* Held where it starts at rest, under the line by the page's own top
+     padding (globals.css --below-line, .shell-page-inner). */
+  top: var(--below-line, 16px);
+  max-height: calc(100vh - var(--nav-height, 60px) - var(--page-top, 28px) - 12px);
+  overflow-y: auto;
+  min-width: 0;
+  padding-bottom: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+.feed-posts { min-width: 0; max-width: 420px; }
+
+/* One heading style for both columns, so their tops line up. */
+.feed-col-head {
+  display: block;
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: rgba(238, 238, 245, 0.78);
+}
+/* A column with nothing under the filter. */
+.feed-col-empty {
+  margin: 0;
+  padding: 14px 0;
+  font-size: 13px;
+  color: rgba(238, 238, 245, 0.55);
+}
+/* Two across (Jordan, 2026-12-08), whatever the column's width. */
+.feed-side-videos {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin: 0 0 24px;
-  align-items: stretch;
+  gap: 20px 14px;
 }
-.fp-grid > * { margin: 0 !important; min-width: 0; }
+.feed-side-upcoming { margin-bottom: 22px; }
+/* The side column's titles a step under the posts' (15px). */
+.feed-side-col .vc-card .rp-motion { font-size: 13px; font-weight: 600; }
+.feed-side-col .vc-card .rp-meta { font-size: 12px; }
 
-/* Posts go to one across before the videos do: two would squeeze their text. */
-@media (max-width: 1100px) {
-  .fp-grid { grid-template-columns: minmax(0, 1fr); }
-}
+.fv-row { margin: 6px 0 24px; }
+.fp-run { margin: 0 0 24px; }
+
+/* Loading (FeedSkeleton): the column headings' and pictures' stand-ins;
+   the pulse is post-list.css's. */
+.feed-sk-head { height: 13px !important; margin-bottom: 15px !important; }
+.feed-sk-thumb { aspect-ratio: 16 / 9; border-radius: 12px; }

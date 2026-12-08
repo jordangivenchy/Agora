@@ -13,7 +13,7 @@
    spacing on routes that only borrow the sidebar.
 
    Navigation is a callback: the homepage maps ids to its React panels /
-   MVP page switch; the profile route maps them to their /trending-style paths (src/lib/routes.ts). */
+   MVP page switch; the profile route maps them to their /feed-style paths (src/lib/routes.ts). */
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import FriendsSection from "@/components/friends/FriendsSection";
@@ -22,7 +22,7 @@ import { Icon } from "@/components/icons";
 import { pathFor } from "@/lib/routes";
 import "./home-sidebar.css";
 
-export type HomeNavId = "home" | "feed" | "trending" | "explore" | "communities" | "news";
+export type HomeNavId = "home" | "feed" | "explore" | "communities" | "news";
 
 interface Props {
   activeId: HomeNavId | null;
@@ -46,8 +46,9 @@ interface NavItem {
 }
 
 /* Ordered "yours" (Home · Feed · Communities) over "discover"
-   (Trending · News · Explore): the landing page leads, the personal
-   destinations follow, and search-adjacent Explore closes the list. */
+   (News · Explore): the landing page leads, the personal destinations
+   follow, and search-adjacent Explore closes the list. Trending was here
+   until 2026-12-08; it is the feed's Popular filter now. */
 const NAV: NavItem[] = [
   {
     id: "home",
@@ -102,19 +103,6 @@ const NAV: NavItem[] = [
     ],
     icon: (
       <Icon name="users-round" size={16} />
-    ),
-  },
-  {
-    id: "trending",
-    label: "Trending",
-    sparkles: [
-      ["0.3s", "4.2s", "28%", "42%", "5px"],
-      ["1.1s", "3.6s", "68%", "60%", "-5px"],
-      ["1.9s", "4.5s", "84%", "25%", "4px"],
-      ["2.7s", "3.8s", "45%", "82%", "-4px"],
-    ],
-    icon: (
-      <Icon name="flame" size={15} />
     ),
   },
   {

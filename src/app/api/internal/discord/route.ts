@@ -42,7 +42,7 @@ import {
 const EVENTS = new Set(["room_live", "room_changed", "recording_ready", "post_featured", "call_trouble", "user_report"]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROOM_COLUMNS =
-  "id, motion, status, is_private, host_id, community_id, scheduled_start, started_at, ended_at, recording_url, recording_ended_at, pro_size, con_size";
+  "id, motion, status, is_private, host_id, community_id, scheduled_start, started_at, ended_at, recording_url, recording_ended_at, recording_visibility, pro_size, con_size";
 const TROUBLE = "event.in.(connect_fail,token_fail,reopened_after_unclean_exit),event.ilike.*fail*,event.ilike.*error*";
 
 type Kind = "room" | "recording" | "post" | "call" | "report";

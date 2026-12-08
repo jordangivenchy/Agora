@@ -6,9 +6,11 @@
    Live-now rail on top and "People to follow" woven in for accounts
    that follow fewer than five people.
 
-   Overlay panel like TrendingPage: `open` / `onClose`, same chrome as
-   CommunitiesPage. Signed-out visitors see a sign-in prompt and nothing
-   is fetched. Posts open at /posts/<id> through the shell's router
+   Overlay panel: `open` / `onClose`, same chrome as CommunitiesPage.
+   Popular carries what the Trending tab was (TrendingDiscussions; the tab
+   folded in here 2026-12-08, and /trending lands on ?filter=popular).
+   Signed-out visitors see a sign-in prompt over the trending
+   discussions, and nothing else is fetched. Posts open at /posts/<id> through the shell's router
    (pushState + popstate, which page.tsx re-parses). */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -20,11 +22,12 @@ import { roomPath, replayPath } from "@/lib/urls";
 import { TOPICS } from "@/types/database";
 import RoomCard, { type RoomCardRoom } from "@/components/RoomCard";
 import UserAvatar from "@/components/UserAvatar";
-import PostCard, { RepostEmbed, TagChip, authorLabel, timeAgo, type PostRow } from "@/components/community/PostCard";
+import PostCard, { FEED_MARK, RepostEmbed, TagChip, authorLabel, timeAgo, type PostRow } from "@/components/community/PostCard";
 import { fmtAgo, fmtViews, replayLength } from "@/lib/duration";
 import VerifiedMark from "@/components/VerifiedMark";
 import { useRoomTimes } from "@/lib/useRoomTimes";
 import PeopleSuggestions from "@/components/people/PeopleSuggestions";
+import CommunitySuggestions from "@/components/community/CommunitySuggestions";
 import FeedRail from "@/components/feed/FeedRail";
 import { useUserMenu } from "@/components/userMenuContext";
 import { sessionUser } from "@/lib/session";
@@ -32,9 +35,14 @@ import { useRouter } from "next/navigation";
 import { navigateTo } from "@/lib/progress";
 import { goTo } from "@/lib/softNav";
 import { layoutFeed } from "@/lib/feedLayout";
+import { useMediaQuery } from "@/lib/media";
+import useScrollMemory from "@/lib/useScrollMemory";
 import VideoCard from "@/components/VideoCard";
 import { sampleFeedPosts } from "@/lib/feedSample";
 import { readNavUser } from "@/lib/navUserCache";
+import PostActions from "@/components/community/PostActions";
+import PostListSkeleton from "@/components/community/PostListSkeleton";
+import TrendingDiscussions from "@/components/feed/TrendingDiscussions";
 import "./feed-videos.css";
 
 interface Props {
@@ -42,6 +50,8 @@ interface Props {
   open?: boolean;
   /** Leaving the page; by default, home. */
   onClose?: () => void;
+  /** The address's ?filter= (old /trending links arrive with "popular"). */
+  initialFilter?: string;
 }
 
 type Filter = "all" | "following" | "communities" | "popular";
@@ -99,6 +109,9 @@ const card: React.CSSProperties = {
   borderRadius: 14,
 };
 
+/* Suggestion rows (people, communities) stacked with even gaps. */
+const stack: React.CSSProperties = { display: "flex", flexDirection: "column", gap: 16 };
+
 const btnGhost: React.CSSProperties = {
   background: "#000",
   border: "var(--edge-strong)",
@@ -118,13 +131,15 @@ function whenLabel(iso: string | null): string {
 
 function Reason({ text }: { text: string }) {
   return (
-    <p className="m-0 mb-1 text-[10.5px] inline-flex items-center gap-1" style={{ color: "rgba(238,238,245,0.5)" }}>
-      <Icon name="sparkles" size={11} /> {text}
+    <p className="m-0 mb-1 text-[12px] inline-flex items-center gap-1" style={{ color: "rgba(238,238,245,0.55)" }}>
+      <Icon name="sparkles" size={12} /> {text}
     </p>
   );
 }
 
-export default function FeedPage({ open = true, onClose }: Props) {
+const isFilter = (f: string | undefined): f is Filter => !!f && FILTERS.some((x) => x.id === f);
+
+export default function FeedPage({ open = true, onClose, initialFilter }: Props) {
   const router = useRouter();
   const close = onClose ?? (() => navigateTo(router, "/"));
   const [supabase] = useState(() => createClient());
@@ -134,10 +149,45 @@ export default function FeedPage({ open = true, onClose }: Props) {
   /* Persisted filter choice: a pick here, else what this browser saved. */
   const [picked, setPicked] = useState<Filter | null>(null);
   const saved = useSyncExternalStore(noSubscription, readSavedFilter, noSavedFilter);
-  const filter: Filter = picked ?? saved ?? "all";
+  const filter: Filter = picked ?? (isFilter(initialFilter) ? initialFilter : null) ?? saved ?? "all";
   const [items, setItems] = useState<FeedItem[] | null>(null);
   /* The day and the run of the past discussions in the feed (their rows carry neither). */
   const roomTimes = useRoomTimes((items ?? []).filter((i) => i.kind === "replay").map((i) => i.payload.id));
+  /* Profile posts show their author's photo; the feed RPC doesn't send
+     it, so it's fetched once per author (as on the Communities page). */
+  const [avatars, setAvatars] = useState<Record<string, string | null>>({});
+  /* Site moderators can put a post on the home page's carousel. */
+  const [siteMod, setSiteMod] = useState(false);
+  /* Room for two columns: posts on the left, discussions on the right. */
+  const wide = useMediaQuery("(min-width: 1000px)", true);
+  /* Your place in the feed (the page's scroll and the discussions
+     column's), back where it was after opening a post. */
+  const pageRef = useRef<HTMLDivElement>(null);
+  useScrollMemory("agora:feed-scroll", filter, pageRef, items !== null);
+  const requestedAvatars = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const missing = [...new Set((items ?? []).flatMap((i) =>
+      (i.kind === "post" || i.kind === "repost") && i.payload.author_id && !i.payload.author_avatar_url
+        && i.payload.community_name === `@${i.payload.author_username}`
+        ? [i.payload.author_id] : []))].filter((id) => !requestedAvatars.current.has(id));
+    if (!missing.length) return;
+    missing.forEach((id) => requestedAvatars.current.add(id));
+    supabase.from("users").select("id, avatar_url").in("id", missing).then(({ data }) => {
+      if (!data) return;
+      setAvatars((m) => {
+        const next = { ...m };
+        for (const u of data as { id: string; avatar_url: string | null }[]) next[u.id] = u.avatar_url;
+        return next;
+      });
+    });
+  }, [items, supabase]);
+  useEffect(() => {
+    if (!userId) return;
+    let alive = true;
+    supabase.from("users").select("is_moderator").eq("id", userId).maybeSingle()
+      .then(({ data }) => { if (alive) setSiteMod(!!(data as { is_moderator?: boolean } | null)?.is_moderator); });
+    return () => { alive = false; };
+  }, [userId, supabase]);
   /* The filter whose first page is on screen; any other is still loading. */
   const [shownFilter, setShownFilter] = useState<Filter | null>(null);
   const loading = !!userId && shownFilter !== filter;
@@ -146,6 +196,7 @@ export default function FeedPage({ open = true, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [reminderBusy, setReminderBusy] = useState<string | null>(null);
   const [suggestionCount, setSuggestionCount] = useState<number | null>(null);
+  const [communityCount, setCommunityCount] = useState<number | null>(null);
   const loadSeq = useRef(0);
 
   useEscapeClose(open, close);
@@ -154,6 +205,9 @@ export default function FeedPage({ open = true, onClose }: Props) {
     setPicked(f);
     setError(null);
     try { localStorage.setItem(FILTER_KEY, f); } catch { /* private mode */ }
+    /* A ?filter= in the address has been answered: drop it, so a reload
+       keeps this pick rather than the link's. */
+    if (window.location.search.includes("filter=")) window.history.replaceState(window.history.state, "", "/feed");
   };
 
   /* Auth + how many people I follow (drives the suggestions placement). */
@@ -210,6 +264,12 @@ export default function FeedPage({ open = true, onClose }: Props) {
     });
   }, [supabase, filter]);
 
+  /* Joining a suggested community under My communities brings its posts
+     straight in. */
+  const onJoinCommunity = useCallback(() => {
+    if (filter === "communities") load(null);
+  }, [filter, load]);
+
   useEffect(() => {
     if (!open || !userId) return;
     load(null);
@@ -261,20 +321,22 @@ export default function FeedPage({ open = true, onClose }: Props) {
   const live = useMemo(() => (items ?? []).filter((i) => i.kind === "live"), [items]);
   const stream = useMemo(() => (items ?? []).filter((i) => i.kind !== "live"), [items]);
 
-  const authorChip = (id: string | null, username: string, dn: string | null, avatar?: string | null, label?: string, withAvatar = true) =>
+  /* `content` replaces the label and the tick (it brings its own). */
+  const authorChip = (id: string | null, username: string, dn: string | null, avatar?: string | null, label?: string, withAvatar = true, content?: React.ReactNode) =>
     id ? (
       <span
         onClick={(e) => { e.stopPropagation(); openUserMenu({ x: e.clientX, y: e.clientY }, { userId: id, username }); }}
         className="cursor-pointer inline-flex items-center gap-1"
-        style={{ textDecoration: "underline dotted rgba(255,255,255,0.25)", textUnderlineOffset: 2 }}
+        style={content ? undefined : { textDecoration: "underline dotted rgba(255,255,255,0.25)", textUnderlineOffset: 2 }}
       >
         {withAvatar && <UserAvatar size={14} username={username} avatarUrl={avatar ?? null} seed={id} />}
-        {label ?? authorLabel(dn, username)}
-        <VerifiedMark id={id} username={username} spaced={false} />
+        {content ?? <>{label ?? authorLabel(dn, username)}<VerifiedMark id={id} username={username} spaced={false} /></>}
       </span>
-    ) : <>{label ?? authorLabel(dn, username)}<VerifiedMark username={username} /></>;
+    ) : content ? <span className="inline-flex items-center gap-1">{content}</span>
+      : <>{label ?? authorLabel(dn, username)}<VerifiedMark username={username} /></>;
 
   const openPost = (id: string) => navigateTo(router, pathFor.post(id));
+
 
   if (!open) return null;
 
@@ -283,17 +345,42 @@ export default function FeedPage({ open = true, onClose }: Props) {
   const renderItem = (it: FeedItem) => {
     if (it.kind === "post" || it.kind === "repost") {
       const p = it.payload;
+      /* A post on someone's own profile (their "@handle" community) reads
+         like a tweet: their photo and one name line, not "@jordan ·
+         @jordan" beside an "@" tile. */
+      const onProfile = p.community_name === `@${p.author_username}`;
+      const name = p.author_display_name?.trim();
+      /* "Your post" and "@x posted" only repeat the name line below. */
+      const reason = it.reason === "Your post" || it.reason === `@${p.author_username} posted` ? null : it.reason;
       return (
         <PostCard
           key={it.item_id}
+          layout="feed"
           post={p}
           onOpen={(x) => openPost(x.id)}
           onVote={vote}
-          showCommunity
+          showCommunity={!onProfile}
           onOpenCommunity={() => navigateTo(router, pathFor.community(null))}
-          author={authorChip(p.author_id, p.author_username, p.author_display_name, null, undefined, false)}
+          author={onProfile
+            ? authorChip(p.author_id, p.author_username, p.author_display_name, null, undefined, false, name ? (
+                <><span style={{ color: "#eeeef5", fontWeight: 700 }}>{name}</span><VerifiedMark id={p.author_id} username={p.author_username} spaced={false} /><span style={{ marginLeft: 3 }}>@{p.author_username}</span></>
+              ) : undefined)
+            : authorChip(p.author_id, p.author_username, p.author_display_name, null, undefined, false)}
+          mark={onProfile ? (
+            <UserAvatar size={FEED_MARK} username={p.author_username} avatarUrl={p.author_avatar_url ?? (p.author_id ? avatars[p.author_id] : null) ?? null} seed={p.author_id ?? p.author_username} />
+          ) : undefined}
           communityArt={{ name: p.community_name, color: p.community_color, avatarUrl: p.community_avatar_url }}
-          reason={it.reason}
+          reason={reason}
+          actions={
+            <PostActions
+              post={p}
+              userId={userId ?? null}
+              siteMod={siteMod}
+              onDeleted={(id) => setItems((list) => list?.filter((i) => !((i.kind === "post" || i.kind === "repost") && i.payload.id === id)) ?? list)}
+              onFeatured={(id, at) => setItems((list) => list?.map((i) =>
+                (i.kind === "post" || i.kind === "repost") && i.payload.id === id ? { ...i, payload: { ...i.payload, featured_at: at } } : i) ?? list)}
+            />
+          }
           embed={<RepostEmbed post={p} onOpenOriginal={openPost} />}
         />
       );
@@ -305,15 +392,15 @@ export default function FeedPage({ open = true, onClose }: Props) {
         <div key={it.item_id} className="p-4 mb-3 flex items-center gap-3" style={card}>
           <div className="flex-1 min-w-0">
             <Reason text={it.reason} />
-            <p className="m-0 text-[10.5px] flex items-center gap-1.5" style={{ color: "rgba(238,238,245,0.5)" }}>
-              <span className="text-[9px] font-bold" style={{ color: "#c4b5fd", letterSpacing: "0.09em" }}>SCHEDULED</span>
+            <p className="m-0 text-[12px] flex items-center gap-1.5 flex-wrap" style={{ color: "rgba(238,238,245,0.55)" }}>
+              <span className="text-[11px] font-bold" style={{ color: "#c4b5fd" }}>Scheduled</span>
               {r.host && authorChip(r.host.id, r.host.username, r.host.display_name ?? null, r.host.avatar_url, r.host.display_name?.trim() || r.host.username)}
               {r.community && <><span>·</span><span style={{ color: "#e2b96b" }}>{r.community.name}</span></>}
             </p>
-            <p className="m-0 mt-1 text-[14px] font-medium" style={{ color: "#eeeef5" }}>
+            <p className="m-0 mt-1 text-[15px] font-semibold leading-snug" style={{ color: "#eeeef5" }}>
               <a href={roomPath(r)} className="no-underline" style={{ color: "inherit" }}>{r.motion}</a>
             </p>
-            <p className="m-0 mt-1 text-[11.5px] flex items-center gap-2 flex-wrap" style={{ color: "#f4d47c", fontWeight: 600 }}>
+            <p className="m-0 mt-1 text-[12px] flex items-center gap-2 flex-wrap" style={{ color: "#f4d47c", fontWeight: 600 }}>
               {whenLabel(r.scheduled_start)}
               {topic && (
                 <TagChip name={topic.label} color={topic.color} small />
@@ -393,37 +480,120 @@ export default function FeedPage({ open = true, onClose }: Props) {
     );
   };
 
-  /* Rows of three past discussions between runs of posts (lib/feedLayout),
-     each run of posts two across — four make a 2×2 block (Jordan,
-     2026-12-06); the people to follow, for someone who follows few,
-     after the first run. */
-  const blocks = layoutFeed(stream, (i) => i.kind === "replay", (i) => i.item_id);
-  const streamNodes: React.ReactNode[] = [];
-  let suggestionsPlaced = false;
-  let run: FeedItem[] = [];
-  blocks.forEach((b, idx) => {
-    if (b.kind === "row") {
-      streamNodes.push(<div key={b.key} className="fv-row vc-grid">{b.items.map(videoCard)}</div>);
-    } else {
-      run.push(b.item);
-    }
-    const runEnds = b.kind === "item" && blocks[idx + 1]?.kind !== "item";
-    if (runEnds) {
-      streamNodes.push(<div key={`run-${run[0].item_id}`} className="fp-grid">{run.map(renderItem)}</div>);
-      run = [];
-    }
-    if (showSuggestionsInline && !suggestionsPlaced && (runEnds || idx === blocks.length - 1) && idx >= 1) {
-      suggestionsPlaced = true;
-      streamNodes.push(
-        <div key="suggestions-inline" className="mb-4">
-          <PeopleSuggestions limit={8} layout="row" onLoaded={setSuggestionCount} />
-        </div>
-      );
-    }
-  });
+  /* People and communities to follow, for someone who follows few, a
+     few posts in (fewer than that and they come after the feed). */
+  const suggestionsInline = (
+    <div key="suggestions-inline" className="mb-4 post-list-pad" style={stack}>
+      <PeopleSuggestions limit={8} layout="row" onLoaded={setSuggestionCount} />
+      <CommunitySuggestions limit={8} onJoin={onJoinCommunity} />
+    </div>
+  );
+  const suggestAfter = showSuggestionsInline && stream.length > 4;
+
+  /* After the posts: people to follow when the feed is short, then "Load more". */
+  const suggestionsAfter = showSuggestionsInline && stream.length > 0 && stream.length <= 4 && (
+    <div className="mb-4" style={stack}>
+      <PeopleSuggestions limit={8} layout="row" onLoaded={setSuggestionCount} />
+      <CommunitySuggestions limit={8} onJoin={onJoinCommunity} />
+    </div>
+  );
+  const loadMore = hasMore && stream.length > 0 && (
+    <button
+      onClick={() => {
+        /* The oldest dated item on screen, past discussions included:
+           with only those in the feed, "Load more" used to do nothing. */
+        const dated = stream
+          .filter((i) => i.kind === "post" || i.kind === "repost" || i.kind === "comment" || i.kind === "replay")
+          .map((i) => i.created_at).sort();
+        if (dated[0]) { setLoadingMore(true); load(dated[0]); }
+      }}
+      disabled={loadingMore}
+      className="block w-full cursor-pointer text-[12px] py-2.5 rounded-xl"
+      style={{ ...btnGhost, opacity: loadingMore ? 0.6 : 1 }}
+    >
+      {loadingMore ? "Loading…" : "Load more"}
+    </button>
+  );
+
+  const filterLabel = FILTERS.find((f) => f.id === filter)?.label ?? "";
+  /* Popular: the discussions are the trending ones (TrendingDiscussions),
+     not the feed's own past discussions, which would repeat them. */
+  const popular = filter === "popular";
+  let streamNodes: React.ReactNode = null;
+  if (stream.length === 0 && !(popular && items !== null)) {
+    /* Loading, or nothing: the placeholders and the empty state above cover it. */
+  } else if (wide) {
+    /* Two columns (feed-videos.css; Jordan, 2026-12-08): posts and
+       comments down the left, one under another, scrolled with the page;
+       discussions down the right — coming up, then past ones two across —
+       in a column pinned beside them with a scroll of its own. The filter
+       above covers both, so each says when it has nothing under it. */
+    const isSide = (i: FeedItem) => i.kind === "replay" || i.kind === "scheduled";
+    const main = stream.filter((i) => !isSide(i));
+    const upcoming = stream.filter((i) => i.kind === "scheduled");
+    const past = stream.filter((i) => i.kind === "replay");
+    const none = (what: string) => (filter === "all" ? `No ${what} yet.` : `No ${what} under ${filterLabel}.`);
+    streamNodes = (
+      <div className="feed-cols">
+        <section className="feed-main" aria-labelledby="feed-posts-head">
+          <h2 id="feed-posts-head" className="feed-col-head">Posts</h2>
+          {main.length > 0 ? (
+            <div className="feed-posts post-list">
+              {main.flatMap((it, i) => (suggestAfter && i === Math.min(3, main.length - 1) ? [renderItem(it), suggestionsInline] : [renderItem(it)]))}
+            </div>
+          ) : (
+            <p className="feed-col-empty">{none("posts")}</p>
+          )}
+          <div className="feed-posts" style={{ marginTop: 12 }}>
+            {suggestionsAfter}
+            {loadMore}
+          </div>
+        </section>
+        <aside className="feed-side-col" data-scroll-memory="side" aria-label="Discussions">
+          {upcoming.length > 0 && (
+            <section className="feed-side-upcoming" aria-labelledby="feed-upcoming-head">
+              <h2 id="feed-upcoming-head" className="feed-col-head">Coming up</h2>
+              {upcoming.map(renderItem)}
+            </section>
+          )}
+          {popular ? <TrendingDiscussions variant="side" /> : (
+            <section aria-labelledby="feed-past-head">
+              <h2 id="feed-past-head" className="feed-col-head">Past discussions</h2>
+              {past.length > 0
+                ? <div className="feed-side-videos">{past.map(videoCard)}</div>
+                : <p className="feed-col-empty">{none("past discussions")}</p>}
+            </section>
+          )}
+        </aside>
+      </div>
+    );
+  } else {
+    /* One column: rows of past discussions between runs of posts
+       (lib/feedLayout). */
+    const nodes: React.ReactNode[] = popular ? [<TrendingDiscussions key="trending" variant="rows" />] : [];
+    const flow = popular ? stream.filter((i) => i.kind !== "replay") : stream;
+    const blocks = layoutFeed(flow, (i) => i.kind === "replay", (i) => i.item_id);
+    let placed = false;
+    let run: FeedItem[] = [];
+    blocks.forEach((b, idx) => {
+      if (b.kind === "row") nodes.push(<div key={b.key} className="fv-row vc-grid">{b.items.map(videoCard)}</div>);
+      else run.push(b.item);
+      const runEnds = b.kind === "item" && blocks[idx + 1]?.kind !== "item";
+      if (runEnds) {
+        nodes.push(<div key={`run-${run[0].item_id}`} className="fp-run post-list">{run.map(renderItem)}</div>);
+        run = [];
+      }
+      if (suggestAfter && !placed && (runEnds || idx === blocks.length - 1) && idx >= 1) {
+        placed = true;
+        nodes.push(suggestionsInline);
+      }
+    });
+    streamNodes = nodes;
+  }
 
   return (
     <div
+      ref={pageRef}
       className="fixed overflow-y-auto shell-page"
       style={{
         top: "var(--nav-height)",
@@ -433,6 +603,14 @@ export default function FeedPage({ open = true, onClose }: Props) {
       }}
     >
       <div className="shell-page-inner" style={{ maxWidth: 1800, margin: 0, padding: "20px 24px" }}>
+        {/* The rail runs from the top of the page, level with the title,
+            beside the head and the columns both (Jordan, 2026-12-08:
+            "shift the side rail up"). The feed fills the page up to it:
+            capped at 960px it left a gap the width of a column on a wide
+            screen (Jordan, 2026-12-06), and the rows of past discussions
+            grow into the room. */}
+        <div className="flex gap-5 items-start justify-between feed-body">
+        <div className="flex-1 min-w-0">
         <div className="page-head feed-head">
           <h1 className="page-title">Your feed</h1>
           <div className="flex gap-2 flex-1 flex-wrap feed-filters">
@@ -466,23 +644,20 @@ export default function FeedPage({ open = true, onClose }: Props) {
             </a>
           </div>
         )}
+        {/* What's on across the site, for anyone (the old Trending tab). */}
+        {userId === null && <div className="mt-6"><TrendingDiscussions variant="grid" /></div>}
 
         {userId && (
-          <div className="flex gap-5 items-start justify-between feed-body">
-          {/* The feed fills the page up to the rail: capped at 960px it
-              left a gap the width of a column on a wide screen (Jordan,
-              2026-12-06), and the rows of past discussions grow into the
-              room — three across, each picture as wide as a third of it. */}
-          <div className="flex-1 min-w-0">
+          <div>
             {error && (
               <p className="text-[12px] px-4 py-3 mb-3 rounded-xl" style={{ background: "#000", border: "var(--edge)", color: "#ff8a80" }}>
                 {error}
               </p>
             )}
 
-            {/* Small screens only — on lg+ the rail's Live block covers this. */}
+            {/* Where the rail isn't shown (under 1440px) — there its Live block covers this. */}
             {live.length > 0 && (
-              <section className="mb-5 lg:hidden feed-live">
+              <section className="mb-5 min-[1440px]:hidden feed-live">
                 <p className="m-0 mb-2 text-[12px] font-semibold inline-flex items-center gap-1.5" style={{ color: "rgba(238,238,245,0.7)" }}>
                   <span className="feed-live-dot" aria-hidden="true" /> Live now
                 </p>
@@ -490,18 +665,16 @@ export default function FeedPage({ open = true, onClose }: Props) {
                   {live.map((it) => it.kind === "live" && (
                     <div key={it.item_id} className="shrink-0">
                       <RoomCard room={it.payload} size={168} />
-                      <p className="m-0 mt-1 text-[10px] truncate" style={{ color: "rgba(238,238,245,0.5)", maxWidth: 168 }}>{it.reason}</p>
+                      <p className="m-0 mt-1 text-[12px] truncate" style={{ color: "rgba(238,238,245,0.55)", maxWidth: 168 }}>{it.reason}</p>
                     </div>
                   ))}
                 </div>
               </section>
             )}
 
-            {loading && items === null && (
-              <p className="text-[12px] text-center py-8" style={{ color: "rgba(238,238,245,0.5)" }}>Loading your feed…</p>
-            )}
+            {loading && items === null && <FeedSkeleton wide={wide} />}
 
-            {items !== null && items.length === 0 && !loading && !error && (
+            {items !== null && items.length === 0 && !loading && !error && !popular && (
               <div className="p-8 text-center mb-4" style={card}>
                 <p className="m-0 mb-1 text-[15px] font-semibold" style={{ color: "#eeeef5", fontFamily: "'Space Grotesk', sans-serif" }}>
                   {filter === "all" ? "Your feed is empty" : `Nothing under ${FILTERS.find((f) => f.id === filter)?.label}`}
@@ -512,17 +685,20 @@ export default function FeedPage({ open = true, onClose }: Props) {
               </div>
             )}
 
-            {items !== null && items.length === 0 && !loading && (
-              <div className="mb-4">
+            {items !== null && items.length === 0 && !loading && !popular && (
+              <div className="mb-4" style={stack}>
+                {/* Under My communities, communities to join lead. */}
+                {filter === "communities" && <CommunitySuggestions limit={8} onLoaded={setCommunityCount} onJoin={onJoinCommunity} />}
                 <PeopleSuggestions limit={8} layout="row" onLoaded={setSuggestionCount} />
-                {suggestionCount === 0 && (
+                {filter !== "communities" && <CommunitySuggestions limit={8} onLoaded={setCommunityCount} onJoin={onJoinCommunity} />}
+                {suggestionCount === 0 && communityCount === 0 && (
                   <p className="m-0 text-[12px]" style={{ color: "rgba(238,238,245,0.5)" }}>No suggestions yet — check back once more people join.</p>
                 )}
                 <a
                   href={pathFor.community(null)}
                   onClick={(e) => { e.preventDefault(); navigateTo(router, pathFor.community(null)); }}
-                  className="inline-block mt-3 no-underline text-[12px] px-4 py-2 rounded-lg"
-                  style={btnGhost}
+                  className="no-underline text-[12px] px-4 py-2 rounded-lg"
+                  style={{ ...btnGhost, alignSelf: "flex-start" }}
                 >
                   Browse communities →
                 </a>
@@ -531,33 +707,42 @@ export default function FeedPage({ open = true, onClose }: Props) {
 
             {streamNodes}
 
-            {showSuggestionsInline && stream.length > 0 && stream.length <= 4 && (
-              <div className="mb-4">
-                <PeopleSuggestions limit={8} layout="row" onLoaded={setSuggestionCount} />
-              </div>
-            )}
-
-            {hasMore && stream.length > 0 && (
-              <button
-                onClick={() => {
-                  /* The oldest dated item on screen, past discussions included:
-                     with only those in the feed, "Load more" used to do nothing. */
-                  const dated = stream
-                    .filter((i) => i.kind === "post" || i.kind === "repost" || i.kind === "comment" || i.kind === "replay")
-                    .map((i) => i.created_at).sort();
-                  if (dated[0]) { setLoadingMore(true); load(dated[0]); }
-                }}
-                disabled={loadingMore}
-                className="block w-full cursor-pointer text-[12px] py-2.5 rounded-xl"
-                style={{ ...btnGhost, opacity: loadingMore ? 0.6 : 1 }}
-              >
-                {loadingMore ? "Loading…" : "Load more"}
-              </button>
-            )}
-          </div>
-          <FeedRail userId={userId} />
+            {/* In two columns these sit at the foot of the posts' column. */}
+            {!wide && suggestionsAfter}
+            {!wide && loadMore}
           </div>
         )}
+        </div>
+        {/* From 1440px: under that, posts, discussions and the rail were
+            three streams fighting for one screen. */}
+        {userId && <FeedRail userId={userId} className="hidden min-[1440px]:block" stickyTop="var(--below-line, 16px)" onJoinCommunity={onJoinCommunity} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Grey stand-ins while the feed loads, in the shape of what's coming, so
+   nothing jumps when it arrives: the posts as every post list loads
+   (PostListSkeleton), and beside them the discussions' pictures. */
+function FeedSkeleton({ wide }: { wide: boolean }) {
+  const video = (i: number) => (
+    <div key={i} aria-hidden="true">
+      <span className="post-sk feed-sk-thumb" />
+      <span className="post-sk post-sk-line" style={{ width: "75%", marginTop: 9 }} />
+      <span className="post-sk post-sk-line" style={{ width: "50%" }} />
+    </div>
+  );
+  if (!wide) return <PostListSkeleton label="Loading your feed" />;
+  return (
+    <div className="feed-cols">
+      <div className="feed-main">
+        <span className="post-sk post-sk-line feed-sk-head" style={{ width: 48 }} aria-hidden="true" />
+        <PostListSkeleton label="Loading your feed" />
+      </div>
+      <div aria-hidden="true">
+        <span className="post-sk post-sk-line feed-sk-head" style={{ width: 110 }} />
+        <div className="feed-side-videos">{[0, 1, 2, 3, 4, 5].map(video)}</div>
       </div>
     </div>
   );

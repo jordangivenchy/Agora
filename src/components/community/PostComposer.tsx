@@ -5,7 +5,10 @@
    so nothing hides behind the keyboard). Community (when composing from
    All), title, then the formatting row above a text area that fills the
    rest; tags and the attachment ride underneath. The page owns the
-   draft and the send; this owns the frame. */
+   draft and the send; this owns the frame.
+
+   Editing a post opens the same screen with what you wrote in it
+   (mode "edit"): every field changes the same way it was first filled. */
 
 import { useEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -51,7 +54,16 @@ export default function PostComposer({
   canAttachTopic,
   topic,
   onTopic,
+  mode = "new",
+  lockedTitle = false,
+  attachments = true,
 }: {
+  /** "edit": the post is being changed, not written — Save, not Post. */
+  mode?: "new" | "edit";
+  /** A repost's title is its original's: shown, not editable. */
+  lockedTitle?: boolean;
+  /** False where the post can't carry a picture of its own (a repost). */
+  attachments?: boolean;
   /** Verified accounts: the post can carry a conversation people queue into. */
   canAttachTopic?: boolean;
   topic?: TopicDraft;
@@ -106,6 +118,8 @@ export default function PostComposer({
   }, [phone]);
 
   const nearMax = body.length > maxLength * 0.9;
+  const editing = mode === "edit";
+  const heading = clip ? "Post clip" : editing ? "Edit post" : "New post";
   const attachment = imagePreview ?? gifUrl;
 
   const submitBtn = (compact: boolean) => (
@@ -121,7 +135,7 @@ export default function PostComposer({
         cursor: canSubmit ? "pointer" : "default",
       }}
     >
-      {busy ? "Posting…" : "Post"}
+      {busy ? (editing ? "Saving…" : "Posting…") : editing ? "Save" : "Post"}
     </button>
   );
 
@@ -144,7 +158,7 @@ export default function PostComposer({
     >
       <div
         role="dialog"
-        aria-label={clip ? "Post clip" : "New post"}
+        aria-label={heading}
         className="w-full composer-sheet"
         style={cardStyle}
         onClick={(e) => e.stopPropagation()}
@@ -160,12 +174,12 @@ export default function PostComposer({
             >
               Cancel
             </button>
-            <span style={{ ...modalTitle, fontSize: 16, flex: 1, textAlign: "center" }}>{clip ? "Post clip" : "New post"}</span>
+            <span style={{ ...modalTitle, fontSize: 16, flex: 1, textAlign: "center" }}>{heading}</span>
             {submitBtn(true)}
           </div>
         ) : (
           <div className="flex items-center justify-between" style={{ marginBottom: 12, flexShrink: 0 }}>
-            <h2 style={modalTitle}>{clip ? "Post clip" : "New post"}</h2>
+            <h2 style={modalTitle}>{heading}</h2>
             <button type="button" onClick={onClose} aria-label="Close" style={modalClose}>
               <Icon name="x" size={14} />
             </button>
@@ -184,6 +198,12 @@ export default function PostComposer({
 
         {/* Title */}
         <div style={{ display: "flex", alignItems: "center", gap: 8, borderBottom: "var(--edge)", marginBottom: 10, flexShrink: 0 }}>
+          {lockedTitle ? (
+            <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2, padding: "6px 0 10px" }}>
+              <span style={{ color: "rgba(245,245,240,0.75)", fontSize: 18, fontWeight: 700, fontFamily: "'Space Grotesk', sans-serif" }}>{title}</span>
+              <span style={{ fontSize: 12, color: "rgba(238,238,245,0.5)" }}>A repost keeps the original&apos;s title. Your take is yours to change.</span>
+            </span>
+          ) : (
           <input
             className="composer-title"
             value={title}
@@ -206,7 +226,8 @@ export default function PostComposer({
               padding: "6px 0 10px",
             }}
           />
-          {title.length > POST_TITLE_MAX - 40 && (
+          )}
+          {!lockedTitle && title.length > POST_TITLE_MAX - 40 && (
             <span style={{ fontSize: 11, color: title.length >= POST_TITLE_MAX ? "#e26b6b" : "rgba(238,238,245,0.5)", flexShrink: 0 }}>
               {title.length} / {POST_TITLE_MAX}
             </span>
@@ -222,8 +243,8 @@ export default function PostComposer({
             onChange={onBody}
             placeholder={clip ? "Say something about the clip (optional — @ to mention someone)" : "Text (optional — @ to mention someone)"}
             mentions={mentions}
-            onImage={() => fileRef.current?.click()}
-            onGif={giphyEnabled ? () => setPicker(picker === "gif" ? null : "gif") : undefined}
+            onImage={attachments ? () => fileRef.current?.click() : undefined}
+            onGif={attachments && giphyEnabled ? () => setPicker(picker === "gif" ? null : "gif") : undefined}
             onEmoji={() => setPicker(picker === "emoji" ? null : "emoji")}
             trailing={
               <span className="relative inline-block cm-popover-host shrink-0" style={{ alignSelf: "stretch" }}>

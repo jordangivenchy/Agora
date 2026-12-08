@@ -51,16 +51,17 @@ const panelBase: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
   borderRadius: 18,
-  /* Frosted, not see-through: unlike the friends panel (which fades the
-     sidebar behind it) or the /messages page (which sits on the empty
-     page ground), the dock floats over whatever the page is showing —
-     feed cards, thumbnails, text — and unblurred translucency turned
-     into text-on-text. The blur washes that into soft color; the tint
-     keeps the list readable. */
-  background: "rgba(10,12,18,0.7)",
-  backdropFilter: "blur(24px) saturate(1.15)",
-  WebkitBackdropFilter: "blur(24px) saturate(1.15)",
-  border: "1px solid rgba(255,255,255,0.1)",
+  /* Slightly see-through black, frosted: unlike the friends panel (which
+     fades the sidebar behind it) or the /messages page (which sits on the
+     empty page ground), the dock floats over whatever the page is showing
+     — feed cards, thumbnails, text — so it keeps a blur to stop
+     text-on-text. The tint is pure black with no saturate(): the old
+     blue-black tint with a colour-boosting blur read as blue (Jordan,
+     2026-12-07). */
+  background: "rgba(0,0,0,0.8)",
+  backdropFilter: "blur(24px)",
+  WebkitBackdropFilter: "blur(24px)",
+  border: "var(--edge)",
   boxShadow: "0 24px 80px rgba(0,0,0,0.55)",
   overflow: "hidden",
   fontFamily: "'DM Sans', sans-serif",
@@ -518,7 +519,7 @@ export default function MessagesDock() {
   );
 
   const searchField = (
-    <div style={{ padding: "8px 10px", borderBottom: "1px solid rgba(255,255,255,0.06)", flexShrink: 0 }}>
+    <div style={{ padding: "8px 10px", borderBottom: "var(--edge)", flexShrink: 0 }}>
       <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
         <span
           style={{
@@ -542,8 +543,8 @@ export default function MessagesDock() {
             boxSizing: "border-box",
             height: 30,
             borderRadius: 8,
-            border: "1px solid rgba(255,255,255,0.1)",
-            background: "rgba(255,255,255,0.05)",
+            border: "var(--edge)",
+            background: "#000",
             color: "white",
             fontSize: 12.5,
             lineHeight: "28px",
@@ -612,7 +613,7 @@ export default function MessagesDock() {
             alignItems: "center",
             gap: 10,
             padding: "10px 12px",
-            borderBottom: "1px solid rgba(255,255,255,0.08)",
+            borderBottom: "var(--edge)",
             flexShrink: 0,
           }}
         >
@@ -633,7 +634,7 @@ export default function MessagesDock() {
             aria-label="New group chat"
             title="New group"
           >
-            <Icon name="users" size={15} />
+            <Icon name="plus" size={16} />
           </button>
           <Link
             href="/messages"
@@ -656,7 +657,7 @@ export default function MessagesDock() {
             style={{
               width: wide ? LIST_WIDTH : "100%",
               flexShrink: 0,
-              borderRight: wide ? "1px solid rgba(255,255,255,0.08)" : "none",
+              borderRight: wide ? "var(--edge)" : "none",
               display: "flex",
               flexDirection: "column",
               minHeight: 0,

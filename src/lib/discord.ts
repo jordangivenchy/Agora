@@ -96,6 +96,8 @@ export interface DiscordRoom {
   ended_at?: string | null;
   recording_url?: string | null;
   recording_ended_at?: string | null;
+  /** 'pending' / 'private': the host hasn't posted the recording. */
+  recording_visibility?: string | null;
   pro_size?: number | null;
   con_size?: number | null;
 }
@@ -244,7 +246,11 @@ export type RoomPhase = "scheduled" | "live" | "ended" | "recorded" | "cancelled
 /** Where a room is in its life, or null when it has nothing to show yet. */
 export function roomPhase(room: DiscordRoom): RoomPhase | null {
   if (room.status === "live") return "live";
-  if (room.status === "ended") return room.recording_url && room.recording_ended_at ? "recorded" : "ended";
+  if (room.status === "ended") {
+    /* Recorded once it's finished and its host has posted it. */
+    const posted = (room.recording_visibility ?? "posted") === "posted";
+    return room.recording_url && room.recording_ended_at && posted ? "recorded" : "ended";
+  }
   if (room.status === "cancelled") return "cancelled";
   if (room.scheduled_start && (room.status === "created" || room.status === "scheduled")) return "scheduled";
   return null;
@@ -304,7 +310,13 @@ export function roomCardMessage(
       `**Ended**${ago ? ` ${ago}` : ""}${run ? ` · \`${run}\`` : ""}`,
       ...who,
       "",
-      room.recording_url ? "*The recording lands here when it's ready.*" : "*No recording for this one.*",
+      !room.recording_url
+        ? "*No recording for this one.*"
+        : room.recording_visibility === "private"
+          ? "*No recording shared for this one.*"
+          : room.recording_visibility === "pending"
+            ? "*The recording lands here once the host posts it.*"
+            : "*The recording lands here when it's ready.*",
     ],
     note: "Public rooms only",
   });

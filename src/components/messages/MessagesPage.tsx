@@ -589,12 +589,12 @@ export default function MessagesPage({
     /* Top and bottom edges sit level with the sidebar rail (the gap under
        the bar, and 12px off the bottom of the viewport — .sidebar in
        mvp-home.css). */
-    <main className="messages-beside-sidebar" style={{ paddingTop: "var(--page-gap-top, 12px)", paddingBottom: 12 }}>
+    <main className="messages-beside-sidebar" style={{ paddingTop: "var(--page-top, 28px)", paddingBottom: 12 }}>
       <div
         className="msgs-shell"
         style={{
           display: "flex",
-          height: "calc(100vh - var(--nav-height, 60px) - var(--page-gap-top, 12px) - 12px)",
+          height: "calc(100vh - var(--nav-height, 60px) - var(--page-top, 28px) - 12px)",
           minHeight: 420,
           borderRadius: 18,
           /* See-through like the sidebar and friends panel, tinted black:

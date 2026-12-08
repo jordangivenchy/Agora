@@ -55,13 +55,15 @@ export interface ReplayPlayerProps {
   errorFallback?: React.ReactNode;
   /** Reports the load-error state up (null = healthy). */
   onError?: (msg: string | null) => void;
-  /** Play only this window of the VOD (clip playback): starts there,
-      pauses at the end, and the seek bar maps just the range. */
+  /** Play only this window of the VOD (a clip, or a trimmed recording):
+      starts there, pauses at the end, and the seek bar maps just the
+      range. An end at or before the start plays on to the end of the
+      recording (a recording trimmed only at its start). */
   range?: { start: number; end: number } | null;
   /** Where the recording opens, in video seconds, unless the viewer has
       already moved past it (the first speech: lib/recordingStart). Once
-      per source; the whole recording stays on the seek bar. Not with a
-      range, which opens at its own start. */
+      per source; the whole recording stays on the seek bar. With a
+      range, only when it falls inside it (otherwise the range's start). */
   startAt?: number | null;
   /** Start playing as soon as it can (a recording or clip opened on its
       own page; not one embedded in a post). Where the browser won't play
@@ -112,12 +114,12 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
     /* Range playback (clips): all bar math happens inside the window. */
     const rStart = range ? Math.max(0, range.start) : 0;
     const rEnd = range && range.end > range.start ? range.end : null;
-    const eDur = rEnd !== null ? rEnd - rStart : dur;
+    const eDur = rEnd !== null ? rEnd - rStart : Math.max(0, dur - rStart);
 
     /* A recording opens at its first speech (startAt), once per source,
        as soon as both the video and the moment are known — whichever
        comes second. A viewer already past it is left where they are. */
-    const openAt = !range && typeof startAt === "number" && startAt > 0 ? startAt : null;
+    const openAt = typeof startAt === "number" && startAt > rStart && (rEnd === null || startAt < rEnd) ? startAt : null;
     const openedRef = useRef<string | null>(null);
     const openAtStart = useCallback(() => {
       const v = videoRef.current;
@@ -289,7 +291,7 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
       if (!bar || !v || !v.duration) return;
       const r = bar.getBoundingClientRect();
       const pct = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
-      const span = rEnd !== null ? rEnd - rStart : v.duration;
+      const span = rEnd !== null ? rEnd - rStart : v.duration - rStart;
       v.currentTime = rStart + pct * span;
       setTime(v.currentTime);
     }, [rStart, rEnd]);
@@ -373,6 +375,8 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
             const v = e.currentTarget;
             // clip playback stops at the range's end
             if (rEnd !== null && v.currentTime >= rEnd && !v.paused) v.pause();
+            // and never plays what's before its start (a seek from outside)
+            if (range && rStart > 0 && v.currentTime < rStart - 0.25) v.currentTime = rStart;
             setTime(v.currentTime);
             readBuffered(v);
             onTimeUpdate?.(v.currentTime);

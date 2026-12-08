@@ -70,7 +70,7 @@ export function FollowButton({
         fontWeight: 600,
         padding: small ? "4px 10px" : "6px 14px",
         borderRadius: 99,
-        background: following ? "rgba(255,255,255,0.06)" : "#4a9eff",
+        background: following ? "#000" : "#4a9eff",
         border: following ? "var(--edge-strong)" : "0.5px solid transparent",
         color: following ? "rgba(238,238,245,0.8)" : "#fff",
         opacity: busy ? 0.6 : 1,
@@ -97,8 +97,8 @@ export function PersonCard({
         width: compact ? 140 : 168,
         padding: compact ? "12px 10px" : "16px 12px",
         borderRadius: 14,
-        background: "rgba(14,14,17,0.72)",
-        border: "1px solid rgba(255,255,255,0.07)",
+        background: "#000",
+        border: "var(--edge)",
         color: "inherit",
       }}
     >

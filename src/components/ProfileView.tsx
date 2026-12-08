@@ -33,34 +33,20 @@ import EditProfileModal from "@/components/EditProfileModal";
 import ReportModal, { type ReportTarget } from "@/components/ReportModal";
 import useEscapeClose from "@/lib/useEscapeClose";
 import { displayName } from "@/lib/names";
-import { TagChip } from "@/components/community/PostCard";
+import PostCard, { FEED_MARK, RepostEmbed, type PostRow as BoardPostRow } from "@/components/community/PostCard";
+import PostActions from "@/components/community/PostActions";
+import { sampleProfilePosts } from "@/lib/feedSample";
 import { sessionUser } from "@/lib/session";
 import { navigateTo, progressOnClick } from "@/lib/progress";
 import { enterRoomOnClick } from "@/lib/enterRoom";
 
 /* Profile and DebateRow: lib/profileData.ts. */
 
-/* Rows from get_community_posts(p_author): scores, tags, images, and
-   the embedded original for reposts — private-board posts already
-   filtered server-side by the community_visible predicate. */
-type PostRow = {
-  id: string;
-  community_name: string;
-  title: string;
-  body: string | null;
-  created_at: string;
-  score: number;
-  comment_count: number;
-  image_url: string | null;
-  tag_name: string | null;
-  tag_color: string | null;
-  is_repost: boolean;
-  repost_of: string | null;
-  orig_title: string | null;
-  orig_community_name: string | null;
-  orig_author_username: string | null;
-  orig_author_display_name: string | null;
-};
+/* Rows from get_community_posts(p_author): the Communities page's row
+   (scores, my vote, tags, images, the embedded original for reposts),
+   private-board posts already filtered server-side by the
+   community_visible predicate. Drawn with the feed's card. */
+type PostRow = BoardPostRow;
 
 
 /* Rows from get_user_comments(p_author, p_limit, p_offset) — newest
@@ -157,17 +143,17 @@ function safeSocialLinks(raw: unknown): string[] {
 }
 
 const card: React.CSSProperties = {
-  background: "rgba(16,16,22,0.88)",
-  border: "1px solid rgba(255,255,255,0.08)",
+  background: "#000",
+  border: "var(--edge)",
   borderRadius: 14,
 };
 
 
 function timeAgo(iso: string): string {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (s < 3600) return `${Math.max(1, Math.floor(s / 60))}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  if (s < 86400 * 30) return `${Math.floor(s / 86400)}d`;
+  if (s < 3600) return `${Math.max(1, Math.floor(s / 60))}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)}d ago`;
   return new Date(iso).toLocaleDateString(undefined, { month: "short", year: "numeric" });
 }
 
@@ -265,6 +251,8 @@ export default function ProfileView({
 
   /* Tab data — loaded lazily, once per profile. */
   const uid = profile?.id;
+  const handle = profile?.username;
+  const handleName = profile?.display_name ?? null;
   /* A post made from this page (the New post sheet) lands in the tab at once. */
   const [postsTick, setPostsTick] = useState(0);
   useEffect(() => {
@@ -293,9 +281,16 @@ export default function ProfileView({
         p_limit: 60,
         p_author: uid,
       });
-      setPosts((postRows ?? []) as unknown as PostRow[]);
+      const rows = (postRows ?? []) as unknown as PostRow[];
+      /* ?sample=posts on a dev server: made-up posts and reposts on this
+         profile, to see the tabs filled in (lib/feedSample; never stored). */
+      if (process.env.NODE_ENV !== "production" && handle && new URLSearchParams(window.location.search).get("sample") === "posts") {
+        rows.push(...sampleProfilePosts(handle, handleName));
+        rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+      }
+      setPosts(rows);
     })();
-  }, [uid, supabase, postsTick]);
+  }, [uid, handle, handleName, supabase, postsTick]);
 
   /* Comments + communities — new RPCs from migration 20260843. Errors
      (e.g. 42883 before the migration lands) degrade to empty lists so
@@ -430,7 +425,7 @@ export default function ProfileView({
     <div className="flex flex-col items-center text-center" style={{ ...card, padding: "36px 24px" }}>
       <span
         className="flex items-center justify-center"
-        style={{ width: 44, height: 44, borderRadius: 14, background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.08)", color: "#8b8b94", marginBottom: 12 }}
+        style={{ width: 44, height: 44, borderRadius: 14, background: "#000", border: "var(--edge)", color: "#8b8b94", marginBottom: 12 }}
       >
         <Icon name={icon} size={20} />
       </span>
@@ -542,6 +537,15 @@ export default function ProfileView({
 
   /* TikTok-style split: originals under Posts, reposts under Reposts. */
   const ownPosts = useMemo(() => posts?.filter((p) => !p.is_repost) ?? null, [posts]);
+  /* Optimistic post votes (vote_post, as the feed). */
+  const votePost = useCallback(async (post: PostRow, value: number) => {
+    if (!viewerId) { window.location.href = "/login"; return; }
+    const delta = value - (post.my_vote ?? 0);
+    const patch = (fn: (p: PostRow) => PostRow) => setPosts((list) => list?.map((x) => (x.id === post.id ? fn(x) : x)) ?? list);
+    patch((x) => ({ ...x, score: x.score + delta, my_vote: value === 0 ? null : value }));
+    const { error: err } = await supabase.rpc("vote_post", { p_post: post.id, p_value: value });
+    if (err) patch((x) => ({ ...x, score: post.score, my_vote: post.my_vote }));
+  }, [supabase, viewerId]);
   const reposts = useMemo(() => posts?.filter((p) => p.is_repost) ?? null, [posts]);
 
   /* Repost rows only carry the original author's username; resolve
@@ -608,11 +612,11 @@ export default function ProfileView({
       onClick={() => setTab(key)}
       className="cursor-pointer"
       style={{
-        background: tab === key ? "#1a1a1f" : "transparent",
+        background: tab === key ? "#ffb700" : "transparent",
         border: "none",
         borderRadius: 10,
         padding: "8px 16px",
-        color: tab === key ? "#f5f5f0" : "#8b8b94",
+        color: tab === key ? "#1a0e00" : "#8b8b94",
         fontFamily: "'DM Sans', sans-serif",
         fontSize: 13.5,
         fontWeight: 600,
@@ -620,7 +624,7 @@ export default function ProfileView({
     >
       {label}
       {count !== null && (
-        <span style={{ color: tab === key ? "#8b8b94" : "#7f7f89", fontWeight: 400, marginLeft: 6 }}>{count}</span>
+        <span style={{ color: tab === key ? "rgba(26,14,0,0.6)" : "#7f7f89", fontWeight: 400, marginLeft: 6 }}>{count}</span>
       )}
     </button>
   );
@@ -648,7 +652,7 @@ export default function ProfileView({
         /* On the standalone route the banner starts at the gap under the
            bar, where every page starts (inline — the mvp reset eats pt-
            utilities). */
-        style={{ paddingTop: embedded ? 0 : "var(--page-gap-top, 12px)" }}
+        style={{ paddingTop: embedded ? 0 : "var(--page-top, 28px)" }}
       >
        {/* Standalone: profile column + the feed's right rail (lg+). On
            phones the row stacks — profile first, rail after (globals.css
@@ -663,12 +667,12 @@ export default function ProfileView({
             className="overflow-hidden relative profile-banner"
             style={{
               borderRadius: "14px 14px 0 0",
-              border: "1px solid rgba(255,255,255,0.08)",
+              border: "var(--edge)",
               borderBottom: "none",
               width: "100%",
               aspectRatio: "3 / 1",
               maxHeight: 240,
-              background: profile.banner_url ? "rgba(16,16,22,0.88)" : "#141418",
+              background: "#000",
             }}
           >
             {profile.banner_url && (
@@ -701,7 +705,7 @@ export default function ProfileView({
                   position: "absolute", right: 14, bottom: 14,
                   width: 34, height: 34, borderRadius: "50%",
                   display: "inline-flex", alignItems: "center", justifyContent: "center",
-                  background: "rgba(0,0,0,0.55)", border: "1px solid rgba(255,255,255,0.18)",
+                  background: "rgba(0,0,0,0.55)", border: "var(--edge-strong)",
                   color: "#e3e3ea", padding: 0,
                   backdropFilter: "blur(8px)",
                 }}
@@ -733,7 +737,7 @@ export default function ProfileView({
             className="inline-block shrink-0"
             style={
               profile.banner_url
-                ? { marginTop: -66, borderRadius: "50%", border: "4px solid #101016", background: "#101016", lineHeight: 0 }
+                ? { marginTop: -66, borderRadius: "50%", border: "4px solid #000", background: "#000", lineHeight: 0 }
                 : { lineHeight: 0 }
             }
           >
@@ -812,7 +816,7 @@ export default function ProfileView({
                   style={{
                     color: "#6fd3a0", fontSize: 12, fontWeight: 600,
                     padding: "3px 10px 3px 8px", borderRadius: 999,
-                    background: "#0b0b0d", border: "1px solid rgba(255,255,255,0.14)",
+                    background: "#000", border: "var(--edge-strong)",
                   }}
                 >
                   <Icon name="user-check" size={13} /> Friends
@@ -866,8 +870,8 @@ export default function ProfileView({
                       padding: socialHasMark(url) ? 0 : "0 12px 0 10px",
                       gap: 7,
                       borderRadius: 999,
-                      border: "1px solid rgba(255,255,255,0.14)",
-                      background: "#0b0b0d",
+                      border: "var(--edge-strong)",
+                      background: "#000",
                       color: "#d5d5dc",
                       fontSize: 12.5,
                       fontWeight: 600,
@@ -890,8 +894,8 @@ export default function ProfileView({
                       width: 34,
                       height: 34,
                       borderRadius: 999,
-                      border: "1px solid rgba(255,255,255,0.14)",
-                      background: menuOpen ? "#1a1a1f" : "#0b0b0d",
+                      border: "var(--edge-strong)",
+                      background: "#000",
                       color: "#c9c9d2",
                       fontFamily: "inherit",
                       display: "inline-flex",
@@ -912,7 +916,7 @@ export default function ProfileView({
                     right: 0,
                     minWidth: 190,
                     background: "#000",
-                    border: "1px solid rgba(255,255,255,0.10)",
+                    border: "var(--edge-strong)",
                     borderRadius: 12,
                     boxShadow: "0 16px 48px rgba(0,0,0,0.55)",
                     padding: 5,
@@ -943,7 +947,7 @@ export default function ProfileView({
                   </button>
                   {viewerIsMod && (
                     <>
-                      <div style={{ height: 1, background: "rgba(255,255,255,0.08)", margin: "5px 6px" }} />
+                      <div style={{ height: 0, borderTop: "var(--edge)", margin: "5px 6px" }} />
                       <p className="m-0" style={{ padding: "3px 12px 4px", fontSize: 10, fontWeight: 700, letterSpacing: "0.08em", color: "#7f7f89" }}>
                         MODERATOR
                       </p>
@@ -996,8 +1000,8 @@ export default function ProfileView({
                   style={{
                     padding: "8px 20px",
                     borderRadius: 999,
-                    border: "1px solid rgba(255,255,255,0.14)",
-                    background: "#0b0b0d",
+                    border: "var(--edge-strong)",
+                    background: "#000",
                     color: shared ? "#6fd3a0" : "#c9c9d2",
                     fontFamily: "inherit",
                     fontSize: 13,
@@ -1018,8 +1022,8 @@ export default function ProfileView({
                     height: 38,
                     padding: "0 22px",
                     borderRadius: 999,
-                    border: profile.is_following ? "1px solid rgba(255,255,255,0.14)" : "1px solid #2f7fe0",
-                    background: profile.is_following ? "#0b0b0d" : "#2f7fe0",
+                    border: profile.is_following ? "var(--edge-strong)" : "1px solid #2f7fe0",
+                    background: profile.is_following ? "#000" : "#2f7fe0",
                     color: profile.is_following ? "#c9c9d2" : "white",
                     fontFamily: "inherit",
                     fontSize: 13.5,
@@ -1040,8 +1044,8 @@ export default function ProfileView({
                       height: 38,
                       padding: "0 18px",
                       borderRadius: 999,
-                      border: "1px solid rgba(255,255,255,0.14)",
-                      background: "#0b0b0d",
+                      border: "var(--edge-strong)",
+                      background: "#000",
                       color: "#c9c9d2",
                       fontFamily: "inherit",
                       fontSize: 13.5,
@@ -1120,7 +1124,7 @@ export default function ProfileView({
                               fontWeight: 700,
                               padding: "1px 6px",
                               borderRadius: 999,
-                              background: "#0b0b0d",
+                              background: "#000",
                               border: "0.5px solid rgba(244,212,124,0.35)",
                               color: "#f4d47c",
                               letterSpacing: 0.3,
@@ -1195,8 +1199,8 @@ export default function ProfileView({
                       className="no-underline flex flex-col"
                       style={{
                         borderRadius: 14,
-                        border: "1px solid rgba(255,255,255,0.08)",
-                        background: "#0b0b0d",
+                        border: "var(--edge)",
+                        background: "#000",
                         overflow: "hidden",
                       }}
                     >
@@ -1206,8 +1210,8 @@ export default function ProfileView({
                           position: "relative",
                           aspectRatio: "16 / 9",
                           background: topic?.color
-                            ? `linear-gradient(150deg, ${topic.color}44, #101018)`
-                            : "linear-gradient(150deg,#23233a,#101018)",
+                            ? `linear-gradient(150deg, ${topic.color}44, #000)`
+                            : "#000",
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",
@@ -1235,7 +1239,7 @@ export default function ProfileView({
                           style={{
                             position: "absolute", top: 8, left: 8,
                             padding: "3px 8px", borderRadius: 100,
-                            background: live ? "rgba(224,90,90,0.92)" : "rgba(10,10,14,0.78)",
+                            background: live ? "rgba(224,90,90,0.92)" : "rgba(0,0,0,0.78)",
                             color: live ? "#fff" : "#e2e2e8",
                             fontSize: 10.5, fontWeight: 700, letterSpacing: "0.02em",
                             backdropFilter: "blur(4px)",
@@ -1339,8 +1343,8 @@ export default function ProfileView({
                             width: 34, height: 34, borderRadius: "50%",
                             display: "inline-flex", alignItems: "center", justifyContent: "center",
                             padding: 0, flexShrink: 0,
-                            background: set ? "rgba(226,185,107,0.92)" : "rgba(255,255,255,0.05)",
-                            border: set ? "1px solid #d9a238" : "1px solid rgba(255,255,255,0.14)",
+                            background: set ? "rgba(226,185,107,0.92)" : "#000",
+                            border: set ? "1px solid #d9a238" : "var(--edge-strong)",
                             color: set ? "#3a2a05" : "#c9c9d2",
                           }}
                         >
@@ -1359,67 +1363,44 @@ export default function ProfileView({
                Communities view on that post) ── */}
         {(tab === "posts" || tab === "reposts") && (() => {
           const rows = tab === "posts" ? ownPosts : reposts;
-          const postCard = (p: PostRow) => (
-            <div
-              key={p.id}
-              className="row-card block px-4 py-3"
-              style={card}
-            >
-              <p className="m-0 mb-1 flex items-center gap-1.5 flex-wrap" style={{ color: "#8b8b94", fontSize: 11 }}>
-                {identity(profile)}
-                <span>·</span>
-                {p.is_repost && <span className="inline-flex items-center gap-1" style={{ color: "#c9b06a" }}><Icon name="repeat" size={11} /> reposted to</span>}
-                <span>{rowLink(communityHref(p.community_name), p.community_name)} · {timeAgo(p.created_at)} ago</span>
-                {p.tag_name && <TagChip name={p.tag_name} color={p.tag_color || "#8b8b94"} small />}
-              </p>
-              <p className="m-0 mt-1" style={{ fontSize: 14.5, fontWeight: 600 }}>
-                <a href={pathFor.post(p.id)} className="stretched-link no-underline" style={{ color: "#f5f5f0" }}>{p.title}</a>
-              </p>
-              {p.body && (
-                <p
-                  className="m-0 mt-1"
-                  style={{
-                    color: "#a9a9b4",
-                    fontSize: 13,
-                    lineHeight: 1.5,
-                    display: "-webkit-box",
-                    WebkitLineClamp: 3,
-                    WebkitBoxOrient: "vertical",
-                    overflow: "hidden",
-                  }}
-                >
-                  {p.body}
-                </p>
-              )}
-              {p.image_url && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={p.image_url} alt="" className="mt-1.5 rounded-lg"
-                  style={{ maxHeight: 180, maxWidth: "100%", objectFit: "cover" }} />
-              )}
-              {p.is_repost && (
-                <p className="m-0 mt-1.5 px-3 py-2 rounded-lg" style={{
-                  background: "#0b0b0d",
-                  border: "0.5px solid rgba(255,255,255,0.08)",
-                  color: "#8b8b94", fontSize: 11.5,
-                }}>
-                  {p.repost_of
-                    ? <>from {p.orig_community_name ? rowLink(communityHref(p.orig_community_name), p.orig_community_name, "#c9b06a") : <span style={{ color: "#c9b06a" }}>a community</span>}
-                        {p.orig_author_username && <> · {identity({
-                          id: avatarByUsername.get(p.orig_author_username)?.id,
-                          username: p.orig_author_username,
-                          display_name: null, /* boards name people by handle */
-                          avatar_url: avatarByUsername.get(p.orig_author_username)?.avatar_url ?? null,
-                        }, 16)}</>}</>
-                    : "The original post was deleted."}
-                </p>
-              )}
-              <p className="m-0 mt-1.5" style={{ color: "#7f7f89", fontSize: 11 }}>
-                <Icon name="arrow-up" size={11} /> {p.score} · <Icon name="message-circle" size={11} /> {p.comment_count}
-              </p>
-            </div>
-          );
+          /* The feed's card (PostCard, feed layout): this person's photo
+             beside each post, one name line (the community first when
+             it isn't their own profile), votes, Share and the ⋯ menu. */
+          const postCard = (p: PostRow) => {
+            const onOwnProfile = p.community_name === `@${p.author_username}`;
+            const name = profile.display_name?.trim();
+            return (
+              <PostCard
+                key={p.id}
+                layout="feed"
+                post={p}
+                onOpen={(x) => navigateTo(router, pathFor.post(x.id))}
+                onVote={votePost}
+                showCommunity={!onOwnProfile}
+                onOpenCommunity={() => navigateTo(router, communityHref(p.community_name))}
+                author={
+                  <span className="inline-flex items-center gap-1">
+                    <span style={{ color: "#eeeef5", fontWeight: 700 }}>{name || `@${p.author_username}`}</span>
+                    <VerifiedMark id={profile.id} username={profile.username} spaced={false} />
+                    {name && <span style={{ marginLeft: 3 }}>@{p.author_username}</span>}
+                  </span>
+                }
+                mark={<UserAvatar size={FEED_MARK} username={profile.username} avatarUrl={profile.avatar_url} seed={profile.id} />}
+                actions={
+                  <PostActions
+                    post={p}
+                    userId={viewerId}
+                    siteMod={viewerIsMod}
+                    onDeleted={(id) => setPosts((list) => list?.filter((x) => x.id !== id) ?? list)}
+                    onFeatured={(id, at) => setPosts((list) => list?.map((x) => (x.id === id ? { ...x, featured_at: at } : x)) ?? list)}
+                  />
+                }
+                embed={<RepostEmbed post={p} onOpenOriginal={(id) => navigateTo(router, pathFor.post(id))} />}
+              />
+            );
+          };
           return (
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col">
               {rows === null ? (
                 <p style={{ color: "#7f7f89", fontSize: 13 }}>Loading…</p>
               ) : rows.length === 0 ? (
@@ -1438,7 +1419,8 @@ export default function ProfileView({
                     : undefined,
                 )
               ) : (
-                rows.map(postCard)
+                /* One panel, a line between posts (post-list.css). */
+                <div className="post-list">{rows.map(postCard)}</div>
               )}
             </div>
           );
@@ -1493,7 +1475,7 @@ export default function ProfileView({
                       />
                     )}
                     <p className="m-0 mt-1.5" style={{ color: "#7f7f89", fontSize: 11 }}>
-                      <Icon name="arrow-up" size={11} /> {c.score} · {timeAgo(c.created_at)} ago
+                      <Icon name="arrow-up" size={11} /> {c.score} · {timeAgo(c.created_at)}
                     </p>
                   </div>
                 ))}

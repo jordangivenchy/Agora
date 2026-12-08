@@ -10,9 +10,10 @@
 .dr-wrap {
   max-width: 1800px;
   margin: 0 auto;
-  /* The top: the gap under the site's bar (globals.css). The sides: the
-     pages' shared 24px on the right, where the scroll edge's corner sits. */
-  padding: var(--page-gap-top, 12px) 24px 64px 20px;
+  /* The top: where every page starts under the site's bar and its line
+     (globals.css --page-top). The sides: the pages' shared 24px on the
+     right. */
+  padding: var(--page-top, 28px) 24px 64px 20px;
 }
 .dr-topbar {
   display: flex;
@@ -51,28 +52,30 @@
   background: #6b6b78;
 }
 .dr-spacer { flex: 1; }
-/* Solid pill language, matching the queue board / News card buttons. */
+/* Black pills with the site's edge, as everywhere else — the grey fills
+   read as the wrong colours on the black page (Jordan, 2026-12-08). */
 .dr-btn {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   padding: 8px 16px;
   border-radius: 999px;
-  border: none;
-  background: #2a2a32;
+  border: var(--edge-strong);
+  background: #000;
   color: #e5e5ec;
   font-size: 13px;
   font-weight: 500;
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease, transform 0.1s ease;
+  transition: border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
 }
-.dr-btn:hover { background: #34343e; }
+.dr-btn:hover { border-color: rgba(255, 255, 255, 0.3); color: #fff; }
 .dr-btn:active { transform: scale(0.97); }
 .dr-btn:disabled { opacity: 0.55; cursor: default; }
 .dr-btn.primary {
   background: #2f7fe0;
+  border-color: transparent;
   color: #fff;
   font-weight: 600;
 }
@@ -114,8 +117,8 @@
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  border: 0.5px solid #2c2c34;
-  background: rgba(255, 255, 255, 0.04);
+  border: var(--edge-strong);
+  background: #000;
   color: #c9c9d4;
   font-size: 12px;
 }
@@ -130,13 +133,14 @@
   gap: 8px;
   padding: 5px 12px 5px 6px;
   border-radius: 999px;
-  border: 0.5px solid #2c2c34;
-  background: rgba(255, 255, 255, 0.04);
+  border: var(--edge-strong);
+  background: #000;
   color: #e5e5ec;
   text-decoration: none;
   font-size: 13px;
+  transition: border-color 0.15s ease;
 }
-.dr-person:hover { background: rgba(255, 255, 255, 0.08); }
+.dr-person:hover { border-color: rgba(255, 255, 255, 0.3); }
 .dr-person-role {
   font-size: 10px;
   letter-spacing: 0.1em;
@@ -185,14 +189,17 @@
 }
 .dr-panel-close:hover { background: #26262e; color: #fff; }
 .dr-panel:has(.dr-panel-close) .dr-panel-head { padding-right: 46px; }
-.dr-btn.is-on { background: #3a3a44; color: #fff; }
+.dr-btn.is-on { border-color: rgba(255, 255, 255, 0.45); color: #fff; }
 
+/* No rim around the video (Jordan, 2026-12-08: "remove the bevel that
+   sits around videos"): a grey hairline on the rounded corners read as a
+   raised edge on the black page. The picture's own rounded corners are
+   the frame. */
 .dr-player {
   position: relative;
   border-radius: 16px;
   overflow: hidden;
   background: #000;
-  border: 0.5px solid #2c2c34;
   aspect-ratio: 16 / 9;
 }
 .dr-player video {
@@ -331,30 +338,6 @@
   line-height: 1.5;
 }
 
-.dr-section {
-  margin-top: 22px;
-  border-radius: 16px;
-  border: 1px solid #23232b;
-  background: #0b0b0d;
-  padding: 18px 20px;
-}
-.dr-count-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 7px;
-  margin-left: 9px;
-  border-radius: 999px;
-  background: #111114;
-  border: 1px solid #26262e;
-  color: #6fb1ff;
-  font-family: "DM Sans", sans-serif;
-  font-size: 11.5px;
-  font-weight: 700;
-  vertical-align: 3px;
-}
 .dr-section-head {
   display: flex;
   align-items: center;
@@ -368,15 +351,87 @@
   margin: 0;
   flex: 1;
 }
-.dr-section-sub {
-  color: #8b8b94;
-  font-size: 13px;
-  margin: 4px 0 0;
+/* The description under the title row, as a video's is: on the black
+   page inside the site's edge, folded to three lines when it runs long.
+   The host writes it here (ReplayDescription). */
+.dr-desc {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: var(--edge);
+  border-radius: 12px;
+  background: #000;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #e5e5ec;
 }
-/* Clean thread, YouTube-style: no per-comment boxes, just avatar +
-   name/time + body with generous rhythm and a soft hover. */
-.dr-composer { margin: 14px 0 6px; }
-.dr-thread { margin-top: 14px; }
+.dr-desc-text { overflow-wrap: anywhere; }
+.dr-desc-text .rich-text p:last-child,
+.dr-desc-text p:last-child { margin-bottom: 0; }
+.dr-desc-text.is-folded {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dr-desc-links { display: flex; gap: 16px; margin-top: 6px; }
+.dr-desc-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #9a9aa6;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.dr-desc-link:hover { color: #fff; }
+.dr-desc-add { margin-top: 14px; }
+/* Writing it: the editor without a box of its own inside this one. */
+.dr-desc.is-editing { padding: 6px 6px 10px; }
+.dr-desc.is-editing .rich-editor-box { border: 0; background: none; }
+.dr-desc.is-editing .rich-editor .ProseMirror { min-height: 84px; max-height: 260px; padding: 8px 10px; }
+.dr-desc.is-editing:focus-within { border-color: rgba(255, 255, 255, 0.28); }
+.dr-desc-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 0 4px 0 10px;
+}
+.dr-desc-count { font-size: 12px; color: #7f7f89; font-variant-numeric: tabular-nums; }
+.dr-desc-count.is-over { color: #f87171; }
+.dr-desc-error { font-size: 12px; color: #f87171; }
+.dr-desc-buttons { display: flex; gap: 8px; margin-left: auto; }
+.dr-desc-buttons .dr-btn { padding: 6px 14px; font-size: 12.5px; }
+
+/* The comments under the title: on the page itself, no card — "12
+   comments", a small box to write in, then each comment as avatar,
+   name and time, and the words. */
+.dr-comments-title {
+  font-family: "Space Grotesk", "DM Sans", sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0;
+  flex: 1;
+}
+/* Replies and votes live in the community thread: the way there, or
+   the way to start it. */
+.dr-thread-btn { padding: 6px 14px; font-size: 12.5px; }
+.dr-composer { margin: 12px 0 4px; }
+.dr-composer .rich-editor[data-compact] .ProseMirror { min-height: 36px; padding: 7px 12px; }
+.dr-comment-send {
+  height: 38px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 999px;
+  background: #2f7fe0;
+  color: #fff;
+  font-weight: 600;
+  font-family: inherit;
+}
+.dr-comment-send:disabled { opacity: 0.45; }
+.dr-thread { margin-top: 18px; }
 /* ── Standalone-route loading state (no agora.css on /replays) ── */
 .dr-loading-page {
   min-height: 70vh;
@@ -417,14 +472,18 @@
 .dr-skel-metaline { height: 22px; width: min(45%, 300px); margin-bottom: 14px; }
 .dr-skel-people { display: flex; gap: 8px; }
 .dr-skel-chip { width: 112px; height: 34px; border-radius: 999px; }
+/* The player's stand-in shimmers like the lines around it (it takes
+   .dr-skel-block too): with no rim, plain black would be no stand-in. */
 .dr-skel-player {
   aspect-ratio: 16 / 9;
-  border-radius: 14px;
-  border: 0.5px solid #2c2c34;
-  background: #000;
+  border-radius: 16px;
 }
-.dr-skel-panel { border-radius: 14px; min-height: 240px; }
-@media (max-width: 999px) { .dr-skel-panel { display: none; } }
+/* What to watch next, and the comments' heading and box. */
+.dr-skel-heading { height: 18px; width: 160px; }
+.dr-skel-thumb { aspect-ratio: 16 / 9; border-radius: 10px; }
+.dr-skel-title { height: 15px; width: 88%; margin-top: 10px; }
+.dr-skel-sub { height: 12px; width: 55%; margin-top: 8px; }
+.dr-skel-composer { height: 38px; margin-top: 12px; border-radius: 10px; }
 @keyframes dr-shimmer { to { background-position: -200% 0; } }
 
 /* ── "More replays" recommendation rail ── */
@@ -432,7 +491,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 14px;
-  padding-top: 12px; /* .dr-section already carries side padding */
+  padding-top: 12px;
 }
 .dr-more-card {
   text-decoration: none;
@@ -503,7 +562,7 @@
   /* Under the video: the title, its meta line and its row. */
   --dr-under: 176px;
   /* Above it: the site's bar and the gap under it. */
-  --dr-top: calc(var(--nav-height, 60px) + var(--page-gap-top, 12px));
+  --dr-top: calc(var(--nav-height, 60px) + var(--page-top, 28px));
   --dr-player-max-h: max(280px, calc(100vh - var(--dr-top) - var(--dr-under)));
   /* The tallest the picture itself may be: the screen under the site's bar. */
   --dr-player-fit-h: max(280px, calc(100vh - var(--dr-top) - 16px));
@@ -519,14 +578,16 @@
 }
 .dr-stage { grid-area: player; min-width: 0; }
 .dr-head { grid-area: head; }
-.dr-discussion { grid-area: disc; margin-top: 0; }
+.dr-discussion { grid-area: disc; min-width: 0; }
 /* One column: the transcript under the title, what's next at the end. */
 .dr-side { display: contents; }
 .dr-side .dr-panel { grid-area: transcript; }
 .dr-side .dr-more { grid-area: more; margin-top: 0; }
-.dr-side .dr-skel-panel { grid-area: transcript; }
 /* No recording: the note needs no 16:9 picture's worth of room. */
+/* The box only as tall as its words, the words filling it (a picture
+   behind them showed as a strip along the bottom). */
 .dr-player:has(.dr-player-empty) { aspect-ratio: auto; min-height: 200px; }
+.dr-player-empty { min-height: 200px; }
 
 @media (min-width: 1000px) {
   /* The video takes the width the side column leaves, up to as wide as
@@ -588,22 +649,12 @@
     gap: 18px;
     padding-top: 12px;
   }
-  .dr-side .dr-more-thumb { border-radius: 12px; }
+  .dr-side .dr-more-thumb,
+  .dr-side .dr-skel-thumb { border-radius: 12px; }
   .dr-side .dr-more-motion { margin-top: 9px; font-size: 14px; font-weight: 600; line-height: 1.35; }
   .dr-side .dr-more-meta { margin-top: 3px; font-size: 12px; }
 }
 
-/* What to watch next floats on the page, with no box of its own around
-   it — just its heading and the cards. */
-.dr-section.dr-more {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-@media (max-width: 639px) {
-  html .dr-section.dr-more { padding: 0 !important; border-radius: 0 !important; }
-}
 
 /* The theater button only where there is a page to lay out around it. */
 @media (max-width: 999px) {
@@ -621,3 +672,20 @@
   .dr-byline { gap: 10px; }
   .dr-actions { margin-left: 0; }
 }
+
+/* The host's recording before it's posted: a line above the title saying
+   who can see it, and the way to put it up (RecordingPostScreen). */
+.dr-unposted {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 8px 8px 14px;
+  border: var(--edge-strong);
+  border-radius: 12px;
+  background: #000;
+  color: #c9c9d2;
+  font-size: 13px;
+}
+.dr-unposted > span { flex: 1; min-width: 0; }
+.dr-unposted .dr-btn { padding: 6px 14px; font-size: 12.5px; }

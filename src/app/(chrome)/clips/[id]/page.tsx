@@ -42,6 +42,7 @@ interface ClipRow {
   uploader: { username: string; display_name: string | null; avatar_url: string | null } | null;
   room: {
     id: string; motion: string; recording_url: string | null; status: string; topic_key: string | null;
+    recording_visibility?: string | null;
     host: Host | null;
   } | null;
 }
@@ -59,7 +60,7 @@ type HostCard = {
 const CLIP_SELECT =
   "id, title, duration_seconds, start_seconds, end_seconds, room_id, uploader_id, view_count, created_at, " +
   "uploader:users!clips_uploader_id_fkey(username, display_name, avatar_url), " +
-  "room:debate_rooms(id, motion, recording_url, status, topic_key, host:users!debate_rooms_host_id_fkey(id, username, display_name, avatar_url, verified))";
+  "room:debate_rooms(id, motion, recording_url, recording_visibility, status, topic_key, host:users!debate_rooms_host_id_fkey(id, username, display_name, avatar_url, verified))";
 
 const MORE_SELECT =
   "id, title, duration_seconds, view_count, thumb_gradient, room_id, " +
@@ -187,7 +188,10 @@ export default function ClipPage({ params }: { params: Promise<{ id: string }> }
     if (!clip || clip.start_seconds === null || clip.end_seconds === null) return null;
     return { start: clip.start_seconds, end: clip.end_seconds };
   }, [clip]);
-  const src = clip?.room?.recording_url ?? null;
+  /* A recording its host hasn't posted (or keeps private) plays for them
+     alone, its clips too. */
+  const shared = (clip?.room?.recording_visibility ?? "posted") === "posted" || (!!viewerId && clip?.room?.host?.id === viewerId);
+  const src = shared ? clip?.room?.recording_url ?? null : null;
 
   const copyLink = useCallback(() => {
     navigator.clipboard.writeText(window.location.origin + `/clips/${id}`).then(() => {
@@ -227,7 +231,7 @@ export default function ClipPage({ params }: { params: Promise<{ id: string }> }
   const topic = clip?.room?.topic_key ? TOPICS.find((t) => t.key === clip.room?.topic_key) ?? null : null;
   const live = clip?.room?.status === "live";
   const fullVideo = clip?.room
-    ? live ? roomPath(clip.room) : clip.room.recording_url ? replayPath(clip.room) : null
+    ? live ? roomPath(clip.room) : src ? replayPath(clip.room) : null
     : null;
   const isSelf = !!host && !!viewerId && host.id === viewerId;
   const hostName = host ? host.display_name?.trim() || host.username : null;

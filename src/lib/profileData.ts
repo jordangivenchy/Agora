@@ -44,6 +44,9 @@ export type DebateRow = {
   replay_views?: number | null;
   thumbnail_url?: string | null;
   recording_url?: string | null;
+  /** 'pending' or 'private': the host hasn't posted the recording, and
+      recording_url is only there for the host. */
+  recording_visibility?: string | null;
   role: string;
   /** For rooms this user debated in (not hosted): who hosted them. */
   host_username?: string | null;
@@ -71,24 +74,30 @@ export async function fetchProfile(supabase: SupabaseClient, rawUsername: string
 }
 
 /* Rooms this user hosted or debated in, newest first, with the hosts
-   of the debated-in ones named so a row can say "hosted by @x". */
+   of the debated-in ones named so a row can say "hosted by @x". A
+   recording the host hasn't posted is theirs alone: anyone else gets the
+   room without it (as get_profile_page does). */
 export async function fetchDebates(supabase: SupabaseClient, uid: string): Promise<DebateRow[]> {
-  const [{ data: parts }, { data: hosted }] = await Promise.all([
+  const [{ data: parts }, { data: hosted }, { data: claims }] = await Promise.all([
     supabase
       .from("debate_participants")
-      .select("role, room:debate_rooms(id, motion, topic_key, status, created_at, scheduled_start, viewer_count, replay_views, thumbnail_url, recording_url, host_id)")
+      .select("role, room:debate_rooms(id, motion, topic_key, status, created_at, scheduled_start, viewer_count, replay_views, thumbnail_url, recording_url, recording_visibility, host_id)")
       .eq("user_id", uid)
       .eq("role", "debater"),
     supabase
       .from("debate_rooms")
-      .select("id, motion, topic_key, status, created_at, scheduled_start, viewer_count, replay_views, thumbnail_url, recording_url")
+      .select("id, motion, topic_key, status, created_at, scheduled_start, viewer_count, replay_views, thumbnail_url, recording_url, recording_visibility, host_id")
       .eq("host_id", uid)
       .order("created_at", { ascending: false })
       .limit(40),
+    supabase.auth.getClaims(),
   ]);
+  const viewerId = claims?.claims.sub ?? null;
+  const shown = <T extends { recording_url?: string | null; recording_visibility?: string | null; host_id?: string | null }>(r: T): T =>
+    r.recording_url && (r.recording_visibility ?? "posted") !== "posted" && r.host_id !== viewerId ? { ...r, recording_url: null } : r;
   const seen = new Map<string, DebateRow>();
   for (const r of (hosted ?? []) as Omit<DebateRow, "role">[]) {
-    seen.set(r.id, { ...r, role: "host" });
+    seen.set(r.id, { ...shown(r), role: "host" });
   }
   const hostIds = new Set<string>();
   for (const p of (parts ?? []) as unknown as {
@@ -96,7 +105,7 @@ export async function fetchDebates(supabase: SupabaseClient, uid: string): Promi
     room: (Omit<DebateRow, "role"> & { host_id: string | null }) | null;
   }[]) {
     if (p.room && !seen.has(p.room.id)) {
-      seen.set(p.room.id, { ...p.room, role: "debater" });
+      seen.set(p.room.id, { ...shown(p.room), role: "debater" });
       if (p.room.host_id) hostIds.add(p.room.host_id);
     }
   }

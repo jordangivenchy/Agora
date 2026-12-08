@@ -84,7 +84,7 @@ as $function$
       and (r.community_id is null or r.community_id not in (select cid from blocked_comms))
       and (
         (r.status in ('live', 'scheduled', 'created') and p_before is null)
-        or (r.status = 'ended' and r.recording_url is not null
+        or (r.status = 'ended' and r.recording_url is not null and r.recording_visibility = 'posted'
             and (p_before is null or coalesce(r.ended_at, r.created_at) < p_before))
       )
   ),

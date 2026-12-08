@@ -15,7 +15,7 @@ import { createClient } from "@/lib/supabase-browser";
 import { parseRoomParam, userPath } from "@/lib/urls";
 import UserAvatar from "@/components/UserAvatar";
 import { displayName } from "@/lib/names";
-import type { DebateRoom } from "@/types/database";
+import type { DebateRoom, RoomFraming } from "@/types/database";
 import { TOPICS } from "@/types/database";
 import LoadingScreen from "@/components/LoadingScreen";
 import RouteLoading from "@/components/RouteLoading";
@@ -36,6 +36,7 @@ import { CallGallery, CallMultiSpeaker, type LayoutTile } from "@/components/ago
 import HostControls from "@/components/agora/HostControls";
 import { HlsBroadcastSurface, turnSoundOn, useBroadcastSound } from "@/components/agora/HlsPlayer";
 import DebateReplay from "@/components/agora/DebateReplay";
+import RecordingPostScreen from "@/components/agora/RecordingPostScreen";
 import SiteChrome from "@/components/SiteChrome";
 import { roomPath } from "@/lib/urls";
 import InvitePrompt from "@/components/agora/InvitePrompt";
@@ -2445,15 +2446,51 @@ function AgoraRoom({ roomId }: { roomId: string }) {
           />
         )}
 
-        {/* ── Stage closed: everyone gets walked out ── */}
-        {room?.status === "ended" && !broadcast && (
+        {/* ── Stage closed: everyone gets walked out. The host with a
+              recording decides what happens to it first: post it (a
+              title, a description, a trim), keep it, or decide later;
+              until it's posted nobody else sees it. ── */}
+        {room?.status === "ended" && !broadcast && room.host_id === currentUser?.id && room.recording_url ? (
+          <RecordingPostScreen
+            room={room}
+            about={room.framing?.about ?? ""}
+            from="ended"
+            onSaved={(r) =>
+              setRoom((cur) =>
+                cur
+                  ? {
+                      ...cur,
+                      motion: r.motion,
+                      framing: { ...(cur.framing ?? {}), about: r.about } satisfies RoomFraming,
+                      recording_visibility: r.visibility,
+                      recording_trim_start: r.trim_start,
+                      recording_trim_end: r.trim_end,
+                    }
+                  : cur
+              )
+            }
+            onView={() => {
+              vacateSeat();
+              window.history.replaceState(null, "", roomPath({ id: room.id, motion: room.motion }));
+              setShowReplay(true);
+            }}
+            onClose={() => {
+              vacateSeat();
+              slot.leave("/");
+            }}
+          />
+        ) : room?.status === "ended" && !broadcast && (
           <div className="ag-ended-card" role="dialog" aria-label="Discussion ended">
             <h2>Discussion ended</h2>
             <p>
-              The host closed the stage.
-              {room.recording_url
-                ? " The recording will be available shortly — it finalizes a few seconds after the stream stops."
-                : " The transcript and discussion are open now."}
+              {room.host_id === currentUser?.id ? "You closed the stage." : "The host closed the stage."}
+              {!room.recording_url
+                ? room.host_id === currentUser?.id
+                  ? " It wasn't recorded, so there's no recording to post. The transcript and discussion are open now."
+                  : " The transcript and discussion are open now."
+                : room.recording_visibility === "posted"
+                  ? " The recording will be available shortly — it finalizes a few seconds after the stream stops."
+                  : " The host hasn't posted the recording yet. The discussion is open now."}
             </p>
             <div className="ag-ended-actions">
               <button
@@ -2464,7 +2501,9 @@ function AgoraRoom({ roomId }: { roomId: string }) {
                   setShowReplay(true);
                 }}
               >
-                {room.recording_url ? "Watch the discussion" : "Transcript & discussion"}
+                {!room.recording_url
+                  ? "Transcript & discussion"
+                  : room.recording_visibility === "posted" ? "Watch the discussion" : "Go to the discussion"}
               </button>
               <button
                 className="ag-invite-decline"
@@ -2590,9 +2629,10 @@ function AgoraRoom({ roomId }: { roomId: string }) {
                   disabled={closingStage}
                   onClick={async () => {
                     setClosingStage(true);
+                    const endedAt = new Date().toISOString();
                     await supabase
                       .from("debate_rooms")
-                      .update({ status: "ended", ended_at: new Date().toISOString() })
+                      .update({ status: "ended", ended_at: endedAt })
                       .eq("id", roomId);
                     /* Stop whatever is still filming with the stage — an egress
                        left running films a black page and bills LiveKit minutes. */
@@ -2601,7 +2641,13 @@ function AgoraRoom({ roomId }: { roomId: string }) {
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ roomId, action: "stop_all" }),
                     }).catch(() => {});
-                    slot.leave("/");
+                    /* The room ends here too, without waiting for realtime:
+                       that hangs the call up and puts the host in front of
+                       "Room ended — post the recording?" (Jordan,
+                       2026-12-08), rather than sending them home. */
+                    setRoom((r) => (r ? { ...r, status: "ended", ended_at: endedAt } : r));
+                    vacateSeat();
+                    if (room) window.history.replaceState(null, "", roomPath({ id: room.id, motion: room.motion }));
                   }}
                 >
                   {closingStage ? "Closing…" : "Close stage"}

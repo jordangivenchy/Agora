@@ -2,7 +2,8 @@
    twelve newest rooms. Now rooms live this minute lead, the most watched
    first; then rooms open to join, newest first; then past discussions by
    how watched they are for their age — a recording's views count less
-   with every few days it has been up. Pure; TrendingPage draws it. */
+   with every few days it has been up. Pure; the feed's Popular filter
+   draws it (components/feed/TrendingDiscussions). */
 
 export interface TrendingRoom {
   status: string;

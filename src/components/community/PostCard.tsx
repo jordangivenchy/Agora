@@ -23,6 +23,9 @@ import { clipIdInBody, stripClipLink } from "./ClipEmbed";
 import { openImage } from "@/lib/lightbox";
 import PostTopicQueue from "./PostTopicQueue";
 import VerifiedMark from "@/components/VerifiedMark";
+import { largeGif } from "@/lib/giphy";
+import { pathFor } from "@/lib/routes";
+import "./post-list.css";
 
 export type PostRow = {
   id: string;
@@ -87,7 +90,7 @@ export const authorLabel = (_dn: string | null, username: string) => `@${usernam
    A tinted pill behind nine-point type was the one thing on the card
    that looked like a sticker. */
 export const badgeStyle = (color: string): React.CSSProperties => ({
-  color, fontSize: 9, fontWeight: 800, letterSpacing: "0.09em", lineHeight: 1,
+  color, fontSize: 10.5, fontWeight: 800, letterSpacing: "0.06em", lineHeight: 1,
   display: "inline-flex", alignItems: "center", gap: 3, whiteSpace: "nowrap",
 });
 
@@ -111,7 +114,7 @@ export function TagChip({ name, color, small }: { name: string; color: string | 
     <span
       className="rounded-full inline-flex items-center"
       style={{
-        fontSize: small ? 9.5 : 10.5,
+        fontSize: small ? 11 : 11.5,
         padding: small ? "1px 7px 1px 6px" : "2px 9px 2px 7px",
         gap: 5,
         background: "#000",
@@ -173,6 +176,38 @@ export function VoteBox<P extends Pick<PostRow, "score" | "my_vote">>({
   );
 }
 
+/* The feed's votes: one line in the action row, Twitter-style, instead
+   of a column down the card's left side (Jordan, 2026-12-08). */
+export function InlineVotes<P extends Pick<PostRow, "score" | "my_vote">>({
+  post, onVote,
+}: {
+  post: P;
+  onVote: (p: P, v: number) => void;
+}) {
+  const btn: React.CSSProperties = { lineHeight: 1, padding: 4, minWidth: 28, minHeight: 28, borderRadius: 8 };
+  return (
+    <span className="inline-flex items-center vote-inline" style={{ gap: 1 }}>
+      <button
+        onClick={(e) => { e.stopPropagation(); onVote(post, post.my_vote === 1 ? 0 : 1); }}
+        className="cursor-pointer bg-transparent border-none inline-flex items-center justify-center"
+        style={{ ...btn, color: post.my_vote === 1 ? "#e2b96b" : "rgba(238,238,245,0.5)" }}
+        aria-label="Upvote"
+      >
+        <Icon name="chevron-up" size={17} />
+      </button>
+      <span style={{ color: "#eeeef5", fontSize: 12.5, fontWeight: 600, minWidth: 10, textAlign: "center" }}>{post.score}</span>
+      <button
+        onClick={(e) => { e.stopPropagation(); onVote(post, post.my_vote === -1 ? 0 : -1); }}
+        className="cursor-pointer bg-transparent border-none inline-flex items-center justify-center"
+        style={{ ...btn, color: post.my_vote === -1 ? "#64B5F6" : "rgba(238,238,245,0.5)" }}
+        aria-label="Downvote"
+      >
+        <Icon name="chevron-down" size={17} />
+      </button>
+    </span>
+  );
+}
+
 /* Default repost embed — read-only; pages that can navigate to the
    original pass their own `embed`. */
 export function RepostEmbed({ post: p, onOpenOriginal }: { post: PostRow; onOpenOriginal?: (id: string) => void }) {
@@ -197,16 +232,16 @@ export function RepostEmbed({ post: p, onOpenOriginal }: { post: PostRow; onOpen
         if (p.repost_of) onOpenOriginal?.(p.repost_of);
       }}
     >
-      <p className="m-0 text-[10px] inline-flex items-center gap-1" style={{ color: "rgba(238,238,245,0.5)" }}>
-        <Icon name="repeat" size={11} /> from <span style={{ color: "#e2b96b" }}>{p.orig_community_name ?? "a community"}</span>
+      <p className="m-0 text-[11.5px] inline-flex items-center gap-1 flex-wrap" style={{ color: "rgba(238,238,245,0.55)" }}>
+        <Icon name="repeat" size={12} /> from <span style={{ color: "#e2b96b" }}>{p.orig_community_name ?? "a community"}</span>
         {p.orig_author_username && <> · {authorLabel(p.orig_author_display_name, p.orig_author_username)}<VerifiedMark username={p.orig_author_username} spaced={false} /></>}
       </p>
-      <p className="m-0 text-[12.5px] font-medium" style={{ color: "rgba(238,238,245,0.88)", marginTop: 5 }}>
+      <p className="m-0 text-[13px] font-medium" style={{ color: "rgba(238,238,245,0.88)", marginTop: 5 }}>
         <RichText text={p.orig_title ?? ""} inline />
       </p>
       {stripClipLink(p.orig_body) && (
-        <div className="text-[11.5px]" style={{
-          color: "rgba(238,238,245,0.55)", marginTop: 4, lineHeight: 1.5,
+        <div className="text-[12px]" style={{
+          color: "rgba(238,238,245,0.6)", marginTop: 4, lineHeight: 1.5,
           display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden",
         }}>
           <RichText text={stripClipLink(p.orig_body)} />
@@ -214,9 +249,9 @@ export function RepostEmbed({ post: p, onOpenOriginal }: { post: PostRow; onOpen
       )}
       <ClipChip clipId={clipIdInBody(p.orig_body)} small />
       {p.orig_image_url && (
-        <button type="button" onClick={(e) => { e.stopPropagation(); if (p.orig_image_url) openImage(p.orig_image_url); }} aria-label="Open image" style={{ display: "block", padding: 0, border: "none", background: "none", cursor: "zoom-in", marginTop: 6, maxWidth: "100%" }}>
+        <button type="button" onClick={(e) => { e.stopPropagation(); if (p.orig_image_url) openImage(p.orig_image_url); }} style={{ display: "block", padding: 0, border: "none", background: "none", cursor: "zoom-in", marginTop: 6, maxWidth: "100%" }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={p.orig_image_url} alt="" className="rounded-lg"
+          <img src={p.orig_image_url} alt={pictureAlt(p.orig_title)} className="rounded-lg"
             style={{ maxHeight: 160, maxWidth: "100%", objectFit: "cover", display: "block" }} />
         </button>
       )}
@@ -247,6 +282,12 @@ interface PostCardProps<P extends PostRow> {
   communityArt?: { name: string; color?: string | null; avatarUrl?: string | null };
   compact?: boolean;
   className?: string;
+  /** "feed": the home feed's Twitter-style card — the mark (36px) beside
+      the text, votes in the action row, a wide image. "board" (default):
+      the Communities card, votes in a column on the left. */
+  layout?: "board" | "feed";
+  /** Replaces the community tile, e.g. the author's photo on a profile post. */
+  mark?: ReactNode;
 }
 
 /* The board's mark: 30px, softly rounded, image or initial on the board's colour. */
@@ -269,9 +310,32 @@ export function CommunityTile({ name, color, avatarUrl, size = 30 }: { name: str
   );
 }
 
+/* The feed layout's sizes: the photo or tile beside a post (the feed and
+   profiles pass their own photo at this size), and how tall its picture
+   may be. */
+export const FEED_MARK = 32;
+const FEED_IMAGE_MAX = 440;
+
+/* A post's picture, described by the post's title: there's no field for
+   a description of its own yet. */
+export function pictureAlt(title: string | null | undefined): string {
+  const t = (title ?? "").trim();
+  return t ? `Picture for “${t}”` : "Picture in a post";
+}
+
+/* A click inside one of the card's own links or buttons isn't a click on
+   the card. */
+function onControl(e: React.MouseEvent): boolean {
+  const hit = (e.target as HTMLElement).closest("a, button, input, textarea, select, [role='button']");
+  return !!hit && hit !== e.currentTarget && !hit.classList.contains("post-open-link");
+}
+
 export default function PostCard<P extends PostRow>({
   post: p, onOpen, onVote, showCommunity, onOpenCommunity, author, actions, embed, reason, communityArt, compact, className, onLongPress,
+  layout = "board", mark,
 }: PostCardProps<P>) {
+  const feed = layout === "feed";
+  const hasMark = !!mark || !!communityArt;
   /* Touch/pen only — the helper ignores mouse pointers. The click the
      browser synthesises after a press is swallowed. The handler rides in
      with the press itself, so it is the one current when the finger
@@ -279,13 +343,25 @@ export default function PostCard<P extends PostRow>({
   const [press] = useState(() =>
     createLongPress<{ post: P; fire: (post: P) => void }>(({ post, fire }) => fire(post))
   );
+  /* The post's address, so it behaves as a link: Tab reaches it, and
+     Ctrl/⌘-click or a middle click opens it in a new tab. */
+  const href = pathFor.post(p.id);
   return (
     <div
-      className={`cm-card ${compact ? "p-3" : "p-4"} mb-3 flex flex-col cursor-pointer${className ? ` ${className}` : ""}`}
+      className={`cm-card relative ${compact || feed ? "p-3" : "p-4"} ${feed ? "mb-2.5" : "mb-3"} flex flex-col cursor-pointer${className ? ` ${className}` : ""}`}
       style={postCardStyle}
       onClick={(e) => {
         if (press.consumeClick()) { e.preventDefault(); return; }
+        if ((e.ctrlKey || e.metaKey || e.shiftKey) && !onControl(e)) {
+          window.open(href, "_blank", "noopener");
+          return;
+        }
         onOpen(p);
+      }}
+      onAuxClick={(e) => {
+        if (e.button !== 1 || onControl(e)) return;
+        e.preventDefault();
+        window.open(href, "_blank", "noopener");
       }}
       onPointerDown={onLongPress ? (e) => press.onPointerDown(e, { post: p, fire: onLongPress }) : undefined}
       onPointerMove={onLongPress ? press.onPointerMove : undefined}
@@ -293,10 +369,33 @@ export default function PostCard<P extends PostRow>({
       onPointerCancel={onLongPress ? press.onPointerCancel : undefined}
       onContextMenu={onLongPress ? (e) => { if (press.lastPointerType() !== "mouse") e.preventDefault(); } : undefined}
     >
+      {/* Covers the card for keyboards and screen readers; the mouse passes
+          through it to the card and the buttons inside (post-list.css). */}
+      <a
+        href={href}
+        className="post-open-link"
+        aria-label={(p.title ?? "").trim() || "Open post"}
+        onClick={(e) => {
+          if (e.ctrlKey || e.metaKey || e.shiftKey) { e.stopPropagation(); return; }
+          e.preventDefault();
+          e.stopPropagation();
+          onOpen(p);
+        }}
+      />
       {/* The "why it's here" caption runs across the top; below it the row:
           votes (the score centred on the community tile), the tile level
           with the community name, then the text. */}
-      {reason && (
+      {reason && feed && (
+        <p className="m-0 flex items-center" style={{ gap: 12, marginBottom: 6, fontSize: 12, lineHeight: "16px", color: "rgba(238,238,245,0.55)" }}>
+          {hasMark && (
+            <span aria-hidden="true" style={{ width: FEED_MARK, flexShrink: 0, display: "inline-flex", justifyContent: "flex-end", lineHeight: 0 }}>
+              <Icon name="sparkles" size={12} />
+            </span>
+          )}
+          <span className="min-w-0">{reason}</span>
+        </p>
+      )}
+      {reason && !feed && (
         <div style={{ display: "flex", alignItems: "center", marginBottom: 12 }}>
           {/* A blank exactly as wide as the vote column plus the row gap
               puts the first letter on the tile's left edge; the sparkle
@@ -318,7 +417,7 @@ export default function PostCard<P extends PostRow>({
               <Icon name="sparkles" size={11} />
             </span>
           )}
-          <p style={{ margin: 0, minWidth: 0, fontSize: 10.5, lineHeight: "16px", color: "rgba(238,238,245,0.5)" }}>
+          <p style={{ margin: 0, minWidth: 0, fontSize: 12, lineHeight: "16px", color: "rgba(238,238,245,0.55)" }}>
             {reason}
           </p>
         </div>
@@ -326,7 +425,7 @@ export default function PostCard<P extends PostRow>({
       <div className="flex gap-3 cm-card-row">
       {/* With a caption above, the score sits level with the tile; without
           one the column is centred in the card. */}
-      {onVote && (
+      {onVote && !feed && (
         <VoteBox
           post={p}
           onVote={onVote}
@@ -334,17 +433,19 @@ export default function PostCard<P extends PostRow>({
           selfCenter={!reason}
         />
       )}
-      {communityArt && (
+      {mark ? (
+        <span className="shrink-0" style={{ marginTop: 1, lineHeight: 0 }}>{mark}</span>
+      ) : communityArt && (
         <span
           className="shrink-0"
-          style={{ marginTop: 2, cursor: onOpenCommunity ? "pointer" : undefined }}
+          style={{ marginTop: feed ? 1 : 2, cursor: onOpenCommunity ? "pointer" : undefined }}
           onClick={(e) => { if (!onOpenCommunity) return; e.stopPropagation(); onOpenCommunity(p.community_id); }}
         >
-          <CommunityTile name={communityArt.name} color={communityArt.color} avatarUrl={communityArt.avatarUrl} />
+          <CommunityTile name={communityArt.name} color={communityArt.color} avatarUrl={communityArt.avatarUrl} size={feed ? FEED_MARK : 30} />
         </span>
       )}
       <div className="flex-1 min-w-0">
-        <p className="m-0 text-[10.5px] flex items-center gap-1.5 flex-wrap" style={{ color: "rgba(238,238,245,0.5)" }}>
+        <p className={`m-0 ${feed ? "text-[12.5px]" : "text-[12px]"} flex items-center gap-1.5 flex-wrap`} style={{ color: "rgba(238,238,245,0.55)" }}>
           <span className="inline-flex items-center gap-1">
             {showCommunity && (
               <>
@@ -369,37 +470,61 @@ export default function PostCard<P extends PostRow>({
           {p.pinned_at && <PinnedBadge />}
           {p.tag_name && <TagChip name={p.tag_name} color={p.tag_color} small />}
         </p>
-        <p className="m-0 mt-0.5 text-[14px] font-medium" style={{ color: "#eeeef5" }}>
+        <p className="m-0 mt-0.5 text-[15px] font-semibold leading-snug" style={{ color: "#eeeef5" }}>
           <RichText text={p.title} inline />
         </p>
         {stripClipLink(p.body) && (
-          <div className="mt-1 text-[12px] leading-relaxed" style={{
-            color: "rgba(238,238,245,0.55)",
+          <div className={`mt-1 ${feed ? "text-[13.5px]" : "text-[13px]"} leading-relaxed`} style={{
+            color: "rgba(238,238,245,0.68)",
             display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden",
           }}>
             <RichText text={stripClipLink(p.body)} />
           </div>
         )}
         <ClipChip clipId={clipIdInBody(p.body)} small={compact} />
-        {p.image_url && (
-          <button type="button" onClick={(e) => { e.stopPropagation(); if (p.image_url) openImage(p.image_url); }} aria-label="Open image" style={{ display: "block", padding: 0, border: "none", background: "none", cursor: "zoom-in", marginTop: 6, maxWidth: "100%" }}>
+        {p.image_url && (feed ? (
+          /* In the feed's narrow column (Jordan, 2026-12-08: narrow, and
+             "let them take more vertical space"), a picture is the text's
+             width in its own shape, as on Twitter, up to FEED_IMAGE_MAX
+             tall; past that it's cropped, leaning to the upper part where
+             faces usually are. A click opens it whole. */
+          <button type="button" onClick={(e) => { e.stopPropagation(); if (p.image_url) openImage(largeGif(p.image_url)); }}
+            style={{ display: "block", width: "100%", padding: 0, border: "none", background: "none", cursor: "zoom-in", marginTop: 8 }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={p.image_url} alt="" className="rounded-lg"
+            <img src={largeGif(p.image_url)} alt={pictureAlt(p.title)} className="rounded-xl"
+              onError={(e) => { if (p.image_url && e.currentTarget.src !== p.image_url) e.currentTarget.src = p.image_url; }}
+              style={{ width: "100%", height: "auto", maxHeight: FEED_IMAGE_MAX, objectFit: "cover", objectPosition: "50% 30%", display: "block", border: "var(--edge)" }} />
+          </button>
+        ) : (
+          <button type="button" onClick={(e) => { e.stopPropagation(); if (p.image_url) openImage(p.image_url); }} style={{ display: "block", padding: 0, border: "none", background: "none", cursor: "zoom-in", marginTop: 6, maxWidth: "100%" }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={p.image_url} alt={pictureAlt(p.title)} className="rounded-lg"
               style={{ maxHeight: compact ? 160 : 220, maxWidth: "100%", objectFit: "cover", display: "block" }} />
           </button>
-        )}
+        ))}
         <PostTopicQueue postId={p.id} compact />
         {embed !== undefined ? embed : <RepostEmbed post={p} />}
         {/* The actions row hangs its leading icon (14px + 4px gap) into the
             column gap, so the comment count starts on the title's first
             letter — the same treatment as the caption's sparkle. */}
-        <div className="m-0 text-[11px]" style={{ color: "#c9c9d2", marginTop: compact ? 10 : 16, marginLeft: communityArt ? -18 : 0 }}>
+        {feed ? (
+          <div className="flex items-center" style={{ gap: 14, marginTop: 6, marginLeft: onVote ? -6 : 0, color: "#c9c9d2", fontSize: 12.5 }}>
+            {onVote && <InlineVotes post={p} onVote={onVote} />}
+            <span className="inline-flex items-center gap-1.5" title={`${p.comment_count} comment${p.comment_count === 1 ? "" : "s"}`}>
+              <Icon name="message-circle" size={15} /> {p.comment_count}
+            </span>
+            {/* In the feed, `actions` (share, edit) follow the comment count. */}
+            {actions}
+          </div>
+        ) : (
+        <div className="m-0 text-[12.5px]" style={{ color: "#c9c9d2", marginTop: compact ? 10 : 14, marginLeft: communityArt ? -18 : 0 }}>
           {actions ?? (
             <span className="text-[12px] inline-flex items-center gap-1" style={{ color: "#c9c9d2" }}>
               <Icon name="message-circle" size={14} /> {p.comment_count} comment{p.comment_count === 1 ? "" : "s"}
             </span>
           )}
         </div>
+        )}
       </div>
       </div>
     </div>

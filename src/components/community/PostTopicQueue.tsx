@@ -52,13 +52,13 @@ export default function PostTopicQueue({ postId, compact }: { postId: string; co
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 10.5, fontWeight: 800, letterSpacing: "0.06em", color: "#ffb700", flexShrink: 0 }}>
-          <Icon name="swords" size={12} /> QUEUE A CONVERSATION
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 700, color: "#ffb700", flexShrink: 0 }}>
+          <Icon name="swords" size={13} /> Queue a conversation
         </span>
         {field && (
-          <span style={{ fontSize: 10.5, fontWeight: 600, color: field.color, flexShrink: 0 }}>{field.label}</span>
+          <span style={{ fontSize: 12, fontWeight: 600, color: field.color, flexShrink: 0 }}>{field.label}</span>
         )}
-        <span style={{ marginLeft: "auto", fontSize: 11, color: "rgba(238,238,245,0.5)", whiteSpace: "nowrap" }}>
+        <span style={{ marginLeft: "auto", fontSize: 12, color: "rgba(238,238,245,0.55)", whiteSpace: "nowrap" }}>
           {inLine
             ? "In line"
             : waiting > 0

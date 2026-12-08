@@ -149,7 +149,7 @@ export async function POST(request: NextRequest) {
             .order("scheduled_start", { ascending: true }).limit(5),
           admin.from("debate_rooms").select("id", { count: "exact", head: true })
             .in("host_id", followed).eq("is_private", false)
-            .not("recording_url", "is", null).gt("recording_ended_at", weekAgo),
+            .not("recording_url", "is", null).eq("recording_visibility", "posted").gt("recording_ended_at", weekAgo),
         ]);
         type RoomRow = { id: string; motion: string; scheduled_start: string; host: { username: string; display_name: string | null } | null };
         upcoming = ((rooms ?? []) as unknown as RoomRow[]).map((r) => ({

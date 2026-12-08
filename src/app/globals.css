@@ -41,10 +41,16 @@
   --border: rgba(255,255,255,0.08);
   --border-hover: rgba(255,255,255,0.16);
   --nav-height: 60px;
-  /* The gap under the bar that nothing enters: every page starts at its
-     far edge, and whatever scrolls up disappears there (.site-chrome
-     .nav::after) — never against the search bar. 8px on phones. */
+  /* The gap under the bar that nothing enters, with a line at its far
+     edge (.site-chrome .nav::after): whatever scrolls up disappears
+     there, never against the search bar. 8px on phones. */
   --page-gap-top: 12px;
+  /* Room between that line and a page's first content (Jordan,
+     2026-12-08: the line came in, and pages sat right against it).
+     --page-top is where every page's content starts, from the bar's
+     foot; the sidebar alone hangs straight from the line. */
+  --below-line: 16px;
+  --page-top: calc(var(--page-gap-top, 12px) + var(--below-line, 16px));
   --sidebar-width: 230px;
 
   /* Glass system */
@@ -1772,45 +1778,20 @@ html.reduce-motion .nav-sparkle {
    now, with everything else. */
 .site-chrome .nav::after {
   height: var(--page-gap-top, 12px);
+  /* A line where the bar ends and the pages begin (Jordan, 2026-12-08),
+     at the far edge of the gap: the sidebar hangs from it, and what
+     scrolls up disappears under it. */
+  border-bottom: var(--edge);
 }
-/* The scroll edge has corners, like the sidebar beside it: where the
-   content column starts (the rail, then 36px: the pages' shared gutter)
-   and where it ends (24px from the right), a quarter-round of the bar's
-   black just under the gap, so what scrolls up passes under a rounded
-   edge instead of a flat cut beside the sidebar's rounded top. At rest
-   nothing shows — every page's corners there are at least this round.
-   Desktop only; phones have no rail and pages run edge to edge. */
-@media (min-width: 640px) {
-  .site-chrome .nav::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: calc(100% + var(--page-gap-top, 12px));
-    height: 16px;
-    background:
-      radial-gradient(circle at 100% 100%, rgba(0, 0, 0, 0) 15.5px, #000 16px) left calc(var(--sidebar-width, 64px) + 36px) top 0 / 16px 16px no-repeat,
-      radial-gradient(circle at 0 100%, rgba(0, 0, 0, 0) 15.5px, #000 16px) right 24px top 0 / 16px 16px no-repeat;
-    z-index: -1;
-    pointer-events: none;
-  }
-}
-/* The rail's width isn't inherited (a registered property), so the corner
-   takes it the way the pages do — and slides with them as the rail opens. */
-:root:has(#sidebar) .site-chrome .nav::before {
-  --sidebar-width: 64px;
-  transition: --sidebar-width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
-}
-:root:has(#sidebar:hover) .site-chrome .nav::before,
-:root:has(#sidebar :focus-visible) .site-chrome .nav::before,
-:root:has(#sidebar.friends-overlay-open) .site-chrome .nav::before { --sidebar-width: 240px; }
-:root:has(#sidebar:hover) .site-chrome .nav::before { transition-delay: 140ms; }
+/* The scroll edge used to have rounded corners, matching the sidebar's
+   rounded top. Both are square now, under the line above. */
 
 /* The tabs that scroll in their own box (Feed, Trending, Communities,
-   News): the box starts on the same line with its content right at its
-   top, so what scrolls up disappears exactly where the page begins. */
+   News): the box starts at the line under the bar, so what scrolls up
+   disappears under it, and its content starts 16px below the line rather
+   than touching it (Jordan, 2026-12-08). */
 .site-chrome .shell-page { top: calc(var(--nav-height, 60px) + var(--page-gap-top, 12px)) !important; }
-.site-chrome .shell-page-inner { padding-top: 0 !important; }
+.site-chrome .shell-page-inner { padding-top: var(--below-line, 16px) !important; }
 
 /* The navbar's Create: a plain button in the bar's language — solid, a
    hairline, a shade lighter on hover. Its bevel is gone (the stacked
@@ -2747,7 +2728,7 @@ html.reduce-motion .nav-sparkle {
 .qd-motions-head { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: #f5f5f0; }
 .qd-chips { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .qd-chips button { display: block; width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid #23232b; background: #08080b; color: #f5f5f0; font: inherit; text-align: left; cursor: pointer; }
-.qd-chips button:hover { border-color: #ffb700; background: #101014; }
+.qd-chips button:hover { border-color: #3a3a44; background: #101014; }
 .qd-chip-shape { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #8c8c98; }
 .qd-chip-text { display: block; margin-top: 2px; font-size: 13.5px; font-weight: 600; line-height: 1.35; }
 .qd-own { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid #2b2b34; background: #0b0b0d; color: #c9c9d2; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
@@ -2877,7 +2858,7 @@ html.reduce-motion .nav-sparkle {
      like the sheets. Inbox → thread slides in from the right, back slides
      the inbox in from the left; with a thread open the tab bar tucks
      away and the thread takes the whole height (html.msgs-thread-open). */
-  :root { --page-gap-top: 8px; }
+  :root { --page-gap-top: 8px; --below-line: 12px; }
   .site-chrome main.messages-beside-sidebar { padding: var(--page-gap-top, 8px) 0 0 !important; }
   .messages-beside-sidebar > .msgs-shell {
     height: calc(100dvh - var(--nav-height, 60px) - var(--page-gap-top, 8px) - 58px - env(safe-area-inset-bottom)) !important;
@@ -3002,8 +2983,6 @@ html.reduce-motion .nav-sparkle {
      (Kick-style), the subtitle on its own line. */
   .news-head { flex-wrap: wrap; row-gap: 6px; }
   .news-head .news-sub { order: 9; flex-basis: 100%; }
-  .trend-head { flex-wrap: wrap; row-gap: 8px; }
-  .trend-head .trend-chips,
   .profile-tabs {
     flex-wrap: nowrap !important;
     flex-basis: 100%;
@@ -3011,9 +2990,7 @@ html.reduce-motion .nav-sparkle {
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
   }
-  .trend-head .trend-chips::-webkit-scrollbar,
   .profile-tabs::-webkit-scrollbar { display: none; }
-  .trend-head .trend-chips > *,
   .profile-tabs > * { flex-shrink: 0; white-space: nowrap; }
 
   /* DM dock = full-screen sheet on phones. */
@@ -3194,12 +3171,11 @@ html.reduce-motion .nav-sparkle {
 
   /* Replay route */
   html .replay-beside-sidebar:not(.settings-shell) { padding-left: 0 !important; }
-  html .replay-beside-sidebar .dr-wrap { padding: var(--page-gap-top, 8px) 12px calc(76px + env(safe-area-inset-bottom)) !important; }
+  html .replay-beside-sidebar .dr-wrap { padding: var(--page-top, 20px) 12px calc(76px + env(safe-area-inset-bottom)) !important; }
   html .dr-btn { min-height: 36px; }
   html .dr-panel-head { flex-wrap: wrap; }
   html .dr-search { flex-basis: 100%; min-height: 36px; }
   html .dr-search input { width: 100% !important; }
-  html .dr-section { padding: 14px 12px !important; border-radius: 12px !important; }
   html .dr-more-grid {
     display: flex !important;
     overflow-x: auto;
@@ -3528,7 +3504,7 @@ html.reduce-motion .nav-sparkle {
    sized to the viewport so it fills the screen without pushing the
    info below the fold, and centred; the info row, the host card and
    the "More clips" grid share its width. */
-.clip-page-col { max-width: 1600px; margin: 0 24px 0 calc(var(--sidebar-width, 220px) + 12px); padding: var(--page-gap-top, 12px) 20px 60px; }
+.clip-page-col { max-width: 1600px; margin: 0 24px 0 calc(var(--sidebar-width, 220px) + 12px); padding: var(--page-top, 28px) 20px 60px; }
 .clip-stage {
   width: min(100%, calc((100vh - var(--nav-height, 60px) - 270px) * 16 / 9));
   min-width: min(100%, 640px);
@@ -3538,7 +3514,7 @@ html.reduce-motion .nav-sparkle {
 .clip-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .clip-channel { display: flex; align-items: center; gap: 14px; margin-top: 20px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.08); }
 @media (max-width: 639px) {
-  .clip-page-col { padding: var(--page-gap-top, 8px) 12px calc(76px + env(safe-area-inset-bottom)); }
+  .clip-page-col { padding: var(--page-top, 20px) 12px calc(76px + env(safe-area-inset-bottom)); }
   .clip-stage { width: 100%; min-width: 0; }
   .clip-channel { gap: 10px; margin-top: 16px; padding-top: 14px; }
   .clip-channel > button { padding: 0 14px !important; height: 32px !important; font-size: 12.5px !important; }
@@ -3588,7 +3564,7 @@ html.reduce-motion .nav-sparkle {
 .rp-index {
   max-width: 1400px;
   margin-inline: calc(var(--sidebar-width, 220px) + 12px) 24px;
-  padding: var(--page-gap-top, 12px) 0 64px;
+  padding: var(--page-top, 28px) 0 64px;
 }
 .rp-index-head h1 {
   margin: 0;
@@ -3651,7 +3627,7 @@ html.reduce-motion .nav-sparkle {
 
 @media (max-width: 639px) {
   /* Clear of the tab bar, which floats over the bottom of the page. */
-  .rp-index { margin-inline: 0; padding: var(--page-gap-top, 8px) 14px calc(96px + env(safe-area-inset-bottom)); }
+  .rp-index { margin-inline: 0; padding: var(--page-top, 20px) 14px calc(96px + env(safe-area-inset-bottom)); }
   .rp-index-head h1 { font-size: 21px; }
   .rp-index-head p { font-size: 12.5px; }
   .rp-grid { grid-template-columns: 1fr 1fr; gap: 14px 10px; }
@@ -3958,11 +3934,11 @@ textarea.stg-input { display: block; padding-block: 9px; line-height: 18px; resi
   .stg-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; gap: 24px; }
   .stg-nav {
     position: sticky;
-    top: calc(var(--nav-height, 60px) + var(--page-gap-top, 12px));
+    top: calc(var(--nav-height, 60px) + var(--page-top, 28px));
     display: flex;
     flex-direction: column;
     gap: 4px;
-    max-height: calc(100vh - var(--nav-height, 60px) - var(--page-gap-top, 12px) - 12px);
+    max-height: calc(100vh - var(--nav-height, 60px) - var(--page-top, 28px) - 12px);
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: #26262e transparent;
@@ -4284,7 +4260,7 @@ textarea.stg-input { display: block; padding-block: 9px; line-height: 18px; resi
    Built from the settings cards above (.stg-*). These are the three
    things settings has no use for: the page's own heading, two fields
    side by side under their labels, and a table of counts. */
-.tot-inner { max-width: 980px; margin: 0; padding: var(--page-gap-top, 12px) 20px 24px; }
+.tot-inner { max-width: 980px; margin: 0; padding: var(--page-top, 28px) 20px 24px; }
 .tot-head { margin-bottom: 20px; }
 .tot-head h1 { margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 22px; line-height: 28px; font-weight: 800; color: #f5f5f0; }
 .tot-head p { margin: 4px 0 0; font-size: 12px; line-height: 18px; color: #9a9aa2; }
@@ -4307,6 +4283,6 @@ textarea.stg-input { display: block; padding-block: 9px; line-height: 18px; resi
 .tot-table tr.is-whole td { color: #f5f5f0; font-weight: 600; }
 .tot-aside { display: block; font-size: 11px; line-height: 16px; font-weight: 400; color: #8b8b94; }
 @media (max-width: 639px) {
-  .tot-inner { padding: var(--page-gap-top, 8px) 14px calc(96px + env(safe-area-inset-bottom)); }
+  .tot-inner { padding: var(--page-top, 20px) 14px calc(96px + env(safe-area-inset-bottom)); }
   .tot-fields { grid-template-columns: 1fr; }
 }

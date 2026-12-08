@@ -36,7 +36,8 @@ import GifPicker, { giphyEnabled } from "./community/GifPicker";
 import EmojiPicker from "./EmojiPicker";
 import CommunityPicker from "./community/CommunityPicker";
 import RichText from "./community/RichText";
-import PostCard, { PinnedBadge, RoleBadge, TagChip, VoteBox, timeAgo, type PostRow } from "./community/PostCard";
+import PostCard, { PinnedBadge, RoleBadge, TagChip, VoteBox, pictureAlt, timeAgo, type PostRow } from "./community/PostCard";
+import PostListSkeleton from "./community/PostListSkeleton";
 import InviteFriends from "./community/InviteFriends";
 import ReplayEmbed from "./community/ReplayEmbed";
 import ClipEmbed, { stripClipLink } from "./community/ClipEmbed";
@@ -58,6 +59,9 @@ import { readNavUser } from "@/lib/navUserCache";
 import { BODY_MIN, NAME_MIN, cleanTextError } from "@/lib/cleanText";
 import VerifiedMark from "@/components/VerifiedMark";
 import "./communities-loading.css";
+import { takePendingPostAction } from "@/lib/pendingPostAction";
+import RepostSheet from "./community/RepostSheet";
+import useScrollMemory from "@/lib/useScrollMemory";
 
 interface Props {
   /** Always open as a route; false only when hosted as an overlay. */
@@ -90,9 +94,26 @@ type Community = {
   blocked: boolean;         // you blocked this board (hidden from browse + feed)
 };
 
+/* A private community's members are hidden from anyone outside it, so
+   its count would read 0 there: say "Private" instead. */
+const memberLabel = (c: { members: number; is_private: boolean; joined: boolean }) =>
+  c.is_private && !c.joined ? "Private" : `${c.members} member${c.members === 1 ? "" : "s"}`;
+
 type Tag = { id: string; community_id: string; name: string; color: string };
 
 type Post = PostRow;
+
+/* A post being edited, every field as it stands in the composer: the
+   picture kept (`imageUrl`, a GIF's too) or a new one picked (`file`,
+   shown from `preview`). It starts as the post was written. */
+type EditDraft = {
+  id: string; title: string; body: string; tagId: string;
+  imageUrl: string | null; file: File | null; preview: string | null;
+};
+const draftFor = (p: Post): EditDraft => ({
+  id: p.id, title: p.title, body: p.body ?? "", tagId: p.tag_id ?? "",
+  imageUrl: p.image_url ?? null, file: null, preview: null,
+});
 
 
 type Comment = {
@@ -269,7 +290,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   const [composerFor, setComposerFor] = useState<string | null>(null);
   /* Editing a post's body, as on Reddit: the author only, in the post's
      own view (edit_post). */
-  const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
+  const [editing, setEditing] = useState<EditDraft | null>(null);
   const close = onClose ?? (() => navigateTo(router, "/"));
   const onStartDiscussion = startDiscussion ?? ((communityId: string, communityName: string) => requestCreate({ motion: "", topic: "", communityId, communityName }));
   const { openUserMenu } = useUserMenu();
@@ -420,13 +441,11 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     if (navigator.vibrate) navigator.vibrate(8);
     setSheet({ kind: "post", post: p });
   }));
-  const [repostCommunity, setRepostCommunity] = useState<string>("");
 
   // Application to a private board — the message dialog.
   const [applyFor, setApplyFor] = useState<Community | null>(null);
   const [applyMessage, setApplyMessage] = useState("");
   const [applyBusy, setApplyBusy] = useState(false);
-  const [repostComment, setRepostComment] = useState("");
 
   // Comment images (one active composer at a time: root box or open reply)
   const [commentImage, setCommentImage] = useState<File | null>(null);
@@ -875,6 +894,16 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
      so `open` may still be flipping — stash the id and resolve once posts
      are in. */
   const [pendingPostId, setPendingPostId] = useState<string | null>(null);
+  /* The feed's post menu (lib/pendingPostAction): once that post is
+     showing and the session has answered (a deep-linked post can arrive
+     first), its editor comes up — for its author only. */
+  useEffect(() => {
+    if (!openPost || !userId) return;
+    const action = takePendingPostAction(openPost.id);
+    if (action !== "edit" || openPost.author_id !== userId) return;
+    const p = openPost;
+    queueMicrotask(() => setEditing(draftFor(p)));
+  }, [openPost, userId]);
   const [pendingSlug, setPendingSlug] = useState<string | null>(null);
   const resolvingPostRef = useRef(false);
   const [routeTick, setRouteTick] = useState(0);
@@ -969,8 +998,12 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     const seg = pathname.replace(/\/+$/, "").split("/").filter(Boolean).map((x) => {
       try { return decodeURIComponent(x); } catch { return x; }
     });
-    routeReadRef.current = true;
+    /* "Read" is marked with the state it sets, not before: in development
+       React runs these effects twice on arrival, and the sync above,
+       seeing the address read but no post pending yet, rewrote
+       /posts/<id> to /communities — an extra entry Back stopped on. */
     queueMicrotask(() => {
+      routeReadRef.current = true;
       if (seg[0] === "posts" && seg[1]) {
         let comment: string | null = /^#comment-(.+)$/.exec(window.location.hash)?.[1] ?? null;
         if (!comment) { try { comment = new URLSearchParams(window.location.search).get("comment"); } catch {} }
@@ -1016,7 +1049,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     })();
   }, [open, pendingPostId, loadingPosts, posts, openPostDetail, fetchAvatars, supabase]);
 
-  useEscapeClose(open, () => (repostFor ? setRepostFor(null) : openPost ? closePostDetail() : close()));
+  /* The repost window, when up, is its own Escape layer above this one. */
+  useEscapeClose(open, () => (openPost ? closePostDetail() : close()));
 
   /* ── actions ── */
 
@@ -1283,27 +1317,6 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     }
   }, []);
 
-  const submitRepost = useCallback(async () => {
-    if (!repostFor || !requireAuth() || !repostCommunity) return;
-    setBusy(true);
-    const { error: err } = await supabase.rpc("repost_post", {
-      p_post: repostFor.id,
-      p_community: repostCommunity,
-      p_body: repostComment.trim() || null,
-    });
-    setBusy(false);
-    if (err) {
-      setError(
-        err.message.includes("private_source") ? "Posts in private communities can't be shared out."
-        : err.message.includes("same_community") ? "That post already lives in that community."
-        : err.message.includes("rate_limited") ? "You're posting too quickly — try again in a few minutes."
-        : err.message);
-      return;
-    }
-    setRepostFor(null);
-    setRepostComment("");
-    loadPosts();
-  }, [supabase, requireAuth, repostFor, repostCommunity, repostComment, loadPosts]);
 
   /* ── mod actions ── */
 
@@ -1454,22 +1467,74 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
 
   const startEdit = useCallback((post: Post) => {
     if (!requireAuth()) return;
-    setEditing({ id: post.id, body: post.body ?? "" });
+    setEditing(draftFor(post));
     if (openPost?.id !== post.id) navigateTo(router, pathFor.post(post.id));
   }, [requireAuth, openPost, router]);
+  /* A new picture for the post being edited; picking a GIF or removing
+     the picture comes through here with null. */
+  const pickEditImage = useCallback((file: File | null) => {
+    setEditing((x) => {
+      if (!x) return x;
+      if (x.preview) URL.revokeObjectURL(x.preview);
+      return { ...x, file, preview: file ? URL.createObjectURL(file) : null, imageUrl: file ? null : x.imageUrl };
+    });
+  }, []);
+  const closeEdit = useCallback(() => {
+    setEditing((x) => { if (x?.preview) URL.revokeObjectURL(x.preview); return null; });
+    setError(null);
+  }, []);
   const saveEdit = useCallback(async () => {
     if (!editing || busy) return;
+    const before = openPost?.id === editing.id ? openPost : posts.find((p) => p.id === editing.id);
+    if (!before) return;
     const body = editing.body.trim();
+    /* A repost's title and picture are its original's: only the take is yours. */
+    const title = before.is_repost ? before.title : editing.title.trim();
+    if (!title) { setError("A post needs a title."); return; }
     if (body.length > BODY_MAX) { setError(`Post is too long (${body.length.toLocaleString()} / ${BODY_MAX.toLocaleString()} characters).`); return; }
+    { const issue = cleanTextError(title, NAME_MIN) ?? cleanTextError(body, BODY_MIN); if (issue) { setError(issue); return; } }
     setBusy(true);
-    const { data, error: err } = await supabase.rpc("edit_post", { p_post: editing.id, p_body: body });
+    let imageUrl = editing.imageUrl;
+    if (editing.file && userId) {
+      try {
+        imageUrl = await uploadPostImage(supabase, userId, editing.file);
+      } catch (e) {
+        setBusy(false);
+        setError(e instanceof Error ? e.message : "Image upload failed.");
+        return;
+      }
+    }
+    const titleChanged = !before.is_repost && title !== before.title;
+    const imageChanged = !before.is_repost && (imageUrl ?? null) !== (before.image_url ?? null);
+    const tagChanged = !before.is_repost && (editing.tagId || null) !== (before.tag_id ?? null);
+    /* Only what changed goes along: the database learned to take the
+       title, picture and tag in 20261208_edit_post_title, and the text
+       alone still saves without it. */
+    const { data, error: err } = await supabase.rpc("edit_post", {
+      p_post: editing.id,
+      p_body: body,
+      ...(titleChanged ? { p_title: title } : {}),
+      ...(imageChanged ? { p_image_url: imageUrl ?? "" } : {}),
+      ...(tagChanged ? { p_tag: editing.tagId || "" } : {}),
+    });
     setBusy(false);
-    if (err) { setError(err.message); return; }
+    if (err) {
+      setError(err.code === "PGRST202" && (titleChanged || imageChanged || tagChanged)
+        ? "Changing the title, picture or tag isn't switched on yet: only the text can be saved for now."
+        : err.message);
+      return;
+    }
     const stamp = (data as string | null) ?? new Date().toISOString();
-    setOpenPost((p) => (p && p.id === editing.id ? { ...p, body, edited_at: stamp } : p));
-    setPosts((ps) => ps.map((p) => (p.id === editing.id ? { ...p, body, edited_at: stamp } : p)));
-    setEditing(null);
-  }, [editing, busy, supabase]);
+    const tag = (tagsByCommunity[before.community_id] ?? []).find((t) => t.id === editing.tagId);
+    const patch = {
+      title, body, edited_at: stamp,
+      ...(imageChanged ? { image_url: imageUrl } : {}),
+      ...(tagChanged ? { tag_id: tag?.id ?? null, tag_name: tag?.name ?? null, tag_color: tag?.color ?? null } : {}),
+    };
+    setOpenPost((p) => (p && p.id === editing.id ? { ...p, ...patch } : p));
+    setPosts((ps) => ps.map((p) => (p.id === editing.id ? { ...p, ...patch } : p)));
+    closeEdit();
+  }, [editing, busy, supabase, openPost, posts, userId, tagsByCommunity, closeEdit]);
 
   /* Mods pin/unpin root comments; pinned threads float to the top. */
   const togglePin = useCallback(async (comment: Comment) => {
@@ -1560,6 +1625,19 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     };
     return { roots, children, subtreeSize };
   }, [comments, commentSort]);
+
+  /* Your place in a board's list, kept while a post is open over it (the
+     same box scrolls both) and across leaving the page; a post opens at
+     its top. */
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useScrollMemory(
+    "agora:board-scroll", `${selected}|${sort}`, scrollRef,
+    open && !openPost && !pendingPostId && !loadingPosts && posts.length > 0,
+  );
+  const openPostId = openPost?.id ?? null;
+  useEffect(() => {
+    if (openPostId && scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [openPostId]);
 
   const composerTags = useMemo(() => {
     const target = selected !== "all" ? selected : composeCommunity;
@@ -1656,33 +1734,37 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     const canPin = canModerate(p.community_id);
     const canDelete = p.author_id === userId || canModerate(p.community_id);
     const quiet: React.CSSProperties = { color: "#c9c9d2", fontFamily: "inherit" };
+    /* The same row as everywhere else posts show (PostActions): icons,
+       each a 28px target, named in aria-label and the tooltip. */
+    const iconBtn: React.CSSProperties = { ...quiet, fontSize: 12.5, padding: "0 6px", minWidth: 28, height: 28, borderRadius: 8 };
     const open = postMenu?.id === p.id;
+    const copied = copiedId === p.id;
     return (
-      <span className="flex items-center gap-3 cm-post-actions" onClick={(e) => e.stopPropagation()}>
+      <span className="flex items-center gap-2 cm-post-actions" onClick={(e) => e.stopPropagation()}>
         {!inDetail && (
-          <span className="text-[12px] inline-flex items-center gap-1" style={quiet}>
-            <Icon name="message-circle" size={14} /> {p.comment_count} comment{p.comment_count === 1 ? "" : "s"}
+          <span className="text-[12.5px] inline-flex items-center gap-1.5" style={{ ...quiet, marginRight: 4 }}
+            title={`${p.comment_count} comment${p.comment_count === 1 ? "" : "s"}`}>
+            <Icon name="message-circle" size={15} /> {p.comment_count}
           </span>
         )}
         <button
-          onClick={() => sharePost(p)}
-          className="cursor-pointer bg-transparent border-none p-0 text-[12px] inline-flex items-center gap-1"
-          style={{ ...quiet, color: copiedId === p.id ? "#00b894" : quiet.color }}
+          onClick={() => { if (requireAuth()) setRepostFor(p); }}
+          aria-label="Repost"
+          title="Repost"
+          className="cursor-pointer bg-transparent border-none inline-flex items-center justify-center post-act"
+          style={iconBtn}
         >
-          {copiedId === p.id ? <><Icon name="check" size={14} /> Link copied</> : <><Icon name="share" size={14} /> Share</>}
+          <Icon name="repeat" size={16} />
         </button>
         <button
-          onClick={() => {
-            if (!requireAuth()) return;
-            setRepostFor(p);
-            setRepostComment("");
-            const options = communities.filter((c) => c.joined && c.id !== p.community_id);
-            setRepostCommunity(options[0]?.id ?? "");
-          }}
-          className="cursor-pointer bg-transparent border-none p-0 text-[12px] inline-flex items-center gap-1"
-          style={quiet}
+          onClick={() => sharePost(p)}
+          aria-label="Copy link"
+          title="Copy link"
+          className="cursor-pointer bg-transparent border-none inline-flex items-center justify-center gap-1.5 post-act"
+          style={{ ...iconBtn, color: copied ? "#00b894" : quiet.color }}
         >
-          <Icon name="repeat" size={14} /> Repost
+          {copied ? <Icon name="check" size={16} /> : <Icon name="share" size={16} />}
+          <span aria-live="polite">{copied ? "Copied" : ""}</span>
         </button>
         {(canPin || canDelete || siteMod) && (
           <span className="inline-flex ml-auto">
@@ -1692,9 +1774,10 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                 setPostMenu(open ? null : { id: p.id, top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
               }}
               aria-label="More actions"
+              title="More"
               aria-haspopup="menu"
               aria-expanded={open}
-              className="cursor-pointer inline-flex items-center justify-center border-none p-0"
+              className="cursor-pointer inline-flex items-center justify-center border-none p-0 post-act"
               style={{ ...quiet, width: 28, height: 28, borderRadius: 8, background: open ? "#1a1a1f" : "transparent" }}
             >
               <Icon name="more-horizontal" size={16} />
@@ -1982,13 +2065,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
       : [];
     return [
       { icon: "share", label: "Copy link", run: () => { void sharePost(p); } },
-      { icon: "repeat", label: "Repost", run: () => {
-        if (!requireAuth()) return;
-        setRepostFor(p);
-        setRepostComment("");
-        const options = communities.filter((c) => c.joined && c.id !== p.community_id);
-        setRepostCommunity(options[0]?.id ?? "");
-      } },
+      { icon: "repeat", label: "Repost", run: () => { if (requireAuth()) setRepostFor(p); } },
       { icon: "copy", label: "Copy text", run: () => { void navigator.clipboard?.writeText([p.title, p.body].filter(Boolean).join("\n\n")); } },
       ...edit,
       ...feature,
@@ -2068,6 +2145,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
       />
     )}
     <div
+      ref={scrollRef}
       className="fixed overflow-y-auto shell-page cm-overlay"
       style={{
         top: "var(--nav-height)",
@@ -2204,8 +2282,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                 borderRadius: 12,
               }}>
                 <div className="px-3.5" style={{ paddingTop: 14, paddingBottom: 18 }}>
-                  <p className="m-0 text-[9.5px] font-bold flex items-center" style={{ color: "rgba(238,238,245,0.5)", letterSpacing: "0.09em", marginBottom: 10 }}>
-                    ABOUT COMMUNITY
+                  <p className="m-0 text-[13px] font-semibold flex items-center" style={{ color: "rgba(238,238,245,0.78)", marginBottom: 10 }}>
+                    About community
                     {selectedCommunity.joined && (
                       <button
                         onClick={() => toggleMute(selectedCommunity.id)}
@@ -2237,8 +2315,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                         {selectedCommunity.name}
                       </span>
                       <span className="block text-[10px]" style={{ color: "rgba(238,238,245,0.5)", marginTop: 1 }}>
-                        {selectedCommunity.members} member{selectedCommunity.members === 1 ? "" : "s"}
-                        {selectedCommunity.is_private ? " · private" : " · public"}
+                        {selectedCommunity.is_private && !selectedCommunity.joined
+                          ? "Private"
+                          : `${memberLabel(selectedCommunity)}${selectedCommunity.is_private ? " · private" : " · public"}`}
                       </span>
                     </span>
                   </div>
@@ -2298,8 +2377,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                         </button>
                       )}
                       <div style={{ height: 1, background: "#000", margin: "12px 0 10px" }} />
-                      <p className="m-0 text-[9.5px] font-bold flex items-center gap-1.5" style={{ color: "rgba(238,238,245,0.5)", letterSpacing: "0.09em", marginBottom: 8 }}>
-                        MODERATORS
+                      <p className="m-0 text-[13px] font-semibold flex items-center gap-1.5" style={{ color: "rgba(238,238,245,0.78)", marginBottom: 8 }}>
+                        Moderators
                         {onlineCount > 0 && (
                           <span className="inline-flex items-center gap-1" style={{ color: "#00b894" }}>
                             <span style={{ width: 5, height: 5, borderRadius: "50%", background: "#00b894", boxShadow: "0 0 5px rgba(0,184,148,0.7)" }} />
@@ -2389,8 +2468,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                       {c.is_private && <Icon name="lock" size={12} title="Private community" style={{ marginRight: 3 }} />}
                       {c.name}
                     </span>
-                    <span className="block text-[10px]" style={{ color: "rgba(238,238,245,0.5)" }}>
-                      {c.members} member{c.members === 1 ? "" : "s"}
+                    <span className="block text-[12px]" style={{ color: "rgba(238,238,245,0.55)" }}>
+                      {memberLabel(c)}
                     </span>
                   </span>
                   {c.joined && (
@@ -2422,16 +2501,17 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                   )}
                 </div>
               );
+              /* Headings in sentence case, as the feed's sidebar has them. */
               const sectionTitle = (label: string) => (
-                <p className="m-0 mt-3 mb-1 px-3.5 text-[10px] font-bold" style={{ color: "rgba(238,238,245,0.5)", letterSpacing: "0.08em" }}>
+                <h2 className="m-0 mt-4 mb-1.5 px-3.5 text-[13px] font-semibold" style={{ color: "rgba(238,238,245,0.78)", lineHeight: "18px" }}>
                   {label}
-                </p>
+                </h2>
               );
               return (
                 <>
                   {joined.length > 0 && (
                     <>
-                      {sectionTitle("YOUR COMMUNITIES")}
+                      {sectionTitle("Your communities")}
                       {joined.map(row)}
                     </>
                   )}
@@ -2475,7 +2555,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                       <>
                         {liveRail.length > 0 && (
                           <>
-                            {sectionTitle("LIVE DISCUSSIONS")}
+                            {sectionTitle("Live discussions")}
                             {liveRail.map((d) => (
                               <a
                                 key={d.id}
@@ -2490,7 +2570,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                         )}
                         {schedRail.length > 0 && (
                           <>
-                            {sectionTitle("SCHEDULED DISCUSSIONS")}
+                            {sectionTitle("Scheduled discussions")}
                             {schedRail.map((d) => (
                               <div
                                 key={d.id}
@@ -2511,7 +2591,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                       groups expand into their links. */}
                   {selectedCommunity && selectedCommunity.bookmarks.length > 0 && (
                     <>
-                      {sectionTitle("COMMUNITY BOOKMARKS")}
+                      {sectionTitle("Community bookmarks")}
                       <div className="flex flex-col gap-2 mb-4">
                         {selectedCommunity.bookmarks.map((b) => {
                           const pill: React.CSSProperties = {
@@ -2655,35 +2735,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                     <h2 className="m-0 mt-1 text-[17px]" style={{ color: "#eeeef5", fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700 }}>
                       <RichText text={openPost.title} inline />
                     </h2>
-                    {editing?.id === openPost.id ? (
-                      <div className="mt-2 cm-post-edit" onPointerDown={(e) => e.stopPropagation()}>
-                        <RichEditor
-                          autoFocus
-                          value={editing.body}
-                          onChange={(md) => setEditing((e) => (e ? { ...e, body: md } : e))}
-                          placeholder="Text (optional — @ to mention someone)"
-                          mentions={!!userId}
-                          onSubmit={() => { void saveEdit(); }}
-                        />
-                        <div className="flex items-center gap-2 mt-2">
-                          <button
-                            onClick={() => { void saveEdit(); }}
-                            disabled={busy}
-                            className="cursor-pointer text-[12.5px] off-solid disabled:cursor-default"
-                            style={{ background: "#ffb700", border: "1px solid #ffb700", color: "#1a0e00", borderRadius: 999, height: 34, padding: "0 16px", fontWeight: 700, fontFamily: "inherit" }}
-                          >
-                            {busy ? "Saving…" : "Save"}
-                          </button>
-                          <button
-                            onClick={() => setEditing(null)}
-                            className="cursor-pointer text-[12.5px]"
-                            style={{ ...btnGhost, height: 34, padding: "0 14px", borderRadius: 999 }}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    ) : stripClipLink(openPost.body) && (
+                    {stripClipLink(openPost.body) && (
                       <div className="mt-2 text-[13px] leading-relaxed" style={{ color: "rgba(238,238,245,0.85)" }}>
                         <RichText text={stripClipLink(openPost.body)} />
                       </div>
@@ -2698,7 +2750,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                     {openPost.image_url && (
                       <button type="button" onClick={(e) => { e.stopPropagation(); if (openPost.image_url) openImage(openPost.image_url); }} aria-label="Open image" style={{ display: "block", padding: 0, border: "none", background: "none", cursor: "zoom-in", marginTop: 8, maxWidth: "100%" }}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={openPost.image_url} alt="" className="rounded-xl"
+                        <img src={openPost.image_url} alt={pictureAlt(openPost.title)} className="rounded-xl"
                           style={{ maxWidth: "100%", maxHeight: 480, display: "block" }} />
                       </button>
                     )}
@@ -2950,8 +3002,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                           {selectedCommunity.name}
                         </span>
                         <span className="block text-[11px]" style={{ color: "rgba(238,238,245,0.5)", marginTop: 3, letterSpacing: "0.01em" }}>
-                          {selectedCommunity.members} member{selectedCommunity.members === 1 ? "" : "s"}
-                          {selectedCommunity.is_private ? " · private" : " · public"}
+                          {selectedCommunity.is_private && !selectedCommunity.joined
+                            ? "Private"
+                            : `${memberLabel(selectedCommunity)}${selectedCommunity.is_private ? " · private" : " · public"}`}
                           {selectedCommunity.my_role && ` · you're ${selectedCommunity.my_role === "owner" ? "the owner" : selectedCommunity.my_role === "moderator" ? "a moderator" : "a member"}`}
                         </span>
                       </span>
@@ -2998,7 +3051,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                             onMouseEnter={liftIn} onMouseLeave={liftOut}
                             style={pillBlue}
                           >
-                            {modOpen ? "Close mod tools" : <><Icon name="shield" size={13} /> Mod tools{joinRequests.length ? ` ()` : ""}</>}
+                            {modOpen ? "Close mod tools" : <><Icon name="shield" size={13} /> Mod tools{joinRequests.length ? ` (${joinRequests.length})` : ""}</>}
                           </button>
                         )}
                         {/* ⋯ community options — copy link / mute / leave / block */}
@@ -3121,9 +3174,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                         padding: "12px 14px",
                       };
                       const panelLabel = (label: string) => (
-                        <p className="m-0 mb-2 text-[10.5px] font-bold" style={{ color: "rgba(238,238,245,0.5)", letterSpacing: "0.06em" }}>
+                        <h3 className="m-0 mb-2 text-[13px] font-semibold" style={{ color: "rgba(238,238,245,0.78)" }}>
                           {label}
-                        </p>
+                        </h3>
                       );
                       const activePill = (uid: string) => {
                         const online = presence.has(uid);
@@ -3155,7 +3208,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                       <div className="mb-3 grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))" }}>
                         {/* moderators + activity */}
                         <div style={panel}>
-                          {panelLabel("MODERATORS")}
+                          {panelLabel("Moderators")}
                           {modsList.length === 0 ? (
                             <p className="m-0 text-[11px]" style={{ color: "rgba(238,238,245,0.5)" }}>Loading…</p>
                           ) : modsList.map((m) => personRow(m.user_id, m.user, (
@@ -3239,7 +3292,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
 
                         {/* about & rules editor */}
                         <div style={panel}>
-                          {panelLabel("ABOUT & RULES")}
+                          {panelLabel("About & rules")}
                           <input
                             style={{ ...inputStyle, marginBottom: 8 }}
                             placeholder="Description (what is this community for?)"
@@ -3299,7 +3352,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
 
                         {/* tags */}
                         <div style={panel}>
-                          {panelLabel("POST TAGS")}
+                          {panelLabel("Post tags")}
                           <div className="flex items-center gap-2 flex-wrap">
                             {(tagsByCommunity[selectedCommunity.id] ?? []).map((t) => (
                               <span key={t.id} className="inline-flex items-center gap-1">
@@ -3427,9 +3480,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                   />
                 )}
 
-                {loadingPosts && posts.length === 0 && (
-                  <p className="text-[12px] text-center py-8" style={{ color: "rgba(238,238,245,0.5)" }}>Loading…</p>
-                )}
+                {loadingPosts && posts.length === 0 && <PostListSkeleton />}
 
                 {!loadingPosts && visiblePosts.length === 0 && (
                   <div className="p-8 text-center" style={card}>
@@ -3442,7 +3493,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                   </div>
                 )}
 
-                {visiblePosts.map((p) => (
+                {/* One panel, the posts joined by a line, as on the feed and
+                    profiles (post-list.css). */}
+                {visiblePosts.length > 0 && <div className="post-list mb-3">{visiblePosts.map((p) => (
                   <PostCard
                     key={p.id}
                     post={p}
@@ -3462,7 +3515,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                       setSheet({ kind: "post", post });
                     }}
                   />
-                ))}
+                ))}</div>}
 
                 {/* pagination — appears whenever a full page came back */}
                 {hasMore && posts.length > 0 && (
@@ -3553,67 +3606,51 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         </div>
       )}
 
-      {repostFor && (
-        <div
-          className="fixed inset-0 flex items-center justify-center"
-          style={{ background: "rgba(0,0,0,0.55)", zIndex: 80 }}
-          onClick={() => setRepostFor(null)}
-        >
-          <div
-            className="p-5 w-full mx-4"
-            style={{ ...card, maxWidth: 420, background: "#000" }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <p className="m-0 mb-1 text-[15px] font-semibold flex items-center gap-2" style={{ color: "#eeeef5", fontFamily: "'Space Grotesk', sans-serif" }}>
-              <Icon name="repeat" size={16} /> Repost
-            </p>
-            <p className="m-0 mb-3 text-[11.5px] truncate" style={{ color: "rgba(238,238,245,0.5)" }}>
-              “{repostFor.title}”
-            </p>
-            {communities.filter((c) => c.joined && c.id !== repostFor.community_id).length === 0 ? (
-              <p className="m-0 text-[12px]" style={{ color: "rgba(238,238,245,0.55)" }}>
-                Join another community first — reposts land in a community you&apos;re a member of.
-              </p>
-            ) : (
-              <>
-                <select
-                  value={repostCommunity}
-                  onChange={(e) => setRepostCommunity(e.target.value)}
-                  className="text-[13px] px-3 py-2 rounded-lg w-full"
-                  style={{ background: "#000", border: "var(--edge)", color: "rgba(238,238,245,0.88)", marginBottom: 10 }}
-                >
-                  {communities
-                    .filter((c) => c.joined && c.id !== repostFor.community_id)
-                    .map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-                <textarea
-                  style={{ ...inputStyle, minHeight: 60, resize: "vertical", marginBottom: 12 }}
-                  placeholder="Add your take (optional)"
-                  maxLength={10000}
-                  value={repostComment}
-                  onChange={(e) => setRepostComment(e.target.value)}
-                />
-                <div className="flex gap-2">
-                  <button
-                    onClick={submitRepost}
-                    disabled={busy || !repostCommunity}
-                    className="cursor-pointer text-[12px] px-4 py-2 rounded-lg off-solid disabled:cursor-default"
-                    style={btnBlue}
-                  >
-                    {busy ? "Reposting…" : "Repost"}
-                  </button>
-                  <button
-                    onClick={() => setRepostFor(null)}
-                    className="cursor-pointer text-[12px] px-4 py-2 rounded-lg disabled:opacity-50 disabled:cursor-default"
-                    style={btnGhost}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+      {/* Editing a post: the composer, filled with what was written. */}
+      {editing && (() => {
+        const p = openPost?.id === editing.id ? openPost : posts.find((x) => x.id === editing.id);
+        if (!p) return null;
+        const repost = !!p.is_repost;
+        const unchanged = editing.title.trim() === p.title
+          && editing.body.trim() === (p.body ?? "").trim()
+          && (editing.tagId || null) === (p.tag_id ?? null)
+          && !editing.file && (editing.imageUrl ?? null) === (p.image_url ?? null);
+        return (
+          <PostComposer
+            mode="edit"
+            lockedTitle={repost}
+            attachments={!repost}
+            pickCommunity={null}
+            title={editing.title}
+            onTitle={(t) => setEditing((x) => (x ? { ...x, title: t } : x))}
+            body={editing.body}
+            onBody={(md) => setEditing((x) => (x ? { ...x, body: md } : x))}
+            tags={repost ? [] : tagsByCommunity[p.community_id] ?? []}
+            tagId={editing.tagId}
+            onTagId={(id) => setEditing((x) => (x ? { ...x, tagId: x.tagId === id ? "" : id } : x))}
+            imagePreview={editing.preview}
+            gifUrl={editing.imageUrl}
+            onPickImage={pickEditImage}
+            onGif={(u) => setEditing((x) => (x ? { ...x, imageUrl: u } : x))}
+            busy={busy}
+            error={error}
+            canSubmit={!busy && !unchanged && (repost || !!editing.title.trim())}
+            giphyEnabled={giphyEnabled}
+            mentions={!!userId}
+            maxLength={BODY_MAX}
+            onSubmit={() => { void saveEdit(); }}
+            onClose={closeEdit}
+          />
+        );
+      })()}
+
+      {repostFor && userId && (
+        <RepostSheet
+          post={repostFor}
+          userId={userId}
+          onClose={() => setRepostFor(null)}
+          onDone={() => loadPosts()}
+        />
       )}
     </div>
     </>

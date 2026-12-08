@@ -72,6 +72,15 @@ export interface DebateRoom {
   framing?: RoomFraming | null;
   recording_started_at?: string | null;
   recording_ended_at?: string | null;
+  // When the recording deletes itself (30 days after the room ends).
+  recording_expires_at?: string | null;
+  // Who can watch the recording (20261208b_post_recording): hidden until
+  // the host posts it ('pending'), or kept to the host ('private').
+  recording_visibility?: "pending" | "posted" | "private" | null;
+  // Where the posted recording starts and ends, in video seconds (null:
+  // not trimmed at that end). The files stay whole.
+  recording_trim_start?: number | null;
+  recording_trim_end?: number | null;
   discussion_post_id?: string | null;
   // Joined fields
   host?: User;

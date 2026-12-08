@@ -134,7 +134,9 @@ export async function startRecordingPart(opts: {
   /* index.m3u8 is the VOD playlist LiveKit finalizes when the part ends —
      it persists in the bucket, so it IS the replay (stitched with the
      other parts past the first, in replay.m3u8). Part 1 also stamps the
-     start the transcript offsets are measured from. */
+     start the transcript offsets are measured from, and hides the
+     recording until the host posts it (recording_visibility: the screen
+     after the live, RecordingPostScreen). */
   const base = hls.publicBase.replace(/\/$/, "");
   const hlsUrl = `${base}/${files.livePlaylistName}`;
   await admin
@@ -147,6 +149,9 @@ export async function startRecordingPart(opts: {
             recording_started_at: new Date().toISOString(),
             recording_ended_at: null,
             recording_bytes: null,
+            recording_visibility: "pending",
+            recording_trim_start: null,
+            recording_trim_end: null,
           }
         : { hls_url: hlsUrl, recording_ended_at: null }
     )

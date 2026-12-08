@@ -3,7 +3,12 @@
    the picture large and whole, no play button over it. Whichever ranks
    first leads; then a row and a run take turns, and what's left of
    either runs on at the end (rows stacked into a gallery, or posts in a
-   timeline). Pure; FeedPage draws the blocks. */
+   timeline). Pure; FeedPage draws the blocks.
+
+   Narrow screens only now: on a wide one the feed is two columns that
+   scroll on their own, posts in one and discussions in the other
+   (FeedPage), since posts of different heights side by side never lined
+   up ("it just looks like shit", Jordan, 2026-12-08). */
 
 export type FeedBlock<T> = { kind: "row"; key: string; items: T[] } | { kind: "item"; key: string; item: T };
 

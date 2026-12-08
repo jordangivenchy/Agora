@@ -100,8 +100,8 @@ export default function NewsTicker({ stories }: { stories: TickerStory[] }) {
               gap: 10,
               padding: "7px 14px",
               borderRadius: 100,
-              background: "rgba(255,255,255,0.04)",
-              border: "1px solid rgba(255,255,255,0.08)",
+              background: "#000",
+              border: "var(--edge)",
               fontFamily: "inherit",
               cursor: "pointer",
             }}

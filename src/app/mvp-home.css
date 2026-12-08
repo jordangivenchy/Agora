@@ -690,7 +690,8 @@ body {
 .main {
   margin-left: calc(var(--sidebar-width) + 12px);
   margin-top: var(--nav-height);
-  padding: 12px 24px 60px;
+  /* From the bar's foot: the gap, its line, then room (globals.css --page-top). */
+  padding: var(--page-top, 28px) 24px 60px;
   min-height: calc(100vh - var(--nav-height));
 }
 
@@ -2640,7 +2641,11 @@ body { background: transparent; }
      ("the see through is so light, like white"). */
   background: rgba(0,0,0,0.55) !important;
   border: var(--edge) !important;
-  border-radius: 18px !important;
+  /* Square on top, hanging from the line under the bar (globals.css,
+     .nav::after), which stands in for its own top edge (Jordan,
+     2026-12-08: "unround the top of the side bar"). */
+  border-top: none !important;
+  border-radius: 0 0 18px 18px !important;
   box-shadow: 0 12px 40px rgba(0,0,0,0.45) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -2873,8 +2878,9 @@ body { background: transparent; }
 .cm-card {
   transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
+/* Neutral, not gold: no yellow hover borders (Jordan, 2026-12-08). */
 .cm-card:hover {
-  border-color: rgba(226,185,107,0.22) !important;
+  border-color: rgba(255,255,255,0.16) !important;
   transform: translateY(-2px);
   box-shadow: 0 12px 40px rgba(0,0,0,0.45);
 }
@@ -3286,7 +3292,7 @@ body { background: transparent; }
   /* Content column: no rail, tight gutters, room for the tab bar. */
   html .main {
     margin-left: 0 !important;
-    padding: 8px 12px calc(76px + env(safe-area-inset-bottom)) !important;
+    padding: var(--page-top, 20px) 12px calc(76px + env(safe-area-inset-bottom)) !important;
   }
   /* The home page scrolls inside a box between the top bar and the tab
      bar rather than as the document, so its foot can fade out just above

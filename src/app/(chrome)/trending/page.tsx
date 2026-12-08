@@ -1,14 +1,9 @@
-/* /trending — the rooms and clips getting attention right now. */
+/* /trending — folded into Your feed (2026-12-08): its trending
+   discussions are under the Popular filter. Old links and bookmarks land
+   there. */
 
-import type { Metadata } from "next";
-import TrendingPage from "@/components/TrendingPage";
-
-export const metadata: Metadata = { title: "Trending · AgoraSphere" };
+import { redirect } from "next/navigation";
 
 export default function TrendingRoute() {
-  return (
-    <>
-      <TrendingPage />
-    </>
-  );
+  redirect("/feed?filter=popular");
 }

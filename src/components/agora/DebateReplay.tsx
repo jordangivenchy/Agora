@@ -20,11 +20,13 @@ import { TOPICS } from "@/types/database";
 import { Icon } from "@/components/icons";
 import UserAvatar from "@/components/UserAvatar";
 import ReplayPlayer from "./ReplayPlayer";
+import ReplayDescription from "./ReplayDescription";
+import RecordingPostScreen from "./RecordingPostScreen";
+import { keptLength, readTrim, trimRange } from "@/lib/recordingTrim";
 import "./debate-replay.css";
 import { sessionUser } from "@/lib/session";
 import { navigateTo } from "@/lib/progress";
 import { BODY_MIN, cleanTextError } from "@/lib/cleanText";
-import { useCoarsePointer } from "@/lib/pointer";
 import { fmtAgo, fmtViews, replayLength } from "@/lib/duration";
 import VerifiedMark from "@/components/VerifiedMark";
 import { parseTimeline, timelineEnd, videoTime, type TimelineSpan } from "./hlsTimeline";
@@ -86,6 +88,14 @@ export type ReplayRoom = {
   recording_expires_at?: string | null;
   /** Set once it has: recording_url is null from then on. */
   recording_deleted_at?: string | null;
+  /** There is a recording, whether or not this viewer gets its address:
+      until the host posts it (recording_visibility 'pending' or
+      'private') only the host does (get_debate_replay). */
+  has_recording?: boolean;
+  recording_visibility?: "pending" | "posted" | "private" | null;
+  /** Where the posted recording starts and ends, in video seconds. */
+  recording_trim_start?: number | null;
+  recording_trim_end?: number | null;
   discussion_post_id: string | null;
   discussion_comment_count: number;
   transcript_count: number;
@@ -114,6 +124,8 @@ type Comment = {
 
 /** No playlist timeline (yet): transcript offsets are video time. */
 const NO_SPANS: TimelineSpan[] = [];
+const NO_LINES: Line[] = [];
+const NO_CHECKS: FactCheck[] = [];
 
 function fmtClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -232,7 +244,12 @@ async function loadFallback(supabase: Client, roomId: string): Promise<{ room: R
       thumbnail_url: row.thumbnail_url ?? null,
       host: (host as Person | null) ?? null,
       speakers,
-      recording_url: row.recording_url ?? null,
+      /* No viewer check here: an unposted recording is nobody's. */
+      recording_url: (row.recording_visibility ?? "posted") === "posted" ? row.recording_url ?? null : null,
+      has_recording: !!row.recording_url,
+      recording_visibility: row.recording_visibility ?? "posted",
+      recording_trim_start: row.recording_trim_start ?? null,
+      recording_trim_end: row.recording_trim_end ?? null,
       recording_started_at: startedAt,
       recording_ended_at: row.recording_ended_at ?? null,
       recording_expires_at: row.recording_expires_at ?? null,
@@ -243,6 +260,27 @@ async function loadFallback(supabase: Client, roomId: string): Promise<{ room: R
     },
     lines,
   };
+}
+
+/* What to watch next, as grey stand-ins: the heading and four cards (a
+   picture, its title, who hosted it), so the column beside the video is
+   as full while it loads as it will be once it has (Jordan, 2026-12-08:
+   the loading screen showed "one of the recommended" only). */
+function MoreSkeleton() {
+  return (
+    <section className="dr-more" aria-hidden>
+      <div className="dr-skel-line dr-skel-heading" />
+      <div className="dr-more-grid">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="dr-more-card">
+            <div className="dr-skel-block dr-skel-thumb" />
+            <div className="dr-skel-line dr-skel-title" />
+            <div className="dr-skel-line dr-skel-sub" />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 /* The replay page's own shape, painted instantly while the recording and
@@ -259,7 +297,7 @@ export function ReplaySkeleton() {
             fills in. */}
         <div className="dr-watch">
           <div className="dr-stage">
-            <div className="dr-skel-player" />
+            <div className="dr-skel-player dr-skel-block" />
           </div>
           <div className="dr-head dr-skel-head">
             <div className="dr-skel-line dr-skel-motion" />
@@ -269,8 +307,12 @@ export function ReplaySkeleton() {
               <div className="dr-skel-line dr-skel-chip" />
             </div>
           </div>
+          <div className="dr-discussion" aria-hidden>
+            <div className="dr-skel-line dr-skel-heading" />
+            <div className="dr-skel-block dr-skel-composer" />
+          </div>
           <div className="dr-side">
-            <div className="dr-skel-block dr-skel-panel" />
+            <MoreSkeleton />
           </div>
         </div>
       </div>
@@ -289,10 +331,14 @@ export default function DebateReplay({
   const router = useRouter();
   const [supabase] = useState(() => createClient());
   const [room, setRoom] = useState<ReplayRoom | null>(null);
-  const [lines, setLines] = useState<Line[]>([]);
+  const [allLines, setLines] = useState<Line[]>([]);
   /* What was checked in the recording (lib/factCheck): shown as playback
      reaches each moment, marked on the seek bar, listed in the panel. */
-  const [checks, setChecks] = useState<FactCheck[]>([]);
+  const [allChecks, setChecks] = useState<FactCheck[]>([]);
+  /* The post screen, opened from here (Post it / Edit), or, on a dev
+     server with ?sample=ended, as it opens over the room when the host
+     ends the live: to look at it without ending one. */
+  const [postFrom, setPostFrom] = useState<"page" | "ended" | null>(null);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const [sideTab, setSideTab] = useState<"transcript" | "checks">("transcript");
   const [comments, setComments] = useState<Comment[]>([]);
@@ -300,8 +346,10 @@ export default function DebateReplay({
   /* Views: read with the page, then the total the view bump returns. */
   const [replayViews, setReplayViews] = useState<number | null>(null);
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
-  /* A finger has no ⌘↩: the composer keeps the hint for a keyboard. */
-  const coarse = useCoarsePointer();
+  /* Who's watching, for the host's own controls (the description). */
+  const [viewerId, setViewerId] = useState<string | null>(null);
+  /* The description: the room's "About this room" (framing.about). */
+  const [about, setAbout] = useState("");
   const [query, setQuery] = useState("");
   const [transcriptOpen, setTranscriptOpen] = useState<boolean | null>(null);
   const theater = useSyncExternalStore(subscribeTheater, readTheater, () => false);
@@ -321,19 +369,24 @@ export default function DebateReplay({
     try {
       supabase.auth
         .getUser()
-        .then(({ data }) => setSignedIn(!!data.user))
+        .then(({ data }) => {
+          setSignedIn(!!data.user);
+          setViewerId(data.user?.id ?? null);
+        })
         .catch(() => setSignedIn(false));
       const [{ data: replay, error: rErr }, { data: tx }, { data: polishedRow }, { data: viewsRow }, { data: checkRows }] = await Promise.all([
         supabase.rpc("get_debate_replay", { p_room: roomId }),
         supabase.rpc("get_debate_transcript", { p_room: roomId, p_limit: 2000 }),
         supabase.from("replay_transcripts").select("status, lines").eq("room_id", roomId).maybeSingle(),
-        supabase.from("debate_rooms").select("replay_views").eq("id", roomId).maybeSingle(),
+        supabase.from("debate_rooms").select("replay_views, framing").eq("id", roomId).maybeSingle(),
         /* Only checked claims are readable (RLS); none before the table exists. */
         supabase.from("recording_fact_checks").select(FACT_CHECK_SELECT).eq("room_id", roomId).order("offset_seconds", { ascending: true }).limit(200),
       ]);
       setChecks(readFactChecks(checkRows));
-      const views = (viewsRow as { replay_views?: number | null } | null)?.replay_views;
+      const roomRow = viewsRow as { replay_views?: number | null; framing?: { about?: string | null } | null } | null;
+      const views = roomRow?.replay_views;
       if (typeof views === "number") setReplayViews((cur) => cur ?? views);
+      setAbout(roomRow?.framing?.about ?? "");
       let r = (replay as ReplayRoom | null) ?? null;
       let txLines = (tx as Line[] | null) ?? [];
       /* The post-run Gemini transcript (full coverage, punctuation,
@@ -360,6 +413,12 @@ export default function DebateReplay({
           offset_seconds: pl.offset_seconds,
         }));
       }
+      /* ?sample=pending / ?sample=unposted on a dev server: this recording
+         as its host sees it before posting it, and as everyone else does. */
+      const sample = process.env.NODE_ENV !== "production" ? new URLSearchParams(window.location.search).get("sample") : null;
+      if (r && (sample === "pending" || sample === "unposted")) {
+        r = { ...r, recording_visibility: "pending", has_recording: !!r.recording_url, recording_url: sample === "pending" ? r.recording_url : null };
+      }
       if (rErr || !r) {
         /* Migration drift (20260851 not applied yet): assemble the header
            from the base tables so an ended room still opens. */
@@ -375,6 +434,10 @@ export default function DebateReplay({
       if (process.env.NODE_ENV !== "production" && new URLSearchParams(window.location.search).get("sample") === "factchecks") {
         const { sampleFactChecks } = await import("@/lib/factCheck/sample");
         setChecks(sampleFactChecks(txLines, r));
+      }
+      if (process.env.NODE_ENV !== "production" && new URLSearchParams(window.location.search).get("sample") === "ended") {
+        setPostFrom("ended");
+        setTimeout(() => videoRef.current?.pause(), 1500);
       }
       if (r?.discussion_post_id) {
         const { data: cs } = await supabase.rpc("get_post_comments", {
@@ -442,6 +505,8 @@ export default function DebateReplay({
   const viewBumpedRef = useRef(false);
   useEffect(() => {
     if (!loaded || !room?.recording_url || room.status !== "ended" || viewBumpedRef.current) return;
+    /* Only its host watches an unposted recording: no views until it's up. */
+    if ((room.recording_visibility ?? "posted") !== "posted") return;
     viewBumpedRef.current = true;
     supabase.rpc("bump_replay_view", { p_room: room.id }).then(({ data }) => {
       if (typeof data === "number") setReplayViews(data);
@@ -486,6 +551,34 @@ export default function DebateReplay({
   const playable = useCallback(
     (sec: number) => videoEnd === null || videoOffset(sec) < videoEnd - 0.5,
     [videoEnd, videoOffset]
+  );
+
+  /* A recording the host hasn't posted (recording_visibility): only they
+     get its address (get_debate_replay), and everything timed against it
+     waits with it, the transcript and the fact checks. */
+  const unposted = !!room && (room.has_recording ?? !!room.recording_url) && (room.recording_visibility ?? "posted") !== "posted";
+  const hiddenFromMe = unposted && !room?.recording_url;
+  /* Trimmed (RecordingPostScreen): the player plays just the part kept,
+     and what was said outside it isn't listed. */
+  const trimStart = room?.recording_trim_start ?? null;
+  const trimEnd = room?.recording_trim_end ?? null;
+  const trim = useMemo(() => readTrim(trimStart, trimEnd), [trimStart, trimEnd]);
+  const range = useMemo(() => trimRange(trim), [trim]);
+  const inTrim = useCallback(
+    (sec: number) => {
+      if (!trim) return true;
+      const t = videoOffset(sec);
+      return t >= (trim.start ?? 0) - 1 && (trim.end === null || t <= trim.end + 1);
+    },
+    [trim, videoOffset]
+  );
+  const lines = useMemo(
+    () => (hiddenFromMe ? NO_LINES : trim ? allLines.filter((l) => l.offset_seconds === null || inTrim(l.offset_seconds)) : allLines),
+    [hiddenFromMe, trim, allLines, inTrim]
+  );
+  const checks = useMemo(
+    () => (hiddenFromMe ? NO_CHECKS : trim ? allChecks.filter((c) => inTrim(c.offset_seconds)) : allChecks),
+    [hiddenFromMe, trim, allChecks, inTrim]
   );
 
   /* Open where someone first speaks (lib/recordingStart). Only once the
@@ -591,10 +684,16 @@ export default function DebateReplay({
     );
   }, [lines, query]);
 
+  /* The post screen has a player of its own: this one waits. */
+  const openPost = () => {
+    videoRef.current?.pause();
+    setPostFrom("page");
+  };
+
   const seekTo = (sec: number) => {
     const v = videoRef.current;
     if (!v) return;
-    v.currentTime = Math.max(0, videoOffset(sec) - 1);
+    v.currentTime = Math.max(trim?.start ?? 0, videoOffset(sec) - 1);
     v.play().catch(() => {});
     setUserScrolled(false);
   };
@@ -719,8 +818,11 @@ export default function DebateReplay({
     replay_views: number | null;
     host: { id: string; username: string; display_name: string | null; avatar_url: string | null } | null;
   };
-  const [more, setMore] = useState<MoreReplay[]>([]);
+  /* Kept with the room it was fetched for: until this room's list is in,
+     `more` is null and the column shows its stand-ins. */
+  const [moreFor, setMoreFor] = useState<{ room: string; rows: MoreReplay[] } | null>(null);
   const selfId = room?.id ?? null;
+  const more = moreFor && moreFor.room === selfId ? moreFor.rows : null;
   const topicKey = room?.topic_key ?? null;
   useEffect(() => {
     if (!selfId) return;
@@ -731,15 +833,17 @@ export default function DebateReplay({
       .eq("status", "ended")
       .eq("is_private", false)
       .not("recording_url", "is", null)
+      .eq("recording_visibility", "posted")
       .neq("id", selfId)
       .order("ended_at", { ascending: false })
       .limit(12)
       .then(({ data }) => {
-        if (!alive || !data) return;
-        const rows = (data as unknown as MoreReplay[]).slice();
+        if (!alive) return;
+        // A failed read ends the stand-ins too: an empty list, not a forever-loading column.
+        const rows = ((data as unknown as MoreReplay[] | null) ?? []).slice();
         // stable sort: same-field replays first, recency preserved within
         rows.sort((a, b) => Number(b.topic_key === topicKey) - Number(a.topic_key === topicKey));
-        setMore(rows.slice(0, 6));
+        setMoreFor({ room: selfId, rows: rows.slice(0, 6) });
       });
     return () => { alive = false; };
   }, [selfId, topicKey, supabase]);
@@ -770,8 +874,16 @@ export default function DebateReplay({
   const recorded = !!room.recording_url;
   const startMs = room.recording_started_at ?? room.started_at;
   const endMs = room.recording_ended_at ?? room.ended_at;
-  const durationLabel =
-    startMs && endMs ? fmtDuration(new Date(endMs).getTime() - new Date(startMs).getTime()) : null;
+  const fullMs = startMs && endMs ? new Date(endMs).getTime() - new Date(startMs).getTime() : null;
+  /* A trimmed recording is as long as the part kept. */
+  const keptMs = !trim || !recorded
+    ? fullMs
+    : videoEnd !== null
+      ? keptLength(trim, videoEnd) * 1000
+      : fullMs !== null
+        ? Math.max(0, (trim.end !== null ? trim.end * 1000 : fullMs) - (trim.start ?? 0) * 1000)
+        : null;
+  const durationLabel = keptMs !== null ? fmtDuration(keptMs) : null;
   const when = room.ended_at ?? room.started_at ?? room.created_at;
   const hasTranscript = lines.length > 0;
   const hasChecks = checks.length > 0;
@@ -790,7 +902,11 @@ export default function DebateReplay({
     }
   };
   const overlayCheck = liveCheck && !dismissed.has(liveCheck.id) && !playerError ? liveCheck : null;
-  const posterStyle = room.thumbnail_url
+  /* The picture behind the box only when there's no video: a playing one
+     carries its own poster, and a picture under it leaked a faint arc
+     along each rounded corner, where the two edges are smoothed
+     differently (Jordan, 2026-12-08: "whats with this"). */
+  const posterStyle = !recorded && room.thumbnail_url
     ? { backgroundImage: `url(${room.thumbnail_url})`, backgroundSize: "cover", backgroundPosition: "center" }
     : undefined;
 
@@ -803,7 +919,7 @@ export default function DebateReplay({
             video across the whole width, everything else just below. The
             player never moves in the page (only its place in the grid
             changes), so switching views never restarts it. */}
-        <div className={`dr-watch${showPanel || more.length > 0 ? "" : " dr-watch--solo"}`}>
+        <div className={`dr-watch${showPanel || more === null || more.length > 0 ? "" : " dr-watch--solo"}`}>
           <div className="dr-stage">
             <div className="dr-player" style={posterStyle}>
               {recorded ? (
@@ -819,6 +935,7 @@ export default function DebateReplay({
                     theater={theater}
                     onTheaterChange={writeTheater}
                     marks={marks}
+                    range={range}
                     startAt={openAt}
                     autoPlay
                     overlay={
@@ -845,7 +962,12 @@ export default function DebateReplay({
                   {room.host && (
                     <UserAvatar username={room.host.username} avatarUrl={room.host.avatar_url} seed={room.host.id} size={56} />
                   )}
-                  {deleted ? (
+                  {hiddenFromMe ? (
+                    <>
+                      <strong>The host hasn&apos;t posted the recording yet</strong>
+                      <span>The discussion is still open.</span>
+                    </>
+                  ) : deleted ? (
                     <>
                       <strong>The recording has been deleted</strong>
                       <span>{deletedNote(room.recording_deleted_at)}</span>
@@ -866,6 +988,21 @@ export default function DebateReplay({
           </div>
 
           <header className="dr-head">
+            {/* The host's own recording, not up yet: only they see it, and
+                this is where they put it up. */}
+            {unposted && recorded && (
+              <div className="dr-unposted">
+                <Icon name="lock" size={14} />
+                <span>
+                  {room.recording_visibility === "private"
+                    ? "You kept this recording private: only you can see it."
+                    : "Only you can see this recording until you post it."}
+                </span>
+                <button type="button" className="dr-btn primary" onClick={openPost}>
+                  Post it
+                </button>
+              </div>
+            )}
             <h1 className="dr-motion">{motion}</h1>
             <div className="dr-meta">
               {/* Views and when it went up come first, the way a video
@@ -875,7 +1012,7 @@ export default function DebateReplay({
                 {fmtAgo(when)}
               </span>
               <span className="dr-tag">
-                <span className="dr-tag-dot" /> {recorded ? "Past discussion" : deleted ? "Recording deleted" : "Ended · no recording"}
+                <span className="dr-tag-dot" /> {recorded || hiddenFromMe ? "Past discussion" : deleted ? "Recording deleted" : "Ended · no recording"}
               </span>
               {topic && (
                 <span className="dr-chip" style={{ borderColor: `${topic.color}55` }}>
@@ -932,6 +1069,12 @@ export default function DebateReplay({
                 <button className="dr-btn" onClick={share} title="Copy the link">
                   <Icon name="share" size={13} /> Share
                 </button>
+                {/* The host changes what's posted: title, description, trim. */}
+                {recorded && !unposted && !!viewerId && viewerId === room.host?.id && (
+                  <button className="dr-btn" onClick={openPost} title="Change the title, description or trim">
+                    <Icon name="pencil" size={13} /> Edit
+                  </button>
+                )}
                 {recorded && hasChecks && (
                   <button
                     className={`dr-btn${showPanel && tab === "checks" ? " is-on" : ""}`}
@@ -954,37 +1097,43 @@ export default function DebateReplay({
                 )}
               </div>
             </div>
+            <ReplayDescription
+              roomId={room.id}
+              about={about}
+              canEdit={!!viewerId && viewerId === room.host?.id}
+              onSaved={setAbout}
+            />
           </header>
 
-          <section className="dr-section dr-discussion">
+          {/* Just comments, as under a video (Jordan, 2026-12-08: "more
+              simple just comments with a small area"): the count, a small
+              box to write in, then what people said — no card, no
+              formatting strip. They land in the room's community thread,
+              where replies and votes live ("Start a thread" / "Open full
+              thread"). */}
+          <section className="dr-discussion">
             <div className="dr-section-head">
-              <div>
-                <h2 className="dr-section-title">
-                  Discussion
-                  {room.discussion_comment_count > 0 && (
-                    <span className="dr-count-chip">{room.discussion_comment_count}</span>
-                  )}
-                </h2>
-                {room.discussion_comment_count === 0 && (
-                  <p className="dr-section-sub">Nobody has weighed in yet — be the first.</p>
-                )}
-              </div>
-              <button className="dr-btn" onClick={openDiscussion} disabled={discussBusy}>
-                <Icon name="megaphone" size={13} />
-                {discussBusy ? "Opening…" : "Open full thread"}
+              <h2 className="dr-comments-title">
+                {room.discussion_comment_count > 0
+                  ? `${room.discussion_comment_count} ${room.discussion_comment_count === 1 ? "comment" : "comments"}`
+                  : "Comments"}
+              </h2>
+              {/* Always there: a past discussion can still start its
+                  thread (Jordan, 2026-12-08), created on first open. */}
+              <button className="dr-btn dr-thread-btn" onClick={openDiscussion} disabled={discussBusy}>
+                <Icon name="message-square" size={13} />
+                {discussBusy ? "Opening…" : room.discussion_post_id ? "Open full thread" : "Start a thread"}
               </button>
             </div>
 
-            {/* The same composer and thread as a community post: comments
-                land in the room's community thread, where replies and votes
-                live ("Open full thread"). */}
             <div className="flex gap-2 items-end cm-composer-row dr-composer">
               <span className="relative flex-1 min-w-0">
                 <RichEditor
                   compact
+                  toolbar={false}
                   value={commentDraft}
                   onChange={setCommentDraft}
-                  placeholder={signedIn ? (coarse ? "Add a comment…" : "Add a comment… (@ to mention, ⌘↩ to send)") : "Sign in to comment"}
+                  placeholder={signedIn ? "Add a comment…" : "Sign in to comment"}
                   onSubmit={() => { void submitReplayComment(); }}
                   mentions={!!signedIn}
                   onFocus={() => { if (signedIn === false) window.location.href = "/login"; }}
@@ -993,8 +1142,7 @@ export default function DebateReplay({
               <button
                 onClick={() => { void submitReplayComment(); }}
                 disabled={commentBusy || !commentDraft.trim()}
-                className="cm-send cursor-pointer text-[12.5px] shrink-0 off-solid disabled:cursor-default"
-                style={{ background: "#2f7fe0", border: "none", color: "#fff", borderRadius: 999, height: 36, padding: "0 18px", fontWeight: 600, fontFamily: "inherit" }}
+                className="cm-send dr-comment-send cursor-pointer text-[12.5px] shrink-0 off-solid disabled:cursor-default"
               >
                 {commentBusy ? "Posting…" : "Comment"}
               </button>
@@ -1133,8 +1281,8 @@ export default function DebateReplay({
               )}
             </aside>
             )}
-            {more.length > 0 && (
-              <section className="dr-section dr-more">
+            {more === null ? <MoreSkeleton /> : more.length > 0 && (
+              <section className="dr-more">
                 <div className="dr-section-head">
                   <div>
                     <h2 className="dr-section-title">More past discussions</h2>
@@ -1178,6 +1326,29 @@ export default function DebateReplay({
         <div className="dr-toast" role="status">
           {toast}
         </div>
+      )}
+      {postFrom && recorded && (
+        <RecordingPostScreen
+          room={room}
+          about={about}
+          from={postFrom}
+          onClose={() => setPostFrom(null)}
+          onSaved={(r) => {
+            setRoom((cur) =>
+              cur
+                ? {
+                    ...cur,
+                    motion: r.motion,
+                    recording_visibility: r.visibility,
+                    recording_trim_start: r.trim_start,
+                    recording_trim_end: r.trim_end,
+                  }
+                : cur
+            );
+            setAbout(r.about);
+            setToast(r.visibility === "posted" ? (unposted ? "Posted" : "Saved") : "Kept private");
+          }}
+        />
       )}
     </div>
   );

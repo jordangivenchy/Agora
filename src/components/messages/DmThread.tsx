@@ -837,7 +837,7 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
           alignItems: "center",
           gap: 8,
           padding: page ? "12px 16px" : onBack ? "10px 14px" : "8px 12px",
-          borderBottom: "1px solid rgba(255,255,255,0.08)",
+          borderBottom: "var(--edge)",
           minHeight: page ? 56 : 46,
           flexShrink: 0,
         }}
@@ -1347,7 +1347,7 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
               overflowY: "hidden",
               resize: "none",
               borderRadius: 10,
-              border: "var(--edge-strong)",
+              border: "var(--edge)",
               background: "#000",
               color: "white",
               fontSize: 14.5,
@@ -1423,7 +1423,7 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
               ...dmIconBtn,
               /* Nothing to send yet: a solid quiet disc, not a faded yellow one. */
               background: canSend ? YELLOW : "#000",
-              border: canSend ? "none" : "var(--edge-strong)",
+              border: canSend ? "none" : "var(--edge)",
               color: canSend ? YELLOW_INK : "#6f6f7c",
               cursor: canSend ? "pointer" : "default",
             }}

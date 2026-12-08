@@ -46,6 +46,8 @@ export async function fetchReplays(
     .eq("status", "ended")
     .eq("is_private", false)
     .not("recording_url", "is", null)
+    /* Only recordings their hosts have posted (RecordingPostScreen). */
+    .eq("recording_visibility", "posted")
     .order("ended_at", { ascending: false, nullsFirst: false })
     .range(offset, offset + limit - 1);
   if (field) q = q.eq("topic_key", field);
@@ -63,7 +65,8 @@ export async function countReplays(supabase: SupabaseClient, field: string | nul
     .select("id", { count: "exact", head: true })
     .eq("status", "ended")
     .eq("is_private", false)
-    .not("recording_url", "is", null);
+    .not("recording_url", "is", null)
+    .eq("recording_visibility", "posted");
   if (field) q = q.eq("topic_key", field);
   const { count } = await q;
   return count ?? 0;

@@ -33,7 +33,6 @@ function activeFor(pathname: string | null): HomeNavId | null {
   if (!pathname) return null;
   if (pathname === "/") return "home";
   if (pathname.startsWith("/feed")) return "feed";
-  if (pathname.startsWith("/trending")) return "trending";
   if (pathname.startsWith("/explore")) return "explore";
   if (pathname.startsWith("/communities") || pathname.startsWith("/posts")) return "communities";
   if (pathname.startsWith("/news")) return "news";

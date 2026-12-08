@@ -1,0 +1,6 @@
+/* The right rail (FeedRail). Its first heading starts at the rail's top,
+   level with the page title beside it, not 16px under it. */
+.feed-rail > h2:first-child { margin-top: 0 !important; }
+/* On Your feed the rail starts level with the page's title row: its first
+   heading takes that row's height, so the two read on one line. */
+.feed-body > .feed-rail > h2:first-child { min-height: 36px; margin-bottom: 4px !important; }

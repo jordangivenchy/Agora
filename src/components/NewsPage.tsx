@@ -8,7 +8,8 @@
    the create modal with the headline as the motion. Curated news_topics
    rows (suggested motions) render as their own section when present. */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import useScrollMemory from "@/lib/useScrollMemory";
 import { createClient } from "@/lib/supabase-browser";
 import { leaveQueue as leaveTopicQueue, openQueue, useQueue } from "@/lib/queue";
 import { Icon } from "@/components/icons";
@@ -246,6 +247,10 @@ export default function NewsPage({ open = true, onClose, onStartDebate: startDeb
 
   useEscapeClose(open, close);
 
+  /* Your place, back where it was after opening a story. */
+  const pageRef = useRef<HTMLDivElement>(null);
+  useScrollMemory("agora:news-scroll", "news", pageRef, open && stories !== null);
+
   const pct = useMemo(() => {
     if (!daily) return { pro: 50, total: 0 };
     const pro = daily.proVotes + (voted === "pro" ? 1 : 0);
@@ -260,6 +265,7 @@ export default function NewsPage({ open = true, onClose, onStartDebate: startDeb
 
   return (
     <div
+      ref={pageRef}
       className="fixed overflow-y-auto shell-page news-page"
       style={{
         top: "var(--nav-height)",
@@ -273,7 +279,7 @@ export default function NewsPage({ open = true, onClose, onStartDebate: startDeb
       {/* Inline spacing on purpose: this renders inside the MVP shell,
           whose CSS reset out-cascades Tailwind spacing utilities (and
           arbitrary ones like max-w-[1280px] silently fail there). */}
-      {/* Same frame as Trending / Communities / Feed: 1440 wide, the same
+      {/* Same frame as Communities / Feed: 1440 wide, the same
           gutters (12px on phones via .shell-page-inner), title top-left. */}
       <div className="shell-page-inner" style={{ maxWidth: 1800, margin: 0, padding: "20px 24px 40px", boxSizing: "border-box" }}>
         <div className="page-head news-head">

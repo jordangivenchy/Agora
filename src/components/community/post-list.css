@@ -1,0 +1,75 @@
+/* A list of posts drawn as one panel with a hairline between them, as a
+   Twitter timeline: separate cards with gaps between them looked
+   terrible ("connect them", Jordan, 2026-12-08). The cards inside give
+   up their own border, corners and margin — over the phone rules for
+   .cm-card in globals.css too, hence the doubled class. Used by the home
+   feed and the profile's Posts and Reposts. */
+.post-list {
+  border: var(--edge);
+  border-radius: 14px;
+  background: #000;
+  overflow: hidden;
+}
+.post-list > *,
+.post-list > .cm-card.cm-card {
+  border: none !important;
+  border-radius: 0 !important;
+  margin: 0 !important;
+}
+.post-list > * + *,
+.post-list > .cm-card.cm-card + * { border-top: var(--edge) !important; }
+/* A row that is one link (the feed rail's Live now and Upcoming)
+   lightens like a post does. */
+.post-list > a:hover { background: rgba(255, 255, 255, 0.025); }
+/* Something other than a post in the list (people to follow). */
+.post-list > .post-list-pad { padding: 12px !important; }
+/* A post in the panel doesn't lift on hover (it would ride over the
+   lines); the row lightens a touch instead, as on Twitter. */
+.post-list > .cm-card.cm-card:hover {
+  transform: none;
+  box-shadow: none;
+  background: rgba(255, 255, 255, 0.025) !important;
+}
+
+/* The link over each post card (PostCard): there for the keyboard and
+   screen readers, invisible to the mouse, which reaches the card and the
+   buttons inside it. Focused from the keyboard, it rings the card. */
+.post-open-link {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+}
+.post-open-link:focus { outline: none; }
+.post-open-link:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.75);
+  outline-offset: -2px;
+}
+
+/* The feed's vote buttons (InlineVotes): a faint light under the
+   pointer, as the action buttons beside them have (post-actions.css). */
+.vote-inline button:hover { background: rgba(255, 255, 255, 0.07) !important; }
+
+/* Post action icons (PostActions, and the board's own row in
+   CommunitiesPage): a faint light under the pointer, no colour. */
+.post-act:hover { background: rgba(255, 255, 255, 0.07) !important; }
+
+/* Loading: grey stand-ins in the shape of a list of posts
+   (PostListSkeleton), wherever posts load. */
+.post-sk {
+  display: block;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
+  animation: post-sk-pulse 1.4s ease-in-out infinite;
+}
+.post-sk-line { height: 10px; margin-bottom: 8px; }
+.post-sk-avatar { width: 32px; height: 32px; border-radius: 999px; flex-shrink: 0; }
+.post-sk-row { display: flex; gap: 10px; padding: 12px; }
+@keyframes post-sk-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .post-sk { animation: none; }
+}

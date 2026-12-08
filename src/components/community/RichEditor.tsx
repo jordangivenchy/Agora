@@ -55,7 +55,10 @@ const MentionList = forwardRef<{ onKeyDown: (p: SuggestionKeyDownProps) => boole
     if (!rect || items.length === 0 || typeof document === "undefined") return null;
     return createPortal(
       <div
-        className="fixed z-[200] overflow-hidden"
+        /* Above every modal and sheet (the New post window is 1200, sheets
+           1300): at 200 the list opened behind the composer, so @ seemed
+           to do nothing. */
+        className="fixed z-[1400] overflow-hidden"
         style={{
           top: rect.bottom + 4, left: rect.left, minWidth: 220,
           background: "#000",

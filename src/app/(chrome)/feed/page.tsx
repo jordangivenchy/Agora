@@ -6,10 +6,12 @@ import FeedPage from "@/components/feed/FeedPage";
 
 export const metadata: Metadata = { title: "Your feed · AgoraSphere" };
 
-export default function FeedRoute() {
+/* ?filter= picks the feed's filter: /trending sends people to Popular. */
+export default async function FeedRoute({ searchParams }: { searchParams: Promise<{ filter?: string | string[] }> }) {
+  const { filter } = await searchParams;
   return (
     <>
-      <FeedPage />
+      <FeedPage initialFilter={typeof filter === "string" ? filter : undefined} />
     </>
   );
 }
