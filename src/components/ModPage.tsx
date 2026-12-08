@@ -2,7 +2,9 @@
 
 /* /mod — the moderation queue.
    Lists user reports via mod_list_reports and resolves them via
-   mod_resolve_report. Both RPCs are gated server-side by
+   mod_resolve_report. A report of a post or a comment links to it, and
+   mod_remove_reported takes it down (and closes the report). All three
+   RPCs are gated server-side by
    assert_moderator(); the client-side gate here is UX only —
    non-moderators are bounced home before seeing an empty shell.
 
@@ -17,6 +19,7 @@ import { createClient } from "@/lib/supabase-browser";
 import type { ModInitial, ModReport } from "@/lib/modData";
 import { sessionUser } from "@/lib/session";
 import { progressOnClick } from "@/lib/progress";
+import { pathFor } from "@/lib/routes";
 
 type Report = ModReport;
 
@@ -47,6 +50,17 @@ const card: React.CSSProperties = {
   border: "0.5px solid #2e2e38",
   borderRadius: 12,
 };
+
+/** What a report is about, for its line: a post, a comment, or where a person was reported. */
+function where(r: Report): string {
+  return r.context === "post" ? "a post" : r.context === "comment" ? "a comment" : `in ${r.context}`;
+}
+
+/** The thread a reported post or comment is in, scrolled to the comment. */
+function contentLink(r: Report): string | null {
+  if (r.context !== "post" && r.context !== "comment") return null;
+  return r.post_id ? pathFor.post(r.post_id, r.context === "comment" ? r.comment_id : null) : null;
+}
 
 function timeAgo(iso: string): string {
   const mins = Math.floor((Date.now() - +new Date(iso)) / 60_000);
@@ -130,6 +144,30 @@ export default function ModPage({ initial }: {
     }
   }
 
+  /* Take a reported post or comment down. The server closes this report
+     and any other open one about the same thing; mirror that here. */
+  async function removeContent(report: Report) {
+    const what = report.context === "comment" ? "comment" : "post";
+    if (!confirm(what === "post" ? "Remove this post? Its comments go with it." : "Remove this comment? Replies to it go with it.")) return;
+    setBusyId(report.id);
+    setActionError(null);
+    const { error } = await supabase.rpc("mod_remove_reported", { p_report: report.id });
+    setBusyId(null);
+    if (error) {
+      setActionError(`Couldn't remove the ${what}: ${error.message}`);
+      return;
+    }
+    const same = (r: Report) =>
+      r.id === report.id ||
+      (r.context === report.context &&
+        (what === "comment" ? r.comment_id === report.comment_id : r.post_id === report.post_id));
+    setReports((rs) => rs.map((r) => {
+      if (!same(r)) return r;
+      const close = r.id === report.id || r.status === "open" || r.status === "reviewed";
+      return { ...r, content_gone: true, status: close ? "actioned" : r.status };
+    }));
+  }
+
   if (!checked) return <RouteLoading />;
 
   return (
@@ -206,7 +244,7 @@ export default function ModPage({ initial }: {
                     {REASON_LABEL[r.reason] ?? r.reason}
                   </span>
                   <span className="text-[11px]" style={{ color: "#8b8b94" }}>
-                    in {r.context} · {timeAgo(r.created_at)}
+                    {where(r)} · {timeAgo(r.created_at)}
                   </span>
                 </div>
 
@@ -226,12 +264,31 @@ export default function ModPage({ initial }: {
 
                 {r.message_content && (
                   <p className="m-0 mt-1.5 text-[11px] px-3 py-2 rounded-lg"
-                    style={{ background: "rgba(10,10,14,0.8)", border: "0.5px solid #2e2e38", color: "#9a9aa2" }}>
-                    Reported message: &ldquo;{r.message_content}&rdquo;
+                    style={{ background: "rgba(10,10,14,0.8)", border: "0.5px solid #2e2e38", color: "#9a9aa2", whiteSpace: "pre-line", maxHeight: 160, overflow: "auto" }}>
+                    Reported {r.context === "post" ? "post" : r.context === "comment" ? "comment" : "message"}: &ldquo;{r.message_content}&rdquo;
+                  </p>
+                )}
+
+                {contentLink(r) && (
+                  <p className="m-0 mt-1.5 text-[11.5px]">
+                    {r.content_gone ? (
+                      <span style={{ color: "#8b8b94" }}>The {r.context} has been removed.</span>
+                    ) : (
+                      <a href={contentLink(r)!} target="_blank" rel="noopener" style={{ color: "#9cc4f0", textDecoration: "none" }}>
+                        Open the {r.context} ↗
+                      </a>
+                    )}
                   </p>
                 )}
 
                 <div className="flex gap-2 mt-3 flex-wrap">
+                  {contentLink(r) && !r.content_gone && (
+                    <button onClick={() => removeContent(r)} disabled={busyId === r.id}
+                      className="cursor-pointer text-[11px] px-3 py-1.5 rounded-lg"
+                      style={{ background: "#111114", border: "1px solid #33333c", color: "#ff8a80", fontFamily: "inherit" }}>
+                      Remove {r.context}
+                    </button>
+                  )}
                   {r.status !== "actioned" && (
                     <button onClick={() => resolve(r, "actioned")} disabled={busyId === r.id}
                       className="cursor-pointer text-[11px] px-3 py-1.5 rounded-lg"

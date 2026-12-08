@@ -2,9 +2,10 @@
    (components/CommunitiesPage.tsx: sheetItems, postActions, the repost
    dialog, the edit box). A post: copy link, repost, copy text; edit for
    its author; feature on home for site moderators; pin and remove for
-   the community's moderators; delete for its author. A comment: reply,
-   copy text, copy link, hide; pin on a root comment for moderators;
-   delete for its author, remove for moderators. The same writes the site
+   the community's moderators; report for everyone but its author;
+   delete for its author. A comment: reply, copy text, copy link, hide;
+   pin on a root comment for moderators; report for everyone but its
+   author; delete for its author, remove for moderators. The same writes the site
    makes: repost_post, edit_post, set_post_featured, set_post_pinned,
    set_comment_pinned, and deletes on community_posts and
    community_comments, whose policies let authors and moderators through.
@@ -23,6 +24,7 @@ import { SITE } from "./api";
 import { showToast } from "./toast";
 import { copyToClipboard } from "./clipboard";
 import { ItemSheet, type SheetItem } from "./itemSheet";
+import { ReportSheet, type ReportTarget } from "./report";
 import { ComposerSheet, POST_BODY_MAX } from "./composer";
 import { plainPreview } from "./richText";
 import { cleanTextError, BODY_MIN } from "./cleanText";
@@ -74,6 +76,7 @@ export function PostActionsProvider({ children }: { children: ReactNode }) {
   const [sheet, setSheet] = useState<{ title: string; items: SheetItem[] } | null>(null);
   const [editing, setEditing] = useState<{ post: MenuPost; h?: PostHandlers } | null>(null);
   const [reposting, setReposting] = useState<{ post: MenuPost; h?: PostHandlers } | null>(null);
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
 
   /* Which communities I moderate: loaded with the session, refreshed each
      time a menu opens (the first open waits for it). */
@@ -143,6 +146,20 @@ export function PostActionsProvider({ children }: { children: ReactNode }) {
         })(),
       });
     }
+    if (p.author_id && p.author_username && !mine) {
+      const by = { id: p.author_id, name: p.author_username };
+      items.push({
+        icon: "flag-outline",
+        label: "Report post",
+        run: () => {
+          if (needAuth()) return;
+          setReporting({
+            userId: by.id, username: by.name, context: "post", postId: p.id,
+            messagePreview: plainPreview([p.title, p.body].filter(Boolean).join(" — ")),
+          });
+        },
+      });
+    }
     if (mine || mod) {
       items.push({
         icon: "trash-outline",
@@ -189,6 +206,20 @@ export function PostActionsProvider({ children }: { children: ReactNode }) {
         })(),
       });
     }
+    if (c.author_id && !mine) {
+      const by = c.author_id;
+      items.push({
+        icon: "flag-outline",
+        label: "Report comment",
+        run: () => {
+          if (needAuth()) return;
+          setReporting({
+            userId: by, username: c.author_username, context: "comment", postId: c.post_id, commentId: c.id,
+            messagePreview: plainPreview(c.body),
+          });
+        },
+      });
+    }
     if (mine || mod) {
       items.push({
         icon: "trash-outline",
@@ -211,7 +242,7 @@ export function PostActionsProvider({ children }: { children: ReactNode }) {
       });
     }
     setSheet({ title: `@${c.author_username}'s comment`, items });
-  }, [uid, rolesNow]);
+  }, [uid, rolesNow, needAuth]);
 
   useEffect(() => {
     registerPostMenus({
@@ -245,6 +276,7 @@ export function PostActionsProvider({ children }: { children: ReactNode }) {
         }}
       />
       <RepostSheet target={reposting} uid={uid} onClose={() => setReposting(null)} />
+      <ReportSheet target={reporting} onClose={() => setReporting(null)} />
     </>
   );
 }

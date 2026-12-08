@@ -122,6 +122,7 @@ These aren't site features, but no beta user sees the app until they're done:
 | Site moderators: report queue | Yes | Yes | Settings → Moderation |
 | Site moderators: warn, suspend, ban, verify a person | Yes | Yes | — |
 | Report a person (profile, room, chat, messages) | Yes | Yes | — |
+| Report a post or a comment | Yes | Yes | Post and comment menus; the queue links to it and can remove it. Needs migration 20261208 |
 | Staff totals desk (/totals) | Yes | No | Staff-only; fine to leave on the site |
 | Verified marks beside names | Yes | Yes | — |
 | Blocked-word filter | Yes | Yes | Same word list |
@@ -267,7 +268,7 @@ The app has the same 11 sections as the site's Settings page, with the same swit
 
 ## Missing on both (not a gap between them)
 
-- Reporting a post, comment, community, replay or clip. Only people can be reported.
+- Reporting a community, replay or clip. People, posts and comments can be reported.
 - Captions on replays, and links to a moment in a replay.
 - Editing a comment or a message.
 - A host deleting a replay or clip. They only expire after 30 days.

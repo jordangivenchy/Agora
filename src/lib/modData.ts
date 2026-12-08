@@ -19,6 +19,11 @@ export type ModReport = {
   reporter_username: string;
   reported_user_id: string | null;
   reported_username: string;
+  /** A reported post, or the post a reported comment is in (absent before 20261208). */
+  post_id?: string | null;
+  comment_id?: string | null;
+  /** The reported post or comment has since been deleted. */
+  content_gone?: boolean | null;
 };
 
 export type ModInitial =

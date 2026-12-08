@@ -470,6 +470,17 @@ describe("reportMessage", () => {
     expect(e.description).toContain(" └ · The message:\n> you @everyone are wrong");
     expect(reportMessage({ id: "r3", reason: "threats_violence", description: null, context: "profile", message_content: null, created_at: "2026-09-12T01:00:00.000Z" }, null, null, null, ORIGIN).embeds![0].title).toBe("Report: Threats or violence");
   });
+
+  it("links a reported post, and a reported comment inside its thread", () => {
+    const at = "2026-12-08T01:00:00.000Z";
+    const post = reportMessage({ id: "r4", reason: "spam", description: null, context: "post", message_content: "Buy now\n\nCheap", created_at: at, post_id: "p1", comment_id: null }, null, HOST, null, ORIGIN).embeds![0];
+    expect(post.description).toContain(" └ · Where: **in a post**");
+    expect(post.description).toContain(" └ · **[Open the post](https://agorasphere.net/posts/p1)**");
+    expect(post.description).toContain(" └ · The post:\n> Buy now");
+    const comment = reportMessage({ id: "r5", reason: "harassment", description: null, context: "comment", message_content: "rude", created_at: at, post_id: "p1", comment_id: "c9" }, null, HOST, null, ORIGIN).embeds![0];
+    expect(comment.description).toContain(" └ · **[Open the comment](https://agorasphere.net/posts/p1#comment-c9)**");
+    expect(comment.description).toContain(" └ · The comment:\n> rude");
+  });
 });
 
 describe("gateJoinMessage", () => {

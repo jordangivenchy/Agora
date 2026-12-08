@@ -153,7 +153,7 @@ export async function POST(request: NextRequest) {
     if (event === "user_report") {
       const { data: report } = await admin
         .from("user_reports")
-        .select("id, reporter_id, reported_user_id, reported_username, reason, description, context, room_id, message_content, status, created_at")
+        .select("id, reporter_id, reported_user_id, reported_username, reason, description, context, room_id, message_content, status, created_at, post_id, comment_id")
         .eq("id", id)
         .maybeSingle();
       if (!report) return NextResponse.json({ ok: true, posted: false, skipped: "no_report" });
