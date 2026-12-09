@@ -14,6 +14,7 @@ import { openAppSettings } from "./liveRoom";
 import { gateCopy, joinWithCode, requestCommunityNote, type Gate, type RoomDetail } from "./roomData";
 import { colors, fonts } from "./theme";
 import { LoadingLine } from "./sky";
+import { isPosted } from "../../src/lib/recordingVisibility";
 
 const CARD = { backgroundColor: "#0e0e11", borderWidth: 1, borderColor: "#2a2a33", borderRadius: 14 } as const;
 
@@ -122,15 +123,26 @@ export function NoteRequestSheet({ open, onClose, room }: { open: boolean; onClo
   );
 }
 
-export function EndedCard({ room, onWatch, onHome }: { room: RoomDetail; onWatch: () => void; onHome: () => void }) {
+/* The words are the site's (AgoraRoomPage's ended card). A recording is
+   the host's alone until they post it (recording_visibility), so nobody
+   is told one is on its way before then. The host is asked about it in a
+   sheet of its own (recordingPost.tsx), wherever closing the stage leaves
+   them. */
+export function EndedCard({ room, mine = false, onWatch, onHome }: { room: RoomDetail; mine?: boolean; onWatch: () => void; onHome: () => void }) {
+  const posted = isPosted(room.recording_visibility);
   return (
     <View style={[CARD, { padding: 16, gap: 10 }]} accessibilityRole="alert">
       <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 16 }}>Discussion ended</Text>
       <Text style={{ color: "#c9c9d2", fontFamily: fonts.body, fontSize: 13, lineHeight: 18 }}>
-        The host closed the stage.{room.recording_url ? " The recording will be available shortly — it finalizes a few seconds after the stream stops." : " The transcript and discussion are open now."}
+        {mine ? "You closed the stage." : "The host closed the stage."}
+        {!room.recording_url
+          ? mine ? " It wasn't recorded, so there's no recording to post. The transcript and discussion are open now." : " The transcript and discussion are open now."
+          : posted
+            ? " The recording will be available shortly — it finalizes a few seconds after the stream stops."
+            : mine ? " Only you can see the recording until you post it." : " The host hasn't posted the recording yet. The discussion is open now."}
       </Text>
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <Btn label={room.recording_url ? "Watch the discussion" : "Transcript & discussion"} primary onPress={onWatch} />
+        <Btn label={!room.recording_url ? "Transcript & discussion" : posted || mine ? "Watch the discussion" : "Go to the discussion"} primary onPress={onWatch} />
         <Btn label="Back to home" onPress={onHome} />
       </View>
     </View>

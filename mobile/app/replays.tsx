@@ -28,8 +28,9 @@ const FIELDS: { key: string; label: string; color: string }[] = [
 const PAGE = 24;
 const SELECT = "id, motion, topic_key, thumbnail_url, recording_url, started_at, ended_at, recording_started_at, recording_ended_at, replay_views, host:users!host_id(id, username, display_name, avatar_url)";
 
+/* Only recordings their hosts have posted (recording_visibility), as the site's /replays. */
 function archive(db: SupabaseClient, field: string | null) {
-  let q = db.from("debate_rooms").select(SELECT).eq("status", "ended").eq("is_private", false).not("recording_url", "is", null);
+  let q = db.from("debate_rooms").select(SELECT).eq("status", "ended").eq("is_private", false).not("recording_url", "is", null).eq("recording_visibility", "posted");
   if (field) q = q.eq("topic_key", field);
   return q;
 }
@@ -39,7 +40,7 @@ async function fetchPage(field: string | null, offset: number): Promise<ReplayLi
   return ((data ?? []) as unknown as (ReplayListRoom & { host: ReplayListRoom["host"] | ReplayListRoom["host"][] })[]).map((r) => ({ ...r, host: Array.isArray(r.host) ? r.host[0] ?? null : r.host }));
 }
 async function countAll(field: string | null): Promise<number> {
-  let q = supabase.from("debate_rooms").select("id", { count: "exact", head: true }).eq("status", "ended").eq("is_private", false).not("recording_url", "is", null);
+  let q = supabase.from("debate_rooms").select("id", { count: "exact", head: true }).eq("status", "ended").eq("is_private", false).not("recording_url", "is", null).eq("recording_visibility", "posted");
   if (field) q = q.eq("topic_key", field);
   const { count } = await q;
   return count ?? 0;

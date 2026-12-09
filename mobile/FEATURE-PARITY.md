@@ -184,6 +184,12 @@ These aren't site features, but no beta user sees the app until they're done:
 | Like, views, share | Yes | Yes | — |
 | Comments under a replay | Yes, with "Open full thread" | Partly | No "Open full thread" unless the room was posted to a community, so replies and votes on those comments can't be reached |
 | More past discussions | Yes | Yes | — |
+| After a live, the host is asked "Post the recording?" (Post it, Keep it private, Decide later) | Yes | Yes | Added 8 December. The app asks from a sheet when the host ends the room, and again from a "Post it" line on the recording's own page |
+| Before posting: trim the ends, title, description | Yes | Yes | Added 8 December. Drag the two ends, or "Start here" / "End here" while it plays |
+| A recording that's private or not posted yet is hidden from everyone but its host | Yes | Yes | Added 8 December: out of Replays, Explore, Trending, profiles, threads, clips and "More past discussions". The host sees it marked "Private" or "Not posted" |
+| A trimmed recording plays only the part the host kept | Yes | Yes | Added 8 December: the clock, seek bar, skips, transcript, fact checks, mini player and new clips all keep to it |
+| Host changes a posted recording (trim, title, description, make it private) | Yes | Yes | Added 8 December: "Edit" on the recording's page |
+| Description under a recording | Yes | Yes | Added 8 December |
 | Make a clip | Drag the ends on a strip, loops while you choose | Partly | Ends move 5 seconds at a time or "Here" |
 | Clip page | Plays just the clip, Download, Post to community, More clips | Partly | The seek bar covers the whole recording; no Download |
 | Download a clip as a video | Yes | No | — |
@@ -318,3 +324,4 @@ Where each top gap lives in the app:
 | Post formatting | `mobile/src/richText.tsx` and `mobile/src/composer.tsx` vs the site's `src/components/community/RichText.tsx` |
 | Profile links, Message, New post | `mobile/src/profileScreen.tsx` vs the site's `src/components/ProfileView.tsx` |
 | Clips from this discussion | `mobile/app/replay/[id].tsx` (`fetchClips` with a limit of 24, then filtered by room) |
+| Posting, trimming and hiding recordings | `mobile/src/recordingPost.tsx` (the sheet and the after-a-live prompt), `mobile/src/replayDock.tsx` (keeps the player inside the trim), and the shared rules in the site's `src/lib/recordingVisibility.ts` and `src/lib/recordingTrim.ts`; the site's screen is `src/components/agora/RecordingPostScreen.tsx`. To see the states without hosting a room, open `/replay/<id>?sample=pending`, `unposted`, `ended` or `trim` in a development build: they save nothing and add no view |

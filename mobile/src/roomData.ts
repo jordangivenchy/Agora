@@ -34,6 +34,10 @@ export interface RoomDetail {
   thumbnail_url: string | null;
   hls_url: string | null;
   recording_url: string | null;
+  /** 'pending' until the host answers "Post the recording?", then
+      'posted' or 'private' (recordingPost.tsx). Only a posted one is
+      anyone's but the host's to watch. */
+  recording_visibility?: string | null;
   framing: RoomFraming | null;
   host_left_at: string | null;
   is_private: boolean | null;
@@ -43,7 +47,7 @@ export interface RoomDetail {
 
 export const ROOM_SELECT =
   "id, motion, status, scheduled_start, started_at, ended_at, created_at, viewer_count, host_id, topic_key, community_id, pro_size, con_size, " +
-  "speaker_requests_locked, queue_auto_advance, mic_user_id, thumbnail_url, hls_url, recording_url, framing, host_left_at, is_private, access_mode, " +
+  "speaker_requests_locked, queue_auto_advance, mic_user_id, thumbnail_url, hls_url, recording_url, recording_visibility, framing, host_left_at, is_private, access_mode, " +
   "host:users!host_id(username, display_name, avatar_url)";
 
 export function roomHost(room: RoomDetail): RoomHost | null {
@@ -215,7 +219,20 @@ export const sendInvite = (supabase: SupabaseClient, roomId: string, inviterId: 
 export const setAutoAdvance = (supabase: SupabaseClient, roomId: string, on: boolean) => supabase.from("debate_rooms").update({ queue_auto_advance: on }).eq("id", roomId);
 export const muteAllSpeakers = (supabase: SupabaseClient, roomId: string) =>
   supabase.from("debate_participants").update({ mic_muted: true }).eq("room_id", roomId).eq("stage_role", "speaker").is("left_at", null);
-export const endDiscussion = (supabase: SupabaseClient, roomId: string) => supabase.from("debate_rooms").update({ status: "ended", ended_at: new Date().toISOString() }).eq("id", roomId);
+/* Closing the stage, from anywhere in the app (the room's Leave, the
+   host's panel, the call's bar). It says so once the room has ended, so
+   the host can be asked what happens to the recording wherever that
+   leaves them (recordingPost.tsx): the three places all send them on. */
+const stageClosed = new Set<(roomId: string) => void>();
+export function onStageClosed(fn: (roomId: string) => void): () => void {
+  stageClosed.add(fn);
+  return () => { stageClosed.delete(fn); };
+}
+export const endDiscussion = (supabase: SupabaseClient, roomId: string) =>
+  supabase.from("debate_rooms").update({ status: "ended", ended_at: new Date().toISOString() }).eq("id", roomId).then((res) => {
+    if (!res.error) for (const fn of stageClosed) fn(roomId);
+    return res;
+  });
 export const setSeatMuted = (supabase: SupabaseClient, seatId: string, muted: boolean) => supabase.from("debate_participants").update({ mic_muted: muted }).eq("id", seatId);
 export const removeFromRoom = (supabase: SupabaseClient, seatId: string) => supabase.from("debate_participants").update({ left_at: new Date().toISOString() }).eq("id", seatId);
 

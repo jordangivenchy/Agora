@@ -5,8 +5,14 @@
    get_debate_transcript), the discussion thread (ensure_debate_discussion
    makes the post on first use; get_post_comments reads it), likes
    (replay_like_state, toggle_replay_like), the view count
-   (bump_replay_view), and more recorded discussions to watch next. */
+   (bump_replay_view), and more recorded discussions to watch next.
+
+   A recording is its host's alone until they post it
+   (recording_visibility, src/lib/recordingVisibility): get_debate_replay
+   gives its address to nobody else, and every list here read straight
+   from the table leaves unposted ones out, as the site's lists do. */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { forViewer, isPosted } from "../../src/lib/recordingVisibility";
 import { parseTimeline, type TimelineSpan } from "../../src/components/agora/hlsTimeline";
 import { FACT_CHECK_SELECT, readFactChecks, type FactCheck } from "../../src/lib/factCheck/verdicts";
 import type { CommentRow } from "./communities";
@@ -28,6 +34,16 @@ export interface ReplayRoom {
   host: ReplayPerson | null;
   speakers: ReplaySpeaker[];
   recording_url: string | null;
+  /** There is a recording, whether or not this viewer gets its address:
+      until the host posts it ('pending' or 'private') only the host does. */
+  has_recording?: boolean;
+  recording_visibility?: "pending" | "posted" | "private" | null;
+  /** Where the posted recording starts and ends, in video seconds (the
+      host's trim: src/lib/recordingTrim). Null at an end left as it is. */
+  recording_trim_start?: number | null;
+  recording_trim_end?: number | null;
+  /** The description the host gave it (the room's framing.about). */
+  about?: string;
   recording_started_at: string | null;
   recording_ended_at: string | null;
   /** When the recording deletes itself (30 days after the room ends). */
@@ -124,7 +140,12 @@ async function loadFallback(supabase: SupabaseClient, roomId: string): Promise<{
       thumbnail_url: (r.thumbnail_url as string | null) ?? null,
       host: (host as ReplayPerson | null) ?? null,
       speakers,
-      recording_url: (r.recording_url as string | null) ?? null,
+      /* No viewer check here: an unposted recording is nobody's. */
+      recording_url: isPosted(r.recording_visibility as string | null) ? (r.recording_url as string | null) ?? null : null,
+      has_recording: !!r.recording_url,
+      recording_visibility: ((r.recording_visibility as ReplayRoom["recording_visibility"]) ?? "posted"),
+      recording_trim_start: (r.recording_trim_start as number | null) ?? null,
+      recording_trim_end: (r.recording_trim_end as number | null) ?? null,
       recording_started_at: startedAt,
       recording_ended_at: (r.recording_ended_at as string | null) ?? null,
       recording_expires_at: (r.recording_expires_at as string | null) ?? null,
@@ -144,9 +165,11 @@ export async function fetchReplay(supabase: SupabaseClient, roomId: string): Pro
     supabase.rpc("get_debate_replay", { p_room: roomId }),
     supabase.rpc("get_debate_transcript", { p_room: roomId, p_limit: 2000 }),
     supabase.from("replay_transcripts").select("status, lines").eq("room_id", roomId).maybeSingle(),
-    supabase.from("debate_rooms").select("replay_views").eq("id", roomId).maybeSingle(),
+    supabase.from("debate_rooms").select("replay_views, framing").eq("id", roomId).maybeSingle(),
   ]);
-  const views = (viewsRow as { replay_views?: number | null } | null)?.replay_views ?? null;
+  const roomRow = viewsRow as { replay_views?: number | null; framing?: { about?: string | null } | null } | null;
+  const views = roomRow?.replay_views ?? null;
+  const about = roomRow?.framing?.about ?? "";
   let room = (replay as ReplayRoom | null) ?? null;
   let lines = (tx as TranscriptLine[] | null) ?? [];
   /* The post-run transcript (full coverage, punctuation, speakers aligned)
@@ -171,7 +194,7 @@ export async function fetchReplay(supabase: SupabaseClient, roomId: string): Pro
     room = fb.room;
     if (!tx && !hasPolished) lines = fb.lines;
   }
-  return { room: room ? { ...room, replay_views: room.replay_views ?? views } : null, lines: lines.filter((l) => l && l.content) };
+  return { room: room ? { ...room, replay_views: room.replay_views ?? views, about } : null, lines: lines.filter((l) => l && l.content) };
 }
 
 /** What was checked in the recording, in time order (only checked claims
@@ -255,6 +278,7 @@ export async function fetchMoreReplays(supabase: SupabaseClient, selfId: string,
     .eq("status", "ended")
     .eq("is_private", false)
     .not("recording_url", "is", null)
+    .eq("recording_visibility", "posted")
     .neq("id", selfId)
     .order("ended_at", { ascending: false })
     .limit(12);
@@ -266,7 +290,8 @@ export async function fetchMoreReplays(supabase: SupabaseClient, selfId: string,
 /* What a list of past discussions shows — the views, the recording, the
    stamps for its length and when it went up — for rows from an RPC that
    doesn't carry them (the feed, search). A room this viewer can't read
-   directly is simply left out. */
+   directly is simply left out, and a recording its host hasn't posted
+   comes without its address for anyone else. */
 export interface ReplayStats {
   replay_views: number | null;
   recording_url: string | null;
@@ -280,10 +305,17 @@ export async function fetchReplayStats(supabase: SupabaseClient, ids: string[]):
   if (ids.length === 0) return out;
   const { data } = await supabase
     .from("debate_rooms")
-    .select("id, replay_views, recording_url, started_at, ended_at, recording_started_at, recording_ended_at")
+    .select("id, replay_views, recording_url, recording_visibility, host_id, started_at, ended_at, recording_started_at, recording_ended_at")
     .in("id", [...new Set(ids)]);
-  for (const r of (data ?? []) as (ReplayStats & { id: string })[]) out.set(r.id, r);
+  const viewer = await viewerId(supabase);
+  for (const row of (data ?? []) as (ReplayStats & { id: string; recording_visibility?: string | null; host_id?: string | null })[]) out.set(row.id, forViewer(row, viewer));
   return out;
+}
+
+/** Who is asking, from the session kept on the phone (no request). */
+export async function viewerId(supabase: SupabaseClient): Promise<string | null> {
+  const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+  return data.session?.user.id ?? null;
 }
 
 export function fmtClock(sec: number): string {

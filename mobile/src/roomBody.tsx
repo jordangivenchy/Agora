@@ -317,7 +317,7 @@ export function RoomBody(p: RoomBodyProps) {
 
       {/* ── Band A: the pill and the host's button; the cards ── */}
       <View pointerEvents="box-none" style={{ position: "absolute", left: 10, right: 10, bottom: controlsBand + 8, gap: 8 }}>
-        {p.ended && <EndedCard room={room} onWatch={p.onWatchReplay} onHome={p.onHome} />}
+        {p.ended && <EndedCard room={room} mine={isHostViewer} onWatch={p.onWatchReplay} onHome={p.onHome} />}
         {call.mediaError && <MediaErrorCard message={call.mediaError} settings={call.mediaErrorSettings} onDismiss={call.clearMediaError} />}
         {p.invite && <InviteCard inviterName={p.invite.inviterName} busy={p.inviteBusy} onJoin={() => p.onRespondInvite(true)} onDecline={() => p.onRespondInvite(false)} />}
         <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" }}>

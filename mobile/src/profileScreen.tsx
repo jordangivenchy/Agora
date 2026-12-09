@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase } from "./supabase";
 import { same, useFocusRefresh, useScreenOpened } from "./refresh";
 import { useSession } from "./session";
+import { isPosted } from "../../src/lib/recordingVisibility";
 import { COMMENTS_PAGE, socialLinks, fetchDebates, fetchProfile, fetchUserComments, fetchUserCommunities, fetchUserPosts, setFollowing, type DebateRow, type Profile, type UserComment, type UserCommunity } from "./profile";
 import { timeAgo, votePost, type PostRow } from "./communities";
 import { PostCard, META } from "./postCard";
@@ -373,6 +374,13 @@ function DebateCard({ d, fallback }: { d: DebateRow; /** The page's own avatar, 
           <Ionicons name="play" size={11} color={colors.text} />
           <Text style={{ color: colors.text, fontFamily: fonts.semi, fontSize: 12 }}>Watch</Text>
         </View>
+        {/* Their own, not up yet (only its host is given one: profile.ts): it's posted from its page. */}
+        {!isPosted(d.recording_visibility) && (
+          <View style={{ position: "absolute", top: 10, right: 10, flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.bg, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 4 }}>
+            <Ionicons name="lock-closed" size={11} color={colors.text} />
+            <Text style={{ color: colors.text, fontFamily: fonts.semi, fontSize: 12 }}>{d.recording_visibility === "private" ? "Private" : "Not posted"}</Text>
+          </View>
+        )}
         <LengthPill room={d} inset={10} />
       </View>
       <View style={{ paddingHorizontal: 14, paddingVertical: 12 }}>

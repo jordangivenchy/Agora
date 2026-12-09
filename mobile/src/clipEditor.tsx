@@ -2,7 +2,11 @@
    the replay: the last 30 seconds before the scissors were pressed
    are picked; the in and out points nudge by five seconds or take the
    player's own position; the player loops the selection while it's
-   open; title it, save, and the clip's link is ready. */
+   open; title it, save, and the clip's link is ready.
+
+   A clip is a window of the recording's file, so on a recording its host
+   trimmed it stays inside the part they kept (`from` to `duration`):
+   what was cut off can't come back as a clip. */
 import { useEffect, useState } from "react";
 import { Modal, Share, Text, TextInput, View } from "react-native";
 import { KeyboardLift } from "./sheetModal";
@@ -19,7 +23,18 @@ import { colors, fonts } from "./theme";
 const MIN_LEN = 3, MAX_LEN = 90;
 const fmt = (s: number) => `${Math.floor(s / 60)}:${Math.floor(s % 60).toString().padStart(2, "0")}`;
 
-export function ClipEditorSheet({ open, player, duration, captureAt, roomId, uid, onClose }: { open: boolean; player: VideoPlayer; duration: number; captureAt: number; roomId: string; uid: string | null; onClose: () => void }) {
+export function ClipEditorSheet({ open, player, from = 0, duration, captureAt, roomId, uid, onClose }: {
+  open: boolean;
+  player: VideoPlayer;
+  /** Where what plays starts and ends, in video seconds: 0 and the
+      recording's length, or a trimmed recording's kept part. */
+  from?: number;
+  duration: number;
+  captureAt: number;
+  roomId: string;
+  uid: string | null;
+  onClose: () => void;
+}) {
   const insets = useSafeAreaInsets();
   const [start, setStart] = useState(0);
   const [end, setEnd] = useState(0);
@@ -29,13 +44,13 @@ export function ClipEditorSheet({ open, player, duration, captureAt, roomId, uid
   const [savedId, setSavedId] = useState<string | null>(null);
   useEffect(() => {
     if (!open) return;
-    const e = Math.min(duration || captureAt, Math.max(MIN_LEN, captureAt));
+    const e = Math.min(duration || captureAt, Math.max(from + MIN_LEN, captureAt));
     setEnd(e);
-    setStart(Math.max(0, e - 30));
+    setStart(Math.max(from, e - 30));
     setTitle("");
     setErr(null);
     setSavedId(null);
-  }, [open, captureAt, duration]);
+  }, [open, captureAt, duration, from]);
   /* The player loops the selection while the sheet is up. */
   useEffect(() => {
     if (!open || savedId) return;
@@ -49,7 +64,7 @@ export function ClipEditorSheet({ open, player, duration, captureAt, roomId, uid
   }, [open, start, end, player, savedId]);
 
   const len = end - start;
-  const setIn = (v: number) => { const ns = Math.max(0, Math.min(v, end - MIN_LEN)); setStart(Math.max(ns, end - MAX_LEN)); };
+  const setIn = (v: number) => { const ns = Math.max(from, Math.min(v, end - MIN_LEN)); setStart(Math.max(ns, end - MAX_LEN)); };
   const setOut = (v: number) => { const ne = Math.min(duration || v, Math.max(v, start + MIN_LEN)); setEnd(Math.min(ne, start + MAX_LEN)); };
   const save = async () => {
     if (busy) return;
@@ -86,10 +101,10 @@ export function ClipEditorSheet({ open, player, duration, captureAt, roomId, uid
                 <Ionicons name="cut-outline" size={16} color={colors.gold} />
                 <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 15 }}>Clip this moment</Text>
                 <View style={{ flex: 1 }} />
-                <Text style={{ color: len >= MAX_LEN - 0.5 ? colors.gold : "#a8a8b2", fontFamily: fonts.body, fontSize: 12 }}>{fmt(start)} → {fmt(end)} · {len.toFixed(0)}s{len >= MAX_LEN - 0.5 ? " (max)" : ""}</Text>
+                <Text style={{ color: len >= MAX_LEN - 0.5 ? colors.gold : "#a8a8b2", fontFamily: fonts.body, fontSize: 12 }}>{fmt(start - from)} → {fmt(end - from)} · {len.toFixed(0)}s{len >= MAX_LEN - 0.5 ? " (max)" : ""}</Text>
               </View>
               <View style={{ height: 8, borderRadius: 4, backgroundColor: "#1f1f26", overflow: "hidden" }}>
-                {duration > 0 && <View style={{ position: "absolute", left: `${(start / duration) * 100}%`, width: `${Math.max(1, (len / duration) * 100)}%`, top: 0, bottom: 0, backgroundColor: colors.gold }} />}
+                {duration > from && <View style={{ position: "absolute", left: `${((start - from) / (duration - from)) * 100}%`, width: `${Math.max(1, (len / (duration - from)) * 100)}%`, top: 0, bottom: 0, backgroundColor: colors.gold }} />}
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12, width: 34 }}>In</Text>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MIN_KEEP, clampHandles, keptLength, playlistState, readTrim, toTrim, trimRange } from "./recordingTrim";
+import { MIN_KEEP, clampHandles, keptLength, playWindow, playlistState, readTrim, toTrim, trimRange } from "./recordingTrim";
 
 const PLAYLIST = [
   "#EXTM3U",
@@ -93,5 +93,26 @@ describe("keptLength", () => {
     expect(keptLength(null, 600)).toBe(600);
     expect(keptLength({ start: 12, end: null }, 600)).toBe(588);
     expect(keptLength({ start: 12, end: 540 }, 600)).toBe(528);
+  });
+});
+
+describe("playWindow", () => {
+  it("is the whole recording without a range", () => {
+    expect(playWindow(null, 600)).toEqual({ start: 0, end: null, length: 600 });
+    expect(playWindow(undefined, 0)).toEqual({ start: 0, end: null, length: 0 });
+  });
+  it("is the part kept when both ends are trimmed", () => {
+    expect(playWindow({ start: 30, end: 90 }, 600)).toEqual({ start: 30, end: 90, length: 60 });
+  });
+  it("runs to the recording's end when only the start is trimmed", () => {
+    expect(playWindow(trimRange({ start: 30, end: null }), 600)).toEqual({ start: 30, end: null, length: 570 });
+  });
+  it("starts at the top when only the end is trimmed", () => {
+    expect(playWindow(trimRange({ start: null, end: 90 }), 600)).toEqual({ start: 0, end: 90, length: 90 });
+  });
+  it("never runs past the recording, and knows its length before the player does", () => {
+    expect(playWindow({ start: 30, end: 900 }, 600).length).toBe(570);
+    expect(playWindow({ start: 30, end: 90 }, 0).length).toBe(60);
+    expect(playWindow({ start: 30, end: 0 }, 0).length).toBe(0);
   });
 });

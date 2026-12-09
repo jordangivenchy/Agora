@@ -11,6 +11,7 @@ import { PostActionsProvider } from "../src/postActions";
 import { ToastHost } from "../src/toast";
 import { NotificationPopups } from "../src/notificationPopups";
 import { RecordingWatch } from "../src/recordingWatch";
+import { RecordingPostHost } from "../src/recordingPost";
 import { LightboxHost } from "../src/lightbox";
 import { DockRules, ReplayDockProvider, ReplayMini } from "../src/replayDock";
 import { BootSplash } from "../src/boot";
@@ -160,6 +161,8 @@ export default function RootLayout() {
                 <ToastHost />
                 {fontsReady && <NotificationPopups />}
                 <RecordingWatch />
+                {/* "Room ended. Post the recording?", for the host, wherever closing the stage left them. */}
+                {fontsReady && <RecordingPostHost />}
                 <LightboxHost />
                 <Boot fontsReady={fontsReady} screenIn={screenIn} />
               </View>

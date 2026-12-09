@@ -93,8 +93,8 @@ export async function fetchTrendingRooms(supabase: SupabaseClient): Promise<Tren
     .select("id, motion, topic_key, viewer_count, replay_views, status, created_at, started_at, ended_at, recording_started_at, recording_ended_at, thumbnail_url, recording_url, host:users!host_id(id, username, display_name, avatar_url)")
     .in("status", ["live", "created", "ended"])
     .eq("is_private", false)
-    /* Ended rooms only with a replay to watch. */
-    .or("status.neq.ended,recording_url.not.is.null")
+    /* Ended rooms only with a replay to watch: one its host has posted. */
+    .or("status.neq.ended,and(recording_url.not.is.null,recording_visibility.eq.posted)")
     .order("created_at", { ascending: false })
     .limit(TRENDING_LOOK_AT);
   if (error) throw new Error(error.message);

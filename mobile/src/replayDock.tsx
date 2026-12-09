@@ -17,7 +17,11 @@
    So the player is the app's, not the page's: app/replay/[id].tsx claims
    it for its room as it opens, and only × (or a live room, or signing
    out) stops it. Opening the room it is playing carries on without a
-   break. A clip's page pauses it while the clip plays. */
+   break. A clip's page pauses it while the clip plays.
+
+   A recording its host trimmed (DockItem.range) plays only the part they
+   kept, and it is the player that keeps to it, here, not the replay's
+   page: the video goes on in the corner after the page has gone. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Keyboard, PanResponder, Platform, View, useWindowDimensions } from "react-native";
 import Reanimated, { Easing, cancelAnimation, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
@@ -31,6 +35,7 @@ import { tabBarTop } from "./tabBar";
 import { useCall } from "./callSession";
 import { useCreateMenuOpen } from "./create";
 import { colors } from "./theme";
+import { playWindow } from "../../src/lib/recordingTrim";
 
 export interface DockItem {
   /** The room. */
@@ -38,7 +43,13 @@ export interface DockItem {
   url: string;
   title: string;
   host: string | null;
+  /** The part that plays, in video seconds: the host's trim (trimRange in
+      src/lib/recordingTrim; an end at or before the start plays on to
+      the recording's end). None plays all of it. */
+  range?: { start: number; end: number } | null;
 }
+
+const sameRange = (a: DockItem["range"], b: DockItem["range"]) => (a?.start ?? null) === (b?.start ?? null) && (a?.end ?? null) === (b?.end ?? null);
 
 /** Which corner the small video sits in. */
 export interface Corner { right: boolean; bottom: boolean }
@@ -81,18 +92,21 @@ export function ReplayDockProvider({ children }: { children: ReactNode }) {
   const claim = useCallback((item: DockItem, at?: number) => {
     const cur = nowRef.current;
     if (cur?.id === item.id) {
-      if (cur.title !== item.title || cur.host !== item.host || cur.url !== item.url) set({ ...item });
+      if (cur.title !== item.title || cur.host !== item.host || cur.url !== item.url || !sameRange(cur.range, item.range)) set({ ...item });
       return;
     }
     set(item);
+    /* A trimmed recording opens where the part kept starts, and `at` counts only inside it. */
+    const win = playWindow(item.range, 0);
+    const from = at !== undefined && at > win.start && (win.end === null || at < win.end) ? at : win.start;
     void player.replaceAsync(item.url).then(() => {
       if (nowRef.current?.id !== item.id) return;
       /* A seek waits until the new recording can take one. */
-      if (at && at > 1) {
-        if (player.status === "readyToPlay") player.currentTime = at;
+      if (from > 1 || (from > 0 && from === win.start)) {
+        if (player.status === "readyToPlay") player.currentTime = from;
         else {
           const sub = player.addListener("statusChange", ({ status }) => {
-            if (status === "readyToPlay" && nowRef.current?.id === item.id) player.currentTime = at;
+            if (status === "readyToPlay" && nowRef.current?.id === item.id) player.currentTime = from;
             if (status !== "loading" && status !== "idle") sub.remove();
           });
         }
@@ -107,6 +121,51 @@ export function ReplayDockProvider({ children }: { children: ReactNode }) {
     player.pause();
     void player.replaceAsync(null).catch(() => undefined);
   }, [player, set]);
+
+  /* Keeping to a trimmed recording's part: never what's before its start
+     (a seek from outside lands on it), a stop at its end, and Play from
+     the end starts it over, as the site's player does with a range. The
+     player says where it is twice a second, so the stop is timed from the
+     last report before the end and not left to the first one after it. */
+  const nowId = now?.id ?? null;
+  const rStart = now?.range ? Math.max(0, now.range.start) : 0;
+  const rEnd = now?.range && now.range.end > rStart ? now.range.end : null;
+  useEffect(() => {
+    if (!nowId || (rStart <= 0 && rEnd === null)) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    /* Play from the end has asked for the start: until that seek lands
+       the player still reports the end, which must not stop it again. */
+    let restartUntil = 0;
+    const clear = () => { if (timer) { clearTimeout(timer); timer = null; } };
+    const mine = () => nowRef.current?.id === nowId;
+    const stopAtEnd = () => {
+      timer = null;
+      if (mine() && rEnd !== null && player.playing && player.currentTime >= rEnd - 0.25) player.pause();
+    };
+    const onTime = player.addListener("timeUpdate", ({ currentTime: t }) => {
+      if (!mine()) return;
+      if (t < rStart - 0.25) { player.currentTime = rStart; return; }
+      if (rEnd === null) return;
+      if (restartUntil) {
+        if (t < rEnd - 0.5 || Date.now() > restartUntil) restartUntil = 0;
+        else return;
+      }
+      if (t > rEnd + 0.75) { if (player.playing) player.pause(); player.currentTime = rEnd; return; }
+      if (!player.playing) return;
+      const left = (rEnd - t) / (player.playbackRate || 1);
+      if (left <= 0) player.pause();
+      else if (left < 0.75) { clear(); timer = setTimeout(stopAtEnd, left * 1000); }
+    });
+    const onPlay = player.addListener("playingChange", ({ isPlaying }) => {
+      if (!mine()) return;
+      if (!isPlaying) { clear(); return; }
+      if (rEnd !== null && player.currentTime >= rEnd - 0.3) {
+        restartUntil = Date.now() + 2000;
+        player.currentTime = rStart;
+      }
+    });
+    return () => { clear(); onTime.remove(); onPlay.remove(); };
+  }, [player, nowId, rStart, rEnd]);
 
   const current = useCallback(() => nowRef.current, []);
   const handed = useRef(0);
@@ -322,7 +381,9 @@ function Floating({ dock, item }: { dock: Dock; item: DockItem }) {
   };
 
   const { currentTime } = useEvent(player, "timeUpdate", { currentTime: player.currentTime, currentLiveTimestamp: null, currentOffsetFromLive: null, bufferedPosition: 0 });
-  const pct = player.duration > 0 ? Math.min(1, currentTime / player.duration) : 0;
+  /* The line along its foot covers what plays: a trimmed recording's kept part. */
+  const win = playWindow(item.range, player.duration);
+  const pct = player.duration > 0 && win.length > 0 ? Math.max(0, Math.min(1, (currentTime - win.start) / win.length)) : 0;
   const disc = (size: number) => ({ width: size, height: size, borderRadius: size / 2, alignItems: "center" as const, justifyContent: "center" as const, backgroundColor: "rgba(0,0,0,0.55)" });
 
   return (

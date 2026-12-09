@@ -18,7 +18,8 @@ export interface ClipRow {
   view_count: number;
   created_at: string;
   uploader: { username: string; display_name: string | null; avatar_url: string | null } | null;
-  room: { id: string; motion: string; recording_url: string | null; status: string; topic_key: string | null; host: ClipHost | ClipHost[] | null } | null;
+  /** recording_visibility: a recording its host hasn't posted plays for them alone, its clips too. */
+  room: { id: string; motion: string; recording_url: string | null; recording_visibility?: string | null; status: string; topic_key: string | null; host: ClipHost | ClipHost[] | null } | null;
 }
 export interface ClipTileData {
   id: string;
@@ -34,7 +35,7 @@ export interface ClipTileData {
 const CLIP_SELECT =
   "id, title, duration_seconds, video_url, start_seconds, end_seconds, room_id, uploader_id, view_count, created_at, " +
   "uploader:users!clips_uploader_id_fkey(username, display_name, avatar_url), " +
-  "room:debate_rooms(id, motion, recording_url, status, topic_key, host:users!debate_rooms_host_id_fkey(id, username, display_name, avatar_url, verified))";
+  "room:debate_rooms(id, motion, recording_url, recording_visibility, status, topic_key, host:users!debate_rooms_host_id_fkey(id, username, display_name, avatar_url, verified))";
 const MORE_SELECT =
   "id, title, duration_seconds, view_count, thumb_gradient, room_id, " +
   "uploader:users!clips_uploader_id_fkey(username, display_name, avatar_url), room:debate_rooms(thumbnail_url)";

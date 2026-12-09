@@ -5,6 +5,8 @@
    calls. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PostRow } from "./communities";
+import { viewerId } from "./replay";
+import { forViewer } from "../../src/lib/recordingVisibility";
 
 export interface Profile {
   id: string;
@@ -94,6 +96,9 @@ export interface DebateRow {
   replay_views: number | null;
   thumbnail_url: string | null;
   recording_url: string | null;
+  /** 'pending' or 'private': the host hasn't posted the recording, and
+      recording_url is only there for the host. */
+  recording_visibility?: string | null;
   is_private?: boolean | null;
   role: "host" | "debater";
   host_id?: string | null;
@@ -102,13 +107,15 @@ export interface DebateRow {
   host_avatar_url?: string | null;
 }
 type HostedRow = Omit<DebateRow, "role">;
-const ROOM_FIELDS = "id, motion, topic_key, status, created_at, scheduled_start, started_at, ended_at, recording_started_at, recording_ended_at, viewer_count, replay_views, thumbnail_url, recording_url, is_private";
+const ROOM_FIELDS = "id, motion, topic_key, status, created_at, scheduled_start, started_at, ended_at, recording_started_at, recording_ended_at, viewer_count, replay_views, thumbnail_url, recording_url, recording_visibility, is_private, host_id";
 
+/* A recording the host hasn't posted is theirs alone: anyone else gets
+   the room without it (as the site's lib/profileData and get_profile_page do). */
 export async function fetchDebates(supabase: SupabaseClient, uid: string): Promise<DebateRow[]> {
-  const [{ data: parts }, { data: hosted }] = await Promise.all([
+  const [{ data: parts }, { data: hosted }, viewer] = await Promise.all([
     supabase
       .from("debate_participants")
-      .select(`role, room:debate_rooms(${ROOM_FIELDS}, host_id)`)
+      .select(`role, room:debate_rooms(${ROOM_FIELDS})`)
       .eq("user_id", uid)
       .eq("role", "debater"),
     supabase
@@ -117,14 +124,15 @@ export async function fetchDebates(supabase: SupabaseClient, uid: string): Promi
       .eq("host_id", uid)
       .order("created_at", { ascending: false })
       .limit(40),
+    viewerId(supabase),
   ]);
   const seen = new Map<string, DebateRow>();
-  for (const r of (hosted ?? []) as HostedRow[]) seen.set(r.id, { ...r, role: "host" });
+  for (const r of (hosted ?? []) as HostedRow[]) seen.set(r.id, { ...forViewer(r, viewer), role: "host" });
   const hostIds = new Set<string>();
-  for (const p of (parts ?? []) as unknown as { role: string; room: (HostedRow & { host_id: string | null }) | (HostedRow & { host_id: string | null })[] | null }[]) {
+  for (const p of (parts ?? []) as unknown as { role: string; room: HostedRow | HostedRow[] | null }[]) {
     const room = Array.isArray(p.room) ? p.room[0] : p.room;
     if (room && !seen.has(room.id)) {
-      seen.set(room.id, { ...room, role: "debater" });
+      seen.set(room.id, { ...forViewer(room, viewer), role: "debater" });
       if (room.host_id) hostIds.add(room.host_id);
     }
   }

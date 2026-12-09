@@ -26,6 +26,7 @@ import { showToast } from "../../src/toast";
 import { colors, fonts } from "../../src/theme";
 import { FloatingBack } from "../../src/floatingBack";
 import { usePullToLeave } from "../../src/pullToLeave";
+import { canWatch } from "../../../src/lib/recordingVisibility";
 
 type HostCard = { is_following: boolean; is_followed_by: boolean; last: { status: string; at: string } | null };
 
@@ -67,7 +68,10 @@ export default function ClipPage() {
   }, [host]);
   useEffect(() => { void loadHostCard(); }, [loadHostCard]);
 
-  const src = clip ? clip.video_url ?? clip.room?.recording_url ?? null : null;
+  /* A recording its host hasn't posted (or keeps private) plays for them
+     alone, its clips too (recording_visibility). */
+  const shared = canWatch({ recording_visibility: clip?.room?.recording_visibility, host_id: host?.id }, viewerId);
+  const src = clip ? clip.video_url ?? (shared ? clip.room?.recording_url ?? null : null) : null;
   const range = useMemo(() => (clip && !clip.video_url && clip.start_seconds !== null && clip.end_seconds !== null ? { start: clip.start_seconds, end: clip.end_seconds } : null), [clip]);
 
   const player = useVideoPlayer(src, (p) => { p.timeUpdateEventInterval = 0.25; });
@@ -108,7 +112,7 @@ export default function ClipPage() {
   }
   const topic = clip.room?.topic_key ? topicOf(clip.room.topic_key) : null;
   const live = clip.room?.status === "live";
-  const fullVideo = clip.room ? (live ? { pathname: "/room/[id]" as const, params: { id: clip.room.id } } : clip.room.recording_url ? { pathname: "/replay/[id]" as const, params: { id: clip.room.id } } : null) : null;
+  const fullVideo = clip.room ? (live ? { pathname: "/room/[id]" as const, params: { id: clip.room.id } } : shared && clip.room.recording_url ? { pathname: "/replay/[id]" as const, params: { id: clip.room.id } } : null) : null;
   const isSelf = !!host && !!viewerId && host.id === viewerId;
   const hostName = host ? host.display_name?.trim() || host.username : null;
   const tile = (width - 32 - 12) / 2;

@@ -28,7 +28,12 @@
    on it the picture follows (the player paused, in expo-video's
    scrubbing mode, the way Apple recommends), the page under it can't
    scroll or be pulled away (`onScrub`), and where it lands is read from
-   the bar itself, never from the dot or the line under the finger. */
+   the bar itself, never from the dot or the line under the finger.
+
+   A recording its host trimmed (`range`) is, to these controls, only the
+   part kept: the bar is that part from end to end, the times count from
+   its start, and a skip never leaves it. The player keeps to it by
+   itself (replayDock.tsx). */
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Platform, Text, View, type GestureResponderEvent } from "react-native";
 import Reanimated, { Easing, cancelAnimation, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
@@ -39,6 +44,7 @@ import { useEvent } from "expo";
 import { VideoAirPlayButton, type VideoPlayer, type VideoView } from "expo-video";
 import { colors, fonts } from "./theme";
 import { Glass, glassAvailable } from "./glass";
+import { playWindow } from "../../src/lib/recordingTrim";
 
 /* A tap on speed steps through these, from normal up and round again. */
 const RATES = [1, 1.25, 1.5, 1.75, 2, 0.5, 0.75];
@@ -64,11 +70,14 @@ function clock(sec: number): string {
   return h > 0 ? `${h}:${m.toString().padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
-export function ReplayControls({ player, viewRef, currentTime, onSeek, onScrub, onFullscreen, fullscreen, safeArea, marks }: {
+export function ReplayControls({ player, viewRef, currentTime, range, onSeek, onScrub, onFullscreen, fullscreen, safeArea, marks }: {
   player: VideoPlayer;
   viewRef: RefObject<VideoView | null>;
   /** Seconds, from the screen's own timeUpdate listener. */
   currentTime: number;
+  /** The part of the recording that plays, in video seconds (a trimmed
+      recording: trimRange in src/lib/recordingTrim). None is all of it. */
+  range?: { start: number; end: number } | null;
   /** A seek from these controls (the transcript follows again). */
   onSeek?: () => void;
   /** A finger is dragging along the seek bar (true) or has let go: the
@@ -89,6 +98,11 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onScrub, 
   const { isPlaying } = useEvent(player, "playingChange", { isPlaying: player.playing });
   const { status } = useEvent(player, "statusChange", { status: player.status });
   const duration = status === "readyToPlay" || player.duration > 0 ? player.duration : 0;
+  /* What the bar covers: `from` to `from + span`, video seconds. All of
+     the recording unless it was trimmed. */
+  const win = playWindow(range, duration);
+  const from = win.start;
+  const span = duration > 0 ? win.length : 0;
 
   /* Showing and fading. */
   const [shown, setShown] = useState(true);
@@ -169,15 +183,22 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onScrub, 
   /* Read from the bar itself: its line and dot take no touches, so the
      finger's place is never measured from the dot under it (which threw
      a drag that began on the dot back to the start). */
-  const at = (e: GestureResponderEvent) => Math.max(0, Math.min(1, e.nativeEvent.locationX / barW)) * duration;
+  const at = (e: GestureResponderEvent) => from + Math.max(0, Math.min(1, e.nativeEvent.locationX / barW)) * span;
   const [playingBefore, setPlayingBefore] = useState(false);
   const shownTime = scrub ?? landing?.at ?? currentTime;
   const showsPlaying = scrub !== null ? playingBefore : landing ? landing.playing : isPlaying;
-  const pct = duration > 0 ? Math.min(1, shownTime / duration) : 0;
+  const pct = span > 0 ? Math.max(0, Math.min(1, (shownTime - from) / span)) : 0;
 
+  /* A skip, kept inside what plays. Untrimmed, it is the player's own
+     seekBy, as it always was. */
+  const skipBy = (by: number) => {
+    const to = Math.max(from, Math.min(span > 0 ? from + span : Infinity, player.currentTime + by));
+    land(to, player.playing);
+    if (range) player.currentTime = to;
+    else player.seekBy(by);
+  };
   const skip = (by: number) => {
-    land(Math.max(0, Math.min(duration || Infinity, player.currentTime + by)), player.playing);
-    player.seekBy(by);
+    skipBy(by);
     onSeek?.();
     show();
   };
@@ -205,8 +226,7 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onScrub, 
     else show(true);
   };
   const jumpBy = (side: -1 | 1, total: number) => {
-    land(Math.max(0, Math.min(duration || Infinity, player.currentTime + side * SKIP_S)), player.playing);
-    player.seekBy(side * SKIP_S);
+    skipBy(side * SKIP_S);
     onSeek?.();
     /* Up already: they stay a few seconds more. Hidden: only the count shows. */
     if (shownNow.current) show();
@@ -248,7 +268,7 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onScrub, 
     player.currentTime = t;
   };
   const startScrub = (t: number) => {
-    if (!(duration > 0)) return;
+    if (!(span > 0)) return;
     scrubbing.current = true;
     onScrub?.(true);
     resume.current = player.playing;
@@ -392,7 +412,7 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onScrub, 
           {shown && (
             <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Reanimated.Text style={[{ flex: 1, color: "#fff", fontFamily: fonts.semi, fontSize: 12, fontVariant: ["tabular-nums"] }, fadeStyle]}>
-                {clock(shownTime)} <Text style={{ color: "#b9b9c4" }}>/ {clock(duration)}</Text>
+                {clock(shownTime - from)} <Text style={{ color: "#b9b9c4" }}>/ {clock(span)}</Text>
               </Reanimated.Text>
               <Reanimated.View pointerEvents="box-none" style={[{ flexDirection: "row", gap: 8 }, discsFade]}>
                 {tool(muted ? "Turn the sound on" : "Turn the sound off", toggleMute, <Ionicons name={muted ? "volume-mute" : "volume-high"} size={19} color="#fff" />)}
@@ -416,15 +436,15 @@ export function ReplayControls({ player, viewRef, currentTime, onSeek, onScrub, 
             onResponderTerminate={barTerminate}
             accessibilityRole="adjustable"
             accessibilityLabel="Seek"
-            accessibilityValue={{ min: 0, max: Math.floor(duration), now: Math.floor(shownTime) }}
+            accessibilityValue={{ min: 0, max: Math.floor(span), now: Math.floor(Math.max(0, shownTime - from)) }}
             style={{ height: 22 }}
           >
             <Reanimated.View pointerEvents="none" style={[fill, { justifyContent: "center" }, fadeStyle]}>
               <View style={{ height: 3, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.28)" }}>
                 <View style={{ width: `${pct * 100}%`, height: 3, borderRadius: 2, backgroundColor: colors.yellow }} />
-                {duration > 0 && marks?.map((m, i) =>
-                  m.at >= 0 && m.at <= duration ? (
-                    <View key={i} style={{ position: "absolute", left: (m.at / duration) * barW - 1.5, top: -2.5, width: 3, height: 8, borderRadius: 1.5, backgroundColor: m.color }} />
+                {span > 0 && marks?.map((m, i) =>
+                  m.at >= from && m.at <= from + span ? (
+                    <View key={i} style={{ position: "absolute", left: ((m.at - from) / span) * barW - 1.5, top: -2.5, width: 3, height: 8, borderRadius: 1.5, backgroundColor: m.color }} />
                   ) : null
                 )}
               </View>

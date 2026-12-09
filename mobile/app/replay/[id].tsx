@@ -9,7 +9,13 @@
    first use) and Open full thread goes to replies and votes; and more
    past discussions to watch next, each with its length, host, views
    and age. A room that wasn't recorded still opens: its transcript and
-   its discussion. */
+   its discussion.
+
+   A recording is its host's alone until they post it (the site's
+   recording_visibility): anyone else gets the page without the video,
+   and the host gets a line saying so with Post it (recordingPost.tsx),
+   then Edit once it's up. One the host trimmed plays, and lists, only
+   the part they kept. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEvent, useEventListener } from "expo";
 import { Image, Modal, Platform, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
@@ -54,6 +60,16 @@ import { usePullToLeave } from "../../src/pullToLeave";
 import { dockShowsOn, useDockTargetFor, useReplayDock } from "../../src/replayDock";
 import { CommonActions } from "expo-router/react-navigation";
 import { Glass } from "../../src/glass";
+import { RecordingPostSheet } from "../../src/recordingPost";
+import { isPosted } from "../../../src/lib/recordingVisibility";
+import { keptLength, playWindow, readTrim, trimRange } from "../../../src/lib/recordingTrim";
+
+const NO_LINES: TranscriptLine[] = [];
+const NO_CHECKS: FactCheck[] = [];
+/* Made-up states to look at without a host or a trim to hand, as the
+   site's replay page has on a dev server (?sample=): in a dev build, or
+   a test bundle made with EXPO_PUBLIC_SAMPLES=1. Never in a release. */
+const SAMPLES = __DEV__ || process.env.EXPO_PUBLIC_SAMPLES === "1";
 
 const nameOf = (p: { display_name?: string | null; username: string }) => p.display_name?.trim() || p.username;
 
@@ -80,21 +96,43 @@ function Btn({ icon, label, on, disabled, onPress }: { icon: React.ComponentProp
   );
 }
 
+/* The description, a few lines until it's opened, as under a video. */
+function Description({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 180 || text.split("\n").length > 3;
+  return (
+    <Pressable onPress={long ? () => setOpen(!open) : undefined} disabled={!long} accessibilityRole={long ? "button" : undefined} accessibilityHint={long ? (open ? "Shows less" : "Shows all of it") : undefined} style={{ marginTop: 14, padding: 12, borderRadius: 14, backgroundColor: "#15151b" }}>
+      <View style={!open && long ? { maxHeight: 62, overflow: "hidden" } : undefined}>
+        <RichText text={text} style={{ color: "#e6e6ee", fontFamily: fonts.body, fontSize: 13.5, lineHeight: 20 }} />
+      </View>
+      {long && <Text style={{ color: "#9a9aa6", fontFamily: fonts.semi, fontSize: 12.5, marginTop: 6 }}>{open ? "Show less" : "…more"}</Text>}
+    </Pressable>
+  );
+}
+
 export default function ReplayScreen() {
   /* `grow`: opened from the small video, so the page grows back out of it. */
   const { id, sample, grow } = useLocalSearchParams<{ id: string; sample?: string; grow?: string }>();
   /* ?sample=factchecks in a dev build: sample checks on this recording's
      moments, to look at the fact-check UI (src/lib/factCheck/sample). */
-  const sampleChecks = __DEV__ && sample === "factchecks";
+  const sampleChecks = SAMPLES && sample === "factchecks";
+  /* ?sample=pending / unposted: this recording as its host sees it before
+     posting it, and as everyone else does. ?sample=ended: the sheet that
+     comes up after the live. ?sample=trim: a made-up trim (the second
+     and third minutes), to watch the player keep to it. Nothing done
+     in one is saved, and none adds a view. */
+  const sampleState = SAMPLES && (sample === "pending" || sample === "unposted" || sample === "ended" || sample === "trim") ? sample : null;
   const insets = useSafeAreaInsets();
   const { width, height: screenH } = useWindowDimensions();
   const { session } = useSession();
   const uid = session?.user.id ?? null;
   const [room, setRoom] = useState<ReplayRoom | null | undefined>(undefined);
-  const [lines, setLines] = useState<TranscriptLine[]>([]);
+  const [allLines, setLines] = useState<TranscriptLine[]>([]);
   /* What was checked in the recording: over the picture as each moment
      plays, marked on the seek bar, listed with why and the sources. */
-  const [checks, setChecks] = useState<FactCheck[]>([]);
+  const [allChecks, setChecks] = useState<FactCheck[]>([]);
+  /* The post sheet, opened from here (Post it / Edit). */
+  const [postFrom, setPostFrom] = useState<"page" | "ended" | null>(null);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const [checksOpen, setChecksOpen] = useState(false);
   const [comments, setComments] = useState<CommentRow[]>([]);
@@ -137,7 +175,10 @@ export default function ReplayScreen() {
       fetchReplay(supabase, id).catch(() => ({ room: null, lines: [] as TranscriptLine[] })),
       fetchFactChecks(supabase, id).catch(() => [] as FactCheck[]),
     ]);
-    setRoom(r.room);
+    let got = r.room;
+    if (got && sampleState === "trim") got = { ...got, recording_trim_start: 60, recording_trim_end: 180 };
+    else if (got && sampleState) got = { ...got, recording_visibility: "pending", has_recording: !!got.recording_url, recording_url: sampleState === "unposted" ? null : got.recording_url };
+    setRoom(got);
     setLines(r.lines);
     setChecks(sampleChecks ? sampleFactChecks(r.lines, r.room) : fc);
     const postId = r.room?.discussion_post_id ?? null;
@@ -146,12 +187,25 @@ export default function ReplayScreen() {
       const where = await fetchDiscussionPlacement(supabase, postId).catch(() => null);
       if (where) setRoom((cur) => (cur ? { ...cur, discussion_listed: where.listed, discussion_community: where.community } : cur));
     }
-  }, [id, loadComments, sampleChecks]);
+  }, [id, loadComments, sampleChecks, sampleState]);
   /* Back from the full thread, the discussion shows what was added there. */
   useFocusEffect(useCallback(() => { void load(); }, [load]));
+  const sampleEnded = sampleState === "ended" && !!room?.recording_url;
+  useEffect(() => { if (sampleEnded) setPostFrom("ended"); }, [sampleEnded]);
 
   const recordingUrl = room?.recording_url ?? null;
   const recorded = !!recordingUrl;
+  /* A recording the host hasn't posted (recording_visibility): only they
+     get its address (get_debate_replay), and everything timed against it
+     waits with it, the transcript and the fact checks. */
+  const unposted = !!room && (room.has_recording ?? recorded) && !isPosted(room.recording_visibility);
+  const hiddenFromMe = unposted && !recorded;
+  /* Trimmed (recordingPost.tsx): the player plays just the part kept,
+     and what was said outside it isn't listed. */
+  const trimStart = room?.recording_trim_start ?? null;
+  const trimEnd = room?.recording_trim_end ?? null;
+  const trim = useMemo(() => readTrim(trimStart, trimEnd), [trimStart, trimEnd]);
+  const range = useMemo(() => trimRange(trim), [trim]);
   /* The player is the app's (src/replayDock.tsx): this page claims it for
      its room as it opens, and however the page is left (the down arrow,
      a pull down from the top, the phone's Back) the video goes on in the
@@ -165,7 +219,7 @@ export default function ReplayScreen() {
   const fsRef = useRef<VideoView>(null);
   const hostName = room?.host ? nameOf(room.host) : null;
   const title = room?.motion || "Discussion";
-  const item = useMemo(() => (recordingUrl ? { id, url: recordingUrl, title, host: hostName } : null), [id, recordingUrl, title, hostName]);
+  const item = useMemo(() => (recordingUrl ? { id, url: recordingUrl, title, host: hostName, range } : null), [id, recordingUrl, title, hostName, range]);
   /* Where this page had got to, to take it up again if another replay
      had the player in between. */
   const lastAt = useRef(0);
@@ -221,10 +275,11 @@ export default function ReplayScreen() {
   }, [roomId, ended, uid]);
   const bumped = useRef(false);
   useEffect(() => {
-    if (!roomId || !recorded || !ended || bumped.current || resumed) return;
+    /* Only its host watches an unposted recording: no views until it's up. */
+    if (!roomId || !recorded || !ended || bumped.current || resumed || unposted || sampleState) return;
     bumped.current = true;
     void bumpReplayView(supabase, roomId).then((v) => { if (v !== null) setViews(v); });
-  }, [roomId, recorded, ended, resumed]);
+  }, [roomId, recorded, ended, resumed, unposted, sampleState]);
   const startedAt = room?.recording_started_at ?? null;
   useEffect(() => {
     if (!recordingUrl || !startedAt) { setTimeline([]); return; }
@@ -247,6 +302,19 @@ export default function ReplayScreen() {
   /* ── The transcript, following playback ── */
   const startedAtMs = startedAt ? Date.parse(startedAt) : NaN;
   const videoOffset = useCallback((sec: number) => videoTime(timeline, startedAtMs, sec), [timeline, startedAtMs]);
+  const inTrim = useCallback((sec: number) => {
+    if (!trim) return true;
+    const t = videoOffset(sec);
+    return t >= (trim.start ?? 0) - 1 && (trim.end === null || t <= trim.end + 1);
+  }, [trim, videoOffset]);
+  const lines = useMemo(
+    () => (hiddenFromMe ? NO_LINES : trim ? allLines.filter((l) => l.offset_seconds === null || inTrim(l.offset_seconds)) : allLines),
+    [hiddenFromMe, trim, allLines, inTrim],
+  );
+  const checks = useMemo(
+    () => (hiddenFromMe ? NO_CHECKS : trim ? allChecks.filter((c) => inTrim(c.offset_seconds)) : allChecks),
+    [hiddenFromMe, trim, allChecks, inTrim],
+  );
   /* Open where someone first speaks (src/lib/recordingStart), once the
      playlist's clock and the player are both ready — without the clock an
      offset is only roughly video time. Once per recording; the quiet
@@ -259,8 +327,10 @@ export default function ReplayScreen() {
        the small floating video. */
     if (!owns || resumed || openAt === null || !recordingUrl || status !== "readyToPlay" || opened.current === recordingUrl) return;
     opened.current = recordingUrl;
+    /* Inside the part kept, when it was trimmed: otherwise it opens at that part's start (replayDock.tsx). */
+    if (openAt <= (trim?.start ?? 0) || (trim?.end != null && openAt >= trim.end)) return;
     if (player.currentTime < openAt) player.currentTime = openAt;
-  }, [owns, resumed, openAt, recordingUrl, status, player]);
+  }, [owns, resumed, openAt, recordingUrl, status, player, trim]);
   /* A line timed past the end of the video has nothing to play (an early
      transcript stretched its times past the audio). */
   const videoEnd = timelineEnd(timeline);
@@ -307,7 +377,7 @@ export default function ReplayScreen() {
   }, [player]);
   useEffect(() => () => { if (followTimer.current) clearTimeout(followTimer.current); }, []);
   const seekTo = (sec: number) => {
-    const at = Math.max(0, videoOffset(sec) - 1);
+    const at = Math.max(trim?.start ?? 0, videoOffset(sec) - 1);
     setUserScrolled(false);
     if (!owns) { if (item) claim(item, at); return; }
     player.currentTime = at;
@@ -548,7 +618,16 @@ export default function ReplayScreen() {
   const topic = TOPICS.find((t) => t.key === room?.topic_key) ?? null;
   const startMs = room?.recording_started_at ?? room?.started_at ?? null;
   const endMs = room?.recording_ended_at ?? room?.ended_at ?? null;
-  const durationLabel = startMs && endMs ? fmtDurationLong(new Date(endMs).getTime() - new Date(startMs).getTime()) : null;
+  const fullMs = startMs && endMs ? new Date(endMs).getTime() - new Date(startMs).getTime() : null;
+  /* A trimmed recording is as long as the part kept. */
+  const keptMs = !trim || !recorded
+    ? fullMs
+    : videoEnd !== null
+      ? keptLength(trim, videoEnd) * 1000
+      : fullMs !== null
+        ? Math.max(0, (trim.end !== null ? trim.end * 1000 : fullMs) - (trim.start ?? 0) * 1000)
+        : null;
+  const durationLabel = keptMs !== null ? fmtDurationLong(keptMs) : null;
   const when = room ? room.ended_at ?? room.started_at ?? room.created_at : null;
   /* The count read with the room, until this watch's bump brings the new total. */
   const shownViews = views ?? room?.replay_views ?? null;
@@ -560,6 +639,14 @@ export default function ReplayScreen() {
   const people = room ? (room.speakers.length ? room.speakers : host ? [{ ...host, role: "host" as const, side: null }] : []) : [];
   const count = room?.discussion_comment_count ?? 0;
   const canHost = !!uid && !!room && room.host?.id === uid;
+  /* The post sheet has a player of its own: this one waits. */
+  const openPost = () => {
+    if (owns) player.pause();
+    setFullscreen(false);
+    setPostFrom("page");
+  };
+  /* What the clip editor may reach: the part that plays. */
+  const clipWindow = playWindow(range, player.duration || 0);
   const boxMax = Math.min(Math.round(screenH * 0.5), 460);
   const label = (t: string) => <Text style={{ color: "#9a9aa6", fontFamily: fonts.semi, fontSize: 12, letterSpacing: 1.2 }}>{t.toUpperCase()}</Text>;
   const metaText = { color: "#9a9aa6", fontFamily: fonts.body, fontSize: 12.5 } as const;
@@ -600,7 +687,7 @@ export default function ReplayScreen() {
                 </Pressable>
               )}
               {owns && !playerError && !fullscreen && !away && (
-                <ReplayControls player={player} viewRef={viewRef} currentTime={currentTime} onSeek={() => setUserScrolled(false)} onScrub={setScrubbing} onFullscreen={() => setFullscreen(true)} marks={marks} />
+                <ReplayControls player={player} viewRef={viewRef} currentTime={currentTime} range={range} onSeek={() => setUserScrolled(false)} onScrub={setScrubbing} onFullscreen={() => setFullscreen(true)} marks={marks} />
               )}
               {owns && shownCheck && !fullscreen && !away && (
                 /* Under the top row (the down arrow on the left, the tools on
@@ -624,9 +711,9 @@ export default function ReplayScreen() {
               ) : (
                 <>
                   {host && <Avatar url={host.avatar_url} name={host.username} size={56} />}
-                  <Text style={{ color: "#e5e5ec", fontFamily: fonts.semi, fontSize: 16 }}>{deleted ? "The recording has been deleted" : "This discussion wasn't recorded"}</Text>
+                  <Text style={{ color: "#e5e5ec", fontFamily: fonts.semi, fontSize: 16, textAlign: "center" }}>{hiddenFromMe ? "The host hasn't posted the recording yet" : deleted ? "The recording has been deleted" : "This discussion wasn't recorded"}</Text>
                   <Text style={{ color: "#8b8b94", fontFamily: fonts.body, fontSize: 13, lineHeight: 18, textAlign: "center" }}>
-                    {deleted ? deletedNote(room.recording_deleted_at) : hasTranscript ? "The host didn't stream it, but the stage transcript is here — and the discussion is open." : "The host didn't stream it, and no transcript was captured. The discussion is still open."}
+                    {hiddenFromMe ? "The discussion is still open." : deleted ? deletedNote(room.recording_deleted_at) : hasTranscript ? "The host didn't stream it, but the stage transcript is here — and the discussion is open." : "The host didn't stream it, and no transcript was captured. The discussion is still open."}
                   </Text>
                 </>
               )}
@@ -638,6 +725,19 @@ export default function ReplayScreen() {
         <Reanimated.View style={restStyle}>
         {room && (
           <View style={{ paddingHorizontal: 20, paddingTop: 16 }}>
+            {/* The host's own recording, not up yet: only they see it, and
+                this is where they put it up. */}
+            {unposted && recorded && (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 14, paddingVertical: 10, paddingLeft: 12, paddingRight: 10, borderRadius: 14, backgroundColor: "#15151b", borderWidth: StyleSheet.hairlineWidth, borderColor: "#2c2c34" }}>
+                <Ionicons name="lock-closed" size={14} color="#c9c9d4" />
+                <Text style={{ flex: 1, color: "#c9c9d4", fontFamily: fonts.body, fontSize: 13, lineHeight: 18 }}>
+                  {room.recording_visibility === "private" ? "You kept this recording private: only you can see it." : "Only you can see this recording until you post it."}
+                </Text>
+                <Pressable onPress={openPost} accessibilityRole="button" style={({ pressed }) => ({ height: 34, paddingHorizontal: 16, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? "#ffc22e" : colors.yellow })}>
+                  <Text style={{ color: colors.ink, fontFamily: fonts.bold, fontSize: 13 }}>Post it</Text>
+                </Pressable>
+              </View>
+            )}
             <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 22, lineHeight: 28, letterSpacing: -0.3 }}>{room.motion || "Discussion"}</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, marginTop: 10 }}>
               {/* Views and when it went up come first, the way a video
@@ -649,7 +749,7 @@ export default function ReplayScreen() {
               )}
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: recorded ? "#9a9aa6" : "#6b6b78" }} />
-                <Text style={metaText}>{recorded ? "Past discussion" : deleted ? "Recording deleted" : "Ended · no recording"}</Text>
+                <Text style={metaText}>{recorded || hiddenFromMe ? "Past discussion" : deleted ? "Recording deleted" : "Ended · no recording"}</Text>
               </View>
               {topic && (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, borderColor: topic.color, backgroundColor: "#15151b" }}>
@@ -697,7 +797,12 @@ export default function ReplayScreen() {
               {likes && <Btn icon={likes.liked ? "thumbs-up" : "thumbs-up-outline"} label={likes.count > 0 ? String(likes.count) : "Like"} on={likes.liked} disabled={likeBusy} onPress={() => void like()} />}
               <Btn icon="share-outline" label="Share" onPress={share} />
               {owns && <Btn icon="cut-outline" label="Clip this moment" onPress={() => { player.pause(); setEditor({ at: player.currentTime }); }} />}
+              {/* The host changes what's posted: title, description, trim. */}
+              {recorded && !unposted && canHost && <Btn icon="pencil-outline" label="Edit" onPress={openPost} />}
             </View>
+
+            {/* What the host said about it, under the buttons as under a video. */}
+            {!!room.about?.trim() && <Description text={room.about.trim()} />}
 
             {checks.length > 0 && (
               <View onLayout={(e) => { checksY.current = e.nativeEvent.layout.y; }} style={{ marginTop: 18, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: "#2c2c34", backgroundColor: "#121217", overflow: "hidden" }}>
@@ -920,7 +1025,22 @@ export default function ReplayScreen() {
           </ScrollView>
         </View>
       </Modal>
-      {room && recorded && <ClipEditorSheet open={!!editor} player={player} duration={player.duration || 0} captureAt={editor?.at ?? 0} roomId={room.id} uid={uid} onClose={() => setEditor(null)} />}
+      {room && recorded && <ClipEditorSheet open={!!editor} player={player} from={clipWindow.start} duration={clipWindow.start + clipWindow.length} captureAt={editor?.at ?? 0} roomId={room.id} uid={uid} onClose={() => setEditor(null)} />}
+      {room && recorded && (
+        <RecordingPostSheet
+          open={!!postFrom}
+          room={room}
+          about={room.about ?? ""}
+          from={postFrom ?? "page"}
+          dry={!!sampleState}
+          onClose={() => setPostFrom(null)}
+          onView={postFrom === "ended" ? () => setPostFrom(null) : undefined}
+          onSaved={(r) => {
+            setRoom((cur) => (cur ? { ...cur, motion: r.motion, about: r.about, recording_visibility: r.visibility, recording_trim_start: r.trim_start, recording_trim_end: r.trim_end } : cur));
+            if (postFrom === "page") showToast(r.visibility === "posted" ? (unposted ? "Posted" : "Saved") : "Kept private");
+          }}
+        />
+      )}
       <ComposerSheet
         open={composing}
         kind="comment"
@@ -948,7 +1068,7 @@ export default function ReplayScreen() {
       <Modal visible={fullscreen} animationType="fade" statusBarTranslucent supportedOrientations={["portrait", "landscape"]} onRequestClose={() => setFullscreen(false)}>
         <View style={{ flex: 1, backgroundColor: "#000" }}>
           <VideoView ref={fsRef} player={player} style={{ flex: 1 }} nativeControls={false} fullscreenOptions={{ enable: false }} allowsPictureInPicture allowsVideoFrameAnalysis={false} contentFit="contain" />
-          <ReplayControls player={player} viewRef={fsRef} currentTime={currentTime} onSeek={() => setUserScrolled(false)} onFullscreen={() => setFullscreen(false)} fullscreen safeArea={insets} marks={marks} />
+          <ReplayControls player={player} viewRef={fsRef} currentTime={currentTime} range={range} onSeek={() => setUserScrolled(false)} onFullscreen={() => setFullscreen(false)} fullscreen safeArea={insets} marks={marks} />
           {shownCheck && (
             /* Under the corner's tools (replayControls.tsx: 6 pt in from the safe area, 36 pt discs). */
             <View pointerEvents="box-none" style={{ position: "absolute", top: insets.top + 54, left: insets.left + 12, right: insets.right + 12 }}>

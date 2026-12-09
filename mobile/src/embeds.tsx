@@ -16,6 +16,7 @@ import { supabase } from "./supabase";
 import { LengthPill } from "./replayCard";
 import type { ReplayStamps } from "./duration";
 import { formatClipDuration } from "./clips";
+import { isPosted } from "../../src/lib/recordingVisibility";
 import { colors, fonts } from "./theme";
 
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
@@ -39,12 +40,13 @@ export function ReplayEmbed({ postId }: { postId: string }) {
     let live = true;
     void supabase
       .from("debate_rooms")
-      .select("id, motion, status, recording_url, thumbnail_url, started_at, ended_at, recording_started_at, recording_ended_at, host:users!debate_rooms_host_id_fkey(avatar_url)")
+      .select("id, motion, status, recording_url, recording_visibility, thumbnail_url, started_at, ended_at, recording_started_at, recording_ended_at, host:users!debate_rooms_host_id_fkey(avatar_url)")
       .eq("discussion_post_id", postId)
       .maybeSingle()
       .then(({ data }) => {
-        const r = data as { id: string; motion: string | null; status: string; recording_url: string | null; thumbnail_url: string | null; started_at: string | null; ended_at: string | null; recording_started_at: string | null; recording_ended_at: string | null; host: { avatar_url: string | null } | { avatar_url: string | null }[] | null } | null;
-        if (!live || !r || r.status !== "ended" || !r.recording_url) return;
+        const r = data as { id: string; motion: string | null; status: string; recording_url: string | null; recording_visibility?: string | null; thumbnail_url: string | null; started_at: string | null; ended_at: string | null; recording_started_at: string | null; recording_ended_at: string | null; host: { avatar_url: string | null } | { avatar_url: string | null }[] | null } | null;
+        /* Only once its host has posted it (recording_visibility). */
+        if (!live || !r || r.status !== "ended" || !r.recording_url || !isPosted(r.recording_visibility)) return;
         setRec({ ...r, postId, thumb: r.thumbnail_url || one(r.host)?.avatar_url || null });
       });
     return () => { live = false; };

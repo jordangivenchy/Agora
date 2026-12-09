@@ -79,3 +79,20 @@ export function keptLength(t: Trim | null, duration: number): number {
   const e = t?.end ?? duration;
   return Math.max(0, e - s);
 }
+
+/** The stretch a player's own seek bar covers, and how long it is: the
+    range when there is one (ending where the recording does, when the
+    range has no end of its own or runs past it), else the whole
+    recording. For a player that draws its bar itself, as the phone app's
+    does; the site's ReplayPlayer does this sum inline. `end` is null when
+    it plays on to the recording's end. */
+export function playWindow(
+  range: { start: number; end: number } | null | undefined,
+  duration: number
+): { start: number; end: number | null; length: number } {
+  const start = range ? Math.max(0, range.start) : 0;
+  const end = range && range.end > start ? range.end : null;
+  const total = duration > 0 ? duration : 0;
+  const upTo = end === null ? total : total > 0 ? Math.min(end, total) : end;
+  return { start, end, length: Math.max(0, upTo - start) };
+}
