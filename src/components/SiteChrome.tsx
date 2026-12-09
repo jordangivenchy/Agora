@@ -9,7 +9,7 @@
    the rail brings its own offset class (profile-beside-sidebar /
    replay-beside-sidebar). */
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { endProgress, navigateTo } from "@/lib/progress";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
@@ -27,13 +27,17 @@ import "@/components/home-sidebar.css";
    inside the sidebar) stays wrapped in its layer. */
 const HomeSidebar = dynamic(() => import("@/components/HomeSidebar"), { ssr: false });
 
-/* Which sidebar item the address belongs to. */
-function activeFor(pathname: string | null): HomeNavId | null {
+/* Which sidebar item the address belongs to. A post (/posts/<id>) is
+   Communities' only when it's a community's thread: the boards page says
+   which kind is open (agora:post-kind); a personal post lights nothing,
+   as on X. */
+function activeFor(pathname: string | null, postKind: string | null): HomeNavId | null {
   if (!pathname) return null;
   if (pathname === "/") return "home";
   if (pathname.startsWith("/feed")) return "feed";
   if (pathname.startsWith("/explore")) return "explore";
-  if (pathname.startsWith("/communities") || pathname.startsWith("/posts")) return "communities";
+  if (pathname.startsWith("/posts")) return postKind === "community" ? "communities" : null;
+  if (pathname.startsWith("/communities")) return "communities";
   if (pathname.startsWith("/news")) return "news";
   return null;
 }
@@ -41,7 +45,13 @@ function activeFor(pathname: string | null): HomeNavId | null {
 export default function SiteChrome({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const activeId = activeFor(pathname);
+  const [postKind, setPostKind] = useState<string | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => setPostKind(((e as CustomEvent).detail as string | null) ?? null);
+    window.addEventListener("agora:post-kind", on);
+    return () => window.removeEventListener("agora:post-kind", on);
+  }, []);
+  const activeId = activeFor(pathname, postKind);
   /* A tab tap navigates in place: the frame stays, the content swaps
      when the route is ready, and the bar at the top shows the wait in
      between (the sidebar's links prefetch, so in production there is

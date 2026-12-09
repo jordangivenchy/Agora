@@ -4,6 +4,7 @@
 
 import type { CSSProperties } from "react";
 import { YELLOW, YELLOW_INK } from "./DmThread";
+import { messagePreview } from "@/lib/postShare";
 
 export interface GroupMember {
   id: string;
@@ -63,7 +64,7 @@ export function groupPreview(g: GroupRow): string {
     ? "You"
     : (g.last_sender_name?.trim() || g.last_sender_username || "Someone");
   if (g.last_kind === "system") return `${who} ${g.last_content ?? ""}`.trim();
-  const text = (g.last_content ?? "").trim();
+  const text = messagePreview(g.last_content).trim();
   const body =
     text ||
     (g.last_image_url ? (/giphy\.com|\.gif(\?|$)/i.test(g.last_image_url) ? "GIF" : "Photo") : "");

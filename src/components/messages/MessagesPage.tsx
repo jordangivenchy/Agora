@@ -31,6 +31,7 @@ import NewMessageMenu from "./NewMessageMenu";
 import { groupPreview, type GroupRow } from "./groups";
 import type { MessagesInitial } from "@/lib/messagesData";
 import { sessionUser } from "@/lib/session";
+import { messagePreview } from "@/lib/postShare";
 import VerifiedMark from "@/components/VerifiedMark";
 
 const WIDE_MIN = 900;
@@ -574,7 +575,7 @@ export default function MessagesPage({
                   }}
                 >
                   {t.last_from_me ? "You: " : ""}
-                  {t.last_content}
+                  {messagePreview(t.last_content)}
                 </p>
               </div>
               {unreadBadge(t.unread, active)}

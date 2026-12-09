@@ -36,7 +36,7 @@ import GifPicker, { giphyEnabled } from "./community/GifPicker";
 import EmojiPicker from "./EmojiPicker";
 import CommunityPicker from "./community/CommunityPicker";
 import RichText from "./community/RichText";
-import PostCard, { PinnedBadge, RoleBadge, TagChip, VoteBox, pictureAlt, timeAgo, type PostRow } from "./community/PostCard";
+import PostCard, { InlineVotes, PinnedBadge, RoleBadge, TagChip, VoteBox, pictureAlt, timeAgo, type PostRow } from "./community/PostCard";
 import PostListSkeleton from "./community/PostListSkeleton";
 import InviteFriends from "./community/InviteFriends";
 import ReplayEmbed from "./community/ReplayEmbed";
@@ -62,6 +62,14 @@ import VerifiedMark from "@/components/VerifiedMark";
 import "./communities-loading.css";
 import { takePendingPostAction } from "@/lib/pendingPostAction";
 import RepostSheet from "./community/RepostSheet";
+import ShareSheet from "./community/ShareSheet";
+import PostAuthorCard from "./community/PostAuthorCard";
+import PostSuggestions from "./community/PostSuggestions";
+import "./community/post-tweet.css";
+import { displayName } from "@/lib/names";
+import { userPath } from "@/lib/urls";
+import { handedPost } from "@/lib/postHandoff";
+import { largeGif } from "@/lib/giphy";
 import useScrollMemory from "@/lib/useScrollMemory";
 
 interface Props {
@@ -167,6 +175,13 @@ const card: React.CSSProperties = {
   border: "var(--edge)",
   borderRadius: 14,
 };
+
+/* The post id in a /posts/<id> address, else null. */
+function postIdIn(pathname: string | null): string | null {
+  const m = /^\/posts\/([^/?#]+)/.exec(pathname ?? "");
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+}
 
 /* Stored markdown length cap for post bodies and comments. */
 const BODY_MAX = POST_BODY_MAX;
@@ -428,7 +443,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   const [busy, setBusy] = useState(false);
 
   // Sharing / reposting
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  /* What the share window is up for (ShareSheet): a post, or one of the
+     open post's comments. */
+  const [shareFor, setShareFor] = useState<{ path: string; title: string } | null>(null);
   const [repostFor, setRepostFor] = useState<Post | null>(null);
   /* The ⋯ menu under a post (pin / delete), anchored to its button. */
   const [postMenu, setPostMenu] = useState<{ id: string; top: number; right: number } | null>(null);
@@ -788,6 +805,15 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     loadComments(p.id);
   }, [loadComments, clearCommentImages, selected]);
 
+  /* A post reached by its address (from the feed, a profile, a
+     notification, a shared link) opens inside its own board: the board
+     selected in the rail with its About card, and Back going up to it,
+     a thread in its community rather than a page on its own. */
+  const showInBoard = useCallback((p: Post) => {
+    backTargetRef.current = p.community_id;
+    setSelected(p.community_id);
+  }, []);
+
   const closePostDetail = useCallback(() => {
     openPostIdRef.current = null;
     setOpenPost(null);
@@ -896,7 +922,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
      specific post. The event arrives right after the Communities nav click,
      so `open` may still be flipping — stash the id and resolve once posts
      are in. */
-  const [pendingPostId, setPendingPostId] = useState<string | null>(null);
+  /* Arriving on a post's address, it's pending from the first render (the
+     server's too), so the page never starts as the Communities list. */
+  const [pendingPostId, setPendingPostId] = useState<string | null>(() => postIdIn(pathname));
   /* The feed's post menu (lib/pendingPostAction): once that post is
      showing and the session has answered (a deep-linked post can arrive
      first), its editor comes up — for its author only. */
@@ -909,6 +937,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   }, [openPost, userId]);
   const [pendingSlug, setPendingSlug] = useState<string | null>(null);
   const resolvingPostRef = useRef(false);
+  /* The post being fetched by its id, for the placeholder while it comes. */
+  const [resolvingPost, setResolvingPost] = useState(false);
   const [routeTick, setRouteTick] = useState(0);
   /* /?post=<id>&comment=<cid>: once the post is open, find the comment
      (paging deeper if it isn't in the first 60 threads), expand its
@@ -1025,32 +1055,52 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, pathname]);
-  /* A deep-linked post opens once the board's posts are in. Its state is
-     settled just after this pass, as the route reader above does. */
+  /* A deep-linked post opens straight away when it's already in hand:
+     handed over by the card that was clicked (lib/postHandoff), or in the
+     list already loaded. It's then refreshed from the server behind
+     (real score, my vote, counts). Otherwise it's fetched by its id, the
+     post's placeholder showing meanwhile; the board's list is never
+     waited on. Its state is settled just after this pass, as the route
+     reader above does. */
   useEffect(() => {
-    if (!open || !pendingPostId || loadingPosts) return;
-    const hit = posts.find((p) => p.id === pendingPostId);
-    if (hit) {
-      queueMicrotask(() => {
-        openPostDetail(hit);
-        setPendingPostId(null);
-      });
-      return;
-    }
-    /* Older than the loaded page — fetch the single post via RPC, which
-       returns the same row shape as the feed (real score/my_vote/counts). */
+    if (!open || !pendingPostId) return;
     const id = pendingPostId;
+    const known = handedPost<Post>(id) ?? posts.find((p) => p.id === id) ?? null;
     queueMicrotask(() => setPendingPostId(null));
-    resolvingPostRef.current = true;
+    if (known) {
+      queueMicrotask(() => {
+        openPostDetail(known);
+        showInBoard(known);
+      });
+      fetchAvatars([known.author_id]);
+    } else {
+      resolvingPostRef.current = true;
+      queueMicrotask(() => setResolvingPost(true));
+    }
     (async () => {
       const { data } = await supabase.rpc("get_community_post", { p_post: id });
-      resolvingPostRef.current = false;
       const row = (data as Post[] | null)?.[0];
+      if (known) {
+        if (row) setOpenPost((cur) => (cur && cur.id === row.id ? { ...cur, ...row } : cur));
+        return;
+      }
+      resolvingPostRef.current = false;
+      setResolvingPost(false);
       if (!row) { setRouteTick((t) => t + 1); return; } // re-sync the URL to the board
       fetchAvatars([row.author_id]);
       openPostDetail(row);
+      showInBoard(row);
     })();
-  }, [open, pendingPostId, loadingPosts, posts, openPostDetail, fetchAvatars, supabase]);
+  }, [open, pendingPostId, posts, openPostDetail, showInBoard, fetchAvatars, supabase]);
+  /* A post is on its way: its placeholder stands in, not the list. */
+  const awaitingPost = !openPost && (!!pendingPostId || resolvingPost);
+  /* The sidebar lights Communities for a community's thread, nothing for
+     a personal post (SiteChrome listens). */
+  const openPostKind = openPost ? (openPost.community_name.startsWith("@") ? "profile" : "community") : null;
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("agora:post-kind", { detail: openPostKind }));
+  }, [openPostKind]);
+  useEffect(() => () => { window.dispatchEvent(new CustomEvent("agora:post-kind", { detail: null })); }, []);
 
   /* The repost window, when up, is its own Escape layer above this one. */
   useEscapeClose(open, () => (openPost ? closePostDetail() : close()));
@@ -1313,14 +1363,12 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     loadCommunities();
   }, [supabase, requireAuth, userId, loadCommunities]);
 
-  /* Share: copy a deep link that reopens this post (handled in page.tsx). */
-  const [copiedCommentId, setCopiedCommentId] = useState<string | null>(null);
+  /* Copy link (the ⋯ menus): a deep link that reopens this post or
+     comment. Share opens the share window instead (shareFor). */
   const shareComment = useCallback(async (c: Comment) => {
     const url = `${window.location.origin}${pathFor.post(c.post_id, c.id)}`;
     try {
       await navigator.clipboard.writeText(url);
-      setCopiedCommentId(c.id);
-      setTimeout(() => setCopiedCommentId((id) => (id === c.id ? null : id)), 1600);
     } catch {
       setError("Couldn't copy the link — copy it from the address bar instead.");
     }
@@ -1330,8 +1378,6 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     const url = `${window.location.origin}${pathFor.post(post.id)}`;
     try {
       await navigator.clipboard.writeText(url);
-      setCopiedId(post.id);
-      setTimeout(() => setCopiedId((id) => (id === post.id ? null : id)), 1600);
     } catch {
       setError("Couldn't copy the link — copy it from the address bar instead.");
     }
@@ -1759,7 +1805,6 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
        each a 28px target, named in aria-label and the tooltip. */
     const iconBtn: React.CSSProperties = { ...quiet, fontSize: 12.5, padding: "0 6px", minWidth: 28, height: 28, borderRadius: 8 };
     const open = postMenu?.id === p.id;
-    const copied = copiedId === p.id;
     return (
       <span className="flex items-center gap-2 cm-post-actions" onClick={(e) => e.stopPropagation()}>
         {!inDetail && (
@@ -1778,14 +1823,14 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
           <Icon name="repeat" size={16} />
         </button>
         <button
-          onClick={() => sharePost(p)}
-          aria-label="Copy link"
-          title="Copy link"
-          className="cursor-pointer bg-transparent border-none inline-flex items-center justify-center gap-1.5 post-act"
-          style={{ ...iconBtn, color: copied ? "#00b894" : quiet.color }}
+          onClick={() => setShareFor({ path: pathFor.post(p.id), title: p.title })}
+          aria-label="Share"
+          title="Share"
+          aria-haspopup="dialog"
+          className="cursor-pointer bg-transparent border-none inline-flex items-center justify-center post-act"
+          style={iconBtn}
         >
-          {copied ? <Icon name="check" size={16} /> : <Icon name="share" size={16} />}
-          <span aria-live="polite">{copied ? "Copied" : ""}</span>
+          <Icon name="share" size={16} />
         </button>
         {(canPin || canDelete || siteMod || canReportP) && (
           <span className="inline-flex ml-auto">
@@ -1931,8 +1976,12 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                   >
                     <Icon name="message-circle" size={13} /> Reply
                   </button>
-                  <button onClick={() => shareComment(c)} className="cm-act" style={copiedCommentId === c.id ? { color: "#00b894" } : undefined}>
-                    {copiedCommentId === c.id ? <><Icon name="check" size={13} /> Link copied</> : <><Icon name="share" size={13} /> Share</>}
+                  <button
+                    onClick={() => setShareFor({ path: pathFor.post(c.post_id, c.id), title: `@${c.author_username}: ${firstLine(c.body).replace(/^[-*+>#\s]+/, "")}` })}
+                    className="cm-act"
+                    aria-haspopup="dialog"
+                  >
+                    <Icon name="share" size={13} /> Share
                   </button>
                   {/* Pin, delete and report stay inline on wide screens; the ⋯ sheet carries them on phones. */}
                   {(canPinC || canDeleteC || canReportC) && (
@@ -2048,7 +2097,100 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
      the open post's board colour for the comment sheet's line, and the
      viewer for the dock's avatar. */
   const replyTarget = phone && replyTo ? comments.find((x) => x.id === replyTo) ?? null : null;
-  const openBoardColor = (openPost && communities.find((x) => x.id === openPost.community_id)?.color) || "#ffb700";
+  const openBoard = openPost ? communities.find((x) => x.id === openPost.community_id) : undefined;
+  const openBoardColor = openBoard?.color || "#ffb700";
+  /* A personal post (its author's own profile board, not a community)
+     opens as X opens a post (renderTweet): the author on top, the words
+     large, replies under it, the author's card beside it. Before the
+     boards are in, a profile board is known by its "@name". */
+  const tw = !!openPost && (openBoard ? openBoard.kind === "profile" : openPost.community_name.startsWith("@"));
+  /* X's back arrow: back where you came from, or, arriving cold on the
+     post's address, to its author's profile. */
+  const goBackOr = (fallback: string) => {
+    const nav = (window as unknown as { navigation?: { canGoBack?: boolean } }).navigation;
+    if (nav?.canGoBack ?? window.history.length > 1) { router.back(); return; }
+    closePostDetail();
+    navigateTo(router, fallback);
+  };
+  const leaveTweet = () => {
+    const who = openPost?.author_username;
+    goBackOr(who ? userPath(who) : "/feed");
+  };
+  const fullTime = (iso: string) => {
+    const d = new Date(iso);
+    return `${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} · ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+  };
+  const renderTweet = (p: Post) => {
+    const who = (e: React.MouseEvent) => {
+      if (!p.author_id) return;
+      e.stopPropagation();
+      openUserMenu({ x: e.clientX, y: e.clientY }, { userId: p.author_id, username: p.author_username });
+    };
+    const body = stripClipLink(p.body);
+    const replies = Math.max(p.comment_count, comments.length);
+    return (
+      <article
+        className="tw-post"
+        onPointerDown={(e) => pressPost.onPointerDown(e, p)}
+        onPointerMove={pressPost.onPointerMove}
+        onPointerUp={pressPost.onPointerUp}
+        onPointerCancel={pressPost.onPointerCancel}
+        onContextMenu={(e) => { if (pressPost.lastPointerType() !== "mouse") e.preventDefault(); }}
+        onClickCapture={(e) => { if (pressPost.consumeClick()) { e.preventDefault(); e.stopPropagation(); } }}
+      >
+        {p.is_repost && <p className="tw-post-repost"><Icon name="repeat" size={13} /> Reposted</p>}
+        <div className="tw-post-head">
+          <span className="tw-post-pic" onClick={who}>
+            <UserAvatar size={44} username={p.author_username} avatarUrl={avatars[p.author_id ?? ""] ?? null} seed={p.author_id ?? p.author_username} />
+          </span>
+          <span className="tw-post-who">
+            <span className="tw-post-name" onClick={who}>
+              {displayName({ display_name: p.author_display_name, username: p.author_username })}
+              <VerifiedMark id={p.author_id} username={p.author_username} />
+            </span>
+            <span className="tw-post-handle">@{p.author_username}</span>
+          </span>
+          <span className="tw-post-badges">
+            <RoleBadge role={p.author_role} />
+            {p.pinned_at && <PinnedBadge />}
+            {p.tag_name && <TagChip name={p.tag_name} color={p.tag_color} />}
+          </span>
+        </div>
+        <p className="tw-post-text"><RichText text={p.title} inline /></p>
+        {body && <div className="tw-post-body"><RichText text={body} /></div>}
+        <ReplayEmbed postId={p.id} />
+        <ClipEmbed body={p.body} />
+        <PostTopicQueue postId={p.id} />
+        {p.image_url && (
+          <button type="button" className="tw-post-media" onClick={(e) => { e.stopPropagation(); if (p.image_url) openImage(largeGif(p.image_url)); }} aria-label="Open image">
+            {/* The full-size GIF, not Giphy's small one (lib/giphy). */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={largeGif(p.image_url)} alt={pictureAlt(p.title)}
+              onLoad={(e) => { const i = e.currentTarget; if (i.naturalWidth && i.naturalHeight) i.style.setProperty("--ar", String(i.naturalWidth / i.naturalHeight)); }}
+              onError={(e) => { if (p.image_url && e.currentTarget.src !== p.image_url) e.currentTarget.src = p.image_url; }} />
+          </button>
+        )}
+        {repostEmbed(p)}
+        <p className="tw-post-time">
+          <time dateTime={p.created_at}>{fullTime(p.created_at)}</time>
+          {p.edited_at && <> · <span title={`Edited ${timeAgo(p.edited_at)}`}>Edited</span></>}
+        </p>
+        <div className="tw-post-actions">
+          <button
+            type="button"
+            className="tw-reply-count"
+            onClick={() => { if (requireAuth()) commentInputRef.current?.focus(); }}
+            aria-label={`Reply, ${replies} repl${replies === 1 ? "y" : "ies"}`}
+            title="Reply"
+          >
+            <Icon name="message-circle" size={16} />{replies > 0 && <span>{replies}</span>}
+          </button>
+          <InlineVotes post={p} onVote={vote} />
+          {postActions(p, true)}
+        </div>
+      </article>
+    );
+  };
   const me = userId && isClient ? readNavUser() : null;
   const isMod = selectedCommunity?.my_role === "owner" || selectedCommunity?.my_role === "moderator";
   const isOwner = selectedCommunity?.my_role === "owner";
@@ -2075,7 +2217,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
           setReplyTo(c.id); setReplyText(""); pickReplyImage(null); setReplyGifUrl(null);
         } },
         { icon: "copy", label: "Copy text", run: () => { void navigator.clipboard?.writeText(c.body); } },
-        { icon: "share", label: "Copy link", run: () => { void shareComment(c); } },
+        { icon: "link", label: "Copy link", run: () => { void shareComment(c); } },
         { icon: collapsed.has(c.id) ? "chevron-down" : "chevron-up", label: collapsed.has(c.id) ? "Show comment" : "Hide comment", run: () => toggleCollapse(c.id) },
         ...pin,
         ...report,
@@ -2099,7 +2241,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
       ? [{ icon: "flag", label: "Report post", run: () => reportPost(p) }]
       : [];
     return [
-      { icon: "share", label: "Copy link", run: () => { void sharePost(p); } },
+      { icon: "share", label: "Share", run: () => setShareFor({ path: pathFor.post(p.id), title: p.title }) },
+      { icon: "link", label: "Copy link", run: () => { void sharePost(p); } },
       { icon: "repeat", label: "Repost", run: () => { if (requireAuth()) setRepostFor(p); } },
       { icon: "copy", label: "Copy text", run: () => { void navigator.clipboard?.writeText([p.title, p.body].filter(Boolean).join("\n\n")); } },
       ...edit,
@@ -2202,11 +2345,15 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
 
         {/* header — matches the homepage section-title treatment; clicking
             it returns to the All-posts feed */}
-        <div className={`page-head cm-head cm-width${!openPost && selected === "all" ? " has-sub" : ""}`}>
-          {(openPost || selected !== "all") && (
+        <div className={`page-head cm-head cm-width${!openPost && !awaitingPost && selected === "all" ? " has-sub" : ""}${tw || awaitingPost ? " cm-tw-head" : ""}`}>
+          {(openPost || awaitingPost || selected !== "all") && (
             <button
               onClick={() => {
-                if (openPost) {
+                if (openPost && tw) {
+                  leaveTweet();
+                } else if (!openPost && awaitingPost) {
+                  goBackOr("/communities");
+                } else if (openPost) {
                   const target = backTargetRef.current;
                   closePostDetail();
                   setSelected(communities.some((c) => c.id === target) ? target : "all");
@@ -2214,26 +2361,30 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                   setSelected("all");
                 }
               }}
-              title={openPost ? "Back" : "Back to all posts"}
-              aria-label="Back"
-              className="cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-full self-center"
-              style={{ border: "var(--edge-strong)", background: "#000", color: "#eeeef5", fontSize: 12, fontFamily: "inherit", marginBottom: 2 }}
+              title={openPost || awaitingPost ? "Back" : "Back to all posts"}
+              aria-label={openPost || awaitingPost ? "Back" : "Back to all posts"}
+              className="cm-back"
             >
-              <Icon name="arrow-left" size={14} />
-              Back
+              {/* The arrow alone (Jordan, 2026-12-08); the label is read out. */}
+              <Icon name="arrow-left" size={16} />
             </button>
           )}
+          {awaitingPost ? (
+            /* Post or community name: not known until the post is in. */
+            <span className="post-sk cm-title-sk" aria-hidden="true" />
+          ) : (
           <h1
-            className="page-title cursor-pointer"
-            title={openPost ? `Back to ${openPost.community_name}` : "Back to all posts"}
+            className={`page-title${tw ? "" : " cursor-pointer"}`}
+            title={tw ? undefined : openPost ? `Back to ${openPost.community_name}` : "Back to all posts"}
             style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}
-            onClick={() => { closePostDetail(); setSelected("all"); }}
+            onClick={tw ? undefined : () => { closePostDetail(); setSelected("all"); }}
           >
-            {openPost ? openPost.community_name : "Communities"}
+            {tw ? "Post" : openPost ? openPost.community_name : "Communities"}
           </h1>
+          )}
           {/* One "+" at the far right of the header: a menu with the two
               things you can add. Hidden inside a post. */}
-          {!openPost && (
+          {!openPost && !awaitingPost && (
             <span className="relative inline-flex ml-auto cm-head-plus">
               <button
                 onClick={() => setPlusOpen((v) => !v)}
@@ -2283,7 +2434,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
           )}
         </div>
 
-        {!openPost && selected === "all" && (
+        {!openPost && !awaitingPost && selected === "all" && (
           <p className="page-sub cm-width">Communities for your school, team, or topic</p>
         )}
 
@@ -2306,9 +2457,24 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         {/* Reddit-style split: feed left at a reading width, rail at the
             right (rail first on mobile) — the pair capped and centred, so a
             wide screen doesn't open a gulf between them. */}
-        <div className="flex gap-5 items-start flex-col md:flex-row-reverse md:justify-between cm-width">
+        <div className={`flex gap-5 items-start flex-col md:flex-row-reverse md:justify-between cm-width${tw || awaitingPost ? " cm-tw" : ""}`}>
 
           {/* community rail — right side */}
+          {awaitingPost ? (
+          <aside className="w-full md:w-[28%] md:max-w-[310px] md:min-w-[224px] md:shrink-0 cm-rail" aria-hidden="true" />
+          ) : tw && openPost ? (
+          <aside className="w-full md:w-[28%] md:max-w-[310px] md:min-w-[224px] md:shrink-0 cm-rail">
+            {openPost.author_id && (
+              <PostAuthorCard
+                key={openPost.author_id}
+                authorId={openPost.author_id}
+                userId={userId}
+                fallback={{ username: openPost.author_username, display_name: openPost.author_display_name }}
+              />
+            )}
+            <PostSuggestions key={`suggest-${openPost.id}`} post={openPost} />
+          </aside>
+          ) : (
           <nav className="w-full md:w-[28%] md:max-w-[310px] md:min-w-[224px] md:shrink-0 cm-rail">
             {/* About card — the open board's name and description, up top */}
             {selectedCommunity && (
@@ -2729,6 +2895,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
               );
             })()}
           </nav>
+          )}
 
           {/* main column */}
           <main className="flex-1 min-w-0 w-full max-w-[960px] cm-main">
@@ -2737,6 +2904,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
               /* ── post detail ── */
               <div>
                 {/* (the header's Back pill handles navigation) */}
+                {tw ? renderTweet(openPost) : (
                 <div
                   className="p-4 mb-4 flex gap-3"
                   style={card}
@@ -2786,16 +2954,20 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                     {/* A conversation attached by a verified author: queue in here. */}
                     <PostTopicQueue postId={openPost.id} />
                     {openPost.image_url && (
-                      <button type="button" onClick={(e) => { e.stopPropagation(); if (openPost.image_url) openImage(openPost.image_url); }} aria-label="Open image" style={{ display: "block", padding: 0, border: "none", background: "none", cursor: "zoom-in", marginTop: 8, maxWidth: "100%" }}>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); if (openPost.image_url) openImage(largeGif(openPost.image_url)); }} aria-label="Open image" style={{ display: "block", padding: 0, border: "none", background: "none", cursor: "zoom-in", marginTop: 8, maxWidth: "100%" }}>
+                        {/* Full-size GIFs; tall pictures up to just over half the
+                            screen, as a personal post's (post-tweet.css). */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={openPost.image_url} alt={pictureAlt(openPost.title)} className="rounded-xl"
-                          style={{ maxWidth: "100%", maxHeight: 480, display: "block" }} />
+                        <img src={largeGif(openPost.image_url)} alt={pictureAlt(openPost.title)} className="rounded-xl"
+                          onError={(e) => { if (openPost.image_url && e.currentTarget.src !== openPost.image_url) e.currentTarget.src = openPost.image_url; }}
+                          style={{ maxWidth: "100%", maxHeight: "min(56vh, 600px)", display: "block" }} />
                       </button>
                     )}
                     {repostEmbed(openPost)}
                     <div style={{ marginTop: 16 }}>{postActions(openPost, true)}</div>
                   </div>
                 </div>
+                )}
 
                 {/* comment composer — media/emoji live in the editor toolbar; only
                     the submit button sits beside the box, bottom-aligned. */}
@@ -2807,7 +2979,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                         compact
                         value={commentText}
                         onChange={setCommentText}
-                        placeholder={userId ? (coarse ? "Add a comment…" : "Add a comment… (@ to mention, ⌘↩ to send)") : "Sign in to comment"}
+                        placeholder={tw
+                          ? (userId ? "Post your reply" : "Sign in to reply")
+                          : userId ? (coarse ? "Add a comment…" : "Add a comment… (@ to mention, ⌘↩ to send)") : "Sign in to comment"}
                         onSubmit={() => submitComment(null, commentText, commentImage, commentGifUrl)}
                         mentions={!!userId}
                         onFocus={() => { if (!userId) window.location.href = "/login"; }}
@@ -2840,7 +3014,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                       className="cm-send cursor-pointer text-[12.5px] shrink-0 off-solid disabled:cursor-default"
                       style={{ ...btnBlue, height: 36, borderRadius: 999, padding: "0 18px", fontWeight: 600 }}
                     >
-                      Comment
+                      {tw ? "Reply" : "Comment"}
                     </button>
                   </div>
                   {commentImagePreview && (
@@ -2869,7 +3043,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                 {commentTree.roots.length > 0 && (
                   <div className="flex items-center gap-2 mb-3 cm-comments-head">
                     <span className="text-[12px]" style={{ color: "rgba(238,238,245,0.5)", fontWeight: 600 }}>
-                      {(() => { const n = comments.length; return `${n} comment${n === 1 ? "" : "s"}`; })()}
+                      {(() => { const n = comments.length; return tw ? `${n} repl${n === 1 ? "y" : "ies"}` : `${n} comment${n === 1 ? "" : "s"}`; })()}
                     </span>
                     <span className="ml-auto flex items-center gap-1.5">
                     {(["top", "new"] as const).map((cs) => (
@@ -2896,7 +3070,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                   </div>
                 ) : commentTree.roots.length === 0 ? (
                   <p className="text-[12px] text-center py-6" style={{ color: "rgba(238,238,245,0.5)" }}>
-                    No comments yet — start the discussion.
+                    {tw ? "No replies yet." : "No comments yet — start the discussion."}
                   </p>
                 ) : (
                   <div className="cm-thread">
@@ -2916,6 +3090,21 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                   </button>
                 )}
                 <div className="cm-dock-spacer" aria-hidden="true" />
+              </div>
+            ) : awaitingPost ? (
+              /* ── a post on its way: its shape, not the list ── */
+              <div className="tw-post cm-post-sk" role="status" aria-label="Loading the post">
+                <div className="tw-post-head">
+                  <span className="post-sk" style={{ width: 44, height: 44, borderRadius: 999, flexShrink: 0 }} />
+                  <span className="tw-post-who">
+                    <span className="post-sk post-sk-line" style={{ width: 140 }} />
+                    <span className="post-sk post-sk-line" style={{ width: 90, marginBottom: 0 }} />
+                  </span>
+                </div>
+                <span className="post-sk post-sk-line" style={{ width: "78%", height: 16, marginTop: 18 }} />
+                <span className="post-sk post-sk-line" style={{ width: "92%" }} />
+                <span className="post-sk post-sk-line" style={{ width: "60%" }} />
+                <span className="post-sk post-sk-line" style={{ width: 150, marginTop: 14, marginBottom: 14 }} />
               </div>
             ) : (
               /* ── feed ── */
@@ -3682,6 +3871,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         );
       })()}
 
+      {shareFor && (
+        <ShareSheet path={shareFor.path} title={shareFor.title} userId={userId} onClose={() => setShareFor(null)} />
+      )}
       {repostFor && userId && (
         <RepostSheet
           post={repostFor}

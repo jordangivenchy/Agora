@@ -25,6 +25,7 @@ import PostTopicQueue from "./PostTopicQueue";
 import VerifiedMark from "@/components/VerifiedMark";
 import { largeGif } from "@/lib/giphy";
 import { pathFor } from "@/lib/routes";
+import { handOffPost } from "@/lib/postHandoff";
 import "./post-list.css";
 
 export type PostRow = {
@@ -356,6 +357,7 @@ export default function PostCard<P extends PostRow>({
           window.open(href, "_blank", "noopener");
           return;
         }
+        handOffPost(p); // the post page opens with it at once
         onOpen(p);
       }}
       onAuxClick={(e) => {
@@ -379,6 +381,7 @@ export default function PostCard<P extends PostRow>({
           if (e.ctrlKey || e.metaKey || e.shiftKey) { e.stopPropagation(); return; }
           e.preventDefault();
           e.stopPropagation();
+          handOffPost(p);
           onOpen(p);
         }}
       />

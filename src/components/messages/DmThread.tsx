@@ -46,6 +46,8 @@ import { userPath } from "@/lib/urls";
 import { progressOnClick } from "@/lib/progress";
 import { goTo } from "@/lib/softNav";
 import VerifiedMark from "@/components/VerifiedMark";
+import SharedCard from "./SharedCard";
+import { readShared } from "@/lib/postShare";
 
 export interface Dm {
   id: string;
@@ -943,6 +945,8 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
         {msgs.map((m, i) => {
           const mine = m.sender_id === me;
           const hasText = m.content.trim().length > 0;
+          /* Sent from a Share window: drawn as what was shared. */
+          const shared = m.image_url ? null : readShared(m.content);
           const quoted = m.reply_to ? msgs.find((x) => x.id === m.reply_to) ?? null : null;
           const newDay = i === 0 || dayLabel(msgs[i - 1].created_at) !== dayLabel(m.created_at);
           const rxGroups: [string, { count: number; mine: boolean }][] = (() => {
@@ -1005,7 +1009,7 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
                 <div
                   className={`dm-bubble${menuFor?.id === m.id ? " is-menu" : ""}`}
                   style={{
-                    padding: m.image_url ? 4 : "7px 11px",
+                    padding: m.image_url || shared ? 4 : "7px 11px",
                     borderRadius: mine ? "12px 12px 3px 12px" : "12px 12px 12px 3px",
                     background: mine ? YELLOW : "#1e2129",
                     color: mine ? YELLOW_INK : "#f2f2f5",
@@ -1129,7 +1133,12 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
                         </div>
                       </div>
                     );
-                  })() : hasText && <div style={{ padding: m.image_url ? "5px 7px 3px" : 0 }}>{m.content}</div>}
+                  })() : shared ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                      {shared.note && <div style={{ padding: "3px 7px 0" }}>{shared.note}</div>}
+                      <SharedCard thing={shared.thing} wide={page} />
+                    </div>
+                  ) : hasText && <div style={{ padding: m.image_url ? "5px 7px 3px" : 0 }}>{m.content}</div>}
                 </div>
               </div>
               {rxGroups.length > 0 && (

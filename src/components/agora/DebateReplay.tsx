@@ -29,6 +29,7 @@ import { navigateTo } from "@/lib/progress";
 import { BODY_MIN, cleanTextError } from "@/lib/cleanText";
 import { fmtAgo, fmtViews, replayLength } from "@/lib/duration";
 import VerifiedMark from "@/components/VerifiedMark";
+import ShareSheet from "@/components/community/ShareSheet";
 import { parseTimeline, timelineEnd, videoTime, type TimelineSpan } from "./hlsTimeline";
 import RichEditor from "@/components/community/RichEditor";
 import RichText from "@/components/community/RichText";
@@ -698,16 +699,9 @@ export default function DebateReplay({
     setUserScrolled(false);
   };
 
-  const share = async () => {
-    if (!room) return;
-    const url = `${window.location.origin}${roomPath({ id: room.id, motion: room.motion })}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setToast("Discussion link copied");
-    } catch {
-      setToast(url);
-    }
-  };
+  /* Share opens the share window (ShareSheet): send the video to
+     friends and groups, or copy its link. */
+  const [sharing, setSharing] = useState(false);
 
   const openDiscussion = async () => {
     if (!room) return;
@@ -1066,9 +1060,16 @@ export default function DebateReplay({
                     <Icon name="thumbs-up" size={13} /> {likes.count > 0 ? likes.count : "Like"}
                   </button>
                 )}
-                <button className="dr-btn" onClick={share} title="Copy the link">
+                <button className="dr-btn" onClick={() => setSharing(true)} title="Share" aria-haspopup="dialog">
                   <Icon name="share" size={13} /> Share
                 </button>
+                {sharing && (
+                  <ShareSheet
+                    path={replayPath(room)}
+                    title={room.motion?.trim() || "Discussion"}
+                    onClose={() => setSharing(false)}
+                  />
+                )}
                 {/* The host changes what's posted: title, description, trim. */}
                 {recorded && !unposted && !!viewerId && viewerId === room.host?.id && (
                   <button className="dr-btn" onClick={openPost} title="Change the title, description or trim">

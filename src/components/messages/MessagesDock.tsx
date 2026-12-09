@@ -38,6 +38,7 @@ import GroupTile from "./GroupTile";
 import NewGroupModal from "./NewGroupModal";
 import { groupPreview, type GroupRow } from "./groups";
 import { sessionUser } from "@/lib/session";
+import { messagePreview } from "@/lib/postShare";
 import VerifiedMark from "@/components/VerifiedMark";
 
 const WIDE_MIN = 760;
@@ -490,7 +491,7 @@ export default function MessagesDock() {
                 }}
               >
                 {t.last_from_me ? "You: " : ""}
-                {t.last_content}
+                {messagePreview(t.last_content)}
               </p>
             </div>
             {t.unread > 0 && (

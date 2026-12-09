@@ -28,6 +28,7 @@ import ClipTile, { formatClipDuration, formatViews, type ClipTileData } from "@/
 import { sessionUser } from "@/lib/session";
 import { navigateTo } from "@/lib/progress";
 import VerifiedMark from "@/components/VerifiedMark";
+import ShareSheet from "@/components/community/ShareSheet";
 
 interface ClipRow {
   id: string;
@@ -75,7 +76,6 @@ export default function ClipPage({ params }: { params: Promise<{ id: string }> }
   const [supabase] = useState(() => createClient());
   const [clip, setClip] = useState<ClipRow | null>(null);
   const [gone, setGone] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [dlState, setDlState] = useState<"idle" | "busy" | "err">("idle");
   const [dlPct, setDlPct] = useState(0);
   const [more, setMore] = useState<MoreRow[]>([]);
@@ -193,12 +193,9 @@ export default function ClipPage({ params }: { params: Promise<{ id: string }> }
   const shared = (clip?.room?.recording_visibility ?? "posted") === "posted" || (!!viewerId && clip?.room?.host?.id === viewerId);
   const src = shared ? clip?.room?.recording_url ?? null : null;
 
-  const copyLink = useCallback(() => {
-    navigator.clipboard.writeText(window.location.origin + `/clips/${id}`).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    }).catch(() => {});
-  }, [id]);
+  /* Share opens the share window (ShareSheet): send the clip to friends
+     and groups, or copy its link. */
+  const [sharing, setSharing] = useState(false);
 
   /* Made in the browser from the recording's own segments: nothing is
      rendered or kept on our side. */
@@ -295,10 +292,13 @@ export default function ClipPage({ params }: { params: Promise<{ id: string }> }
                 {live ? "Join live" : "Watch full video"}
               </a>
             )}
-            <button onClick={copyLink} style={pill("#2f7fe0", "#fff")}>
-              <Icon name="link" size={13} style={{ marginRight: 6 }} />
-              {copied ? "Copied ✓" : "Share"}
+            <button onClick={() => setSharing(true)} style={pill("#2f7fe0", "#fff")} aria-haspopup="dialog">
+              <Icon name="share" size={13} style={{ marginRight: 6 }} />
+              Share
             </button>
+            {sharing && (
+              <ShareSheet path={`/clips/${id}`} title={clip?.title || "Clip"} onClose={() => setSharing(false)} />
+            )}
             <button onClick={download} disabled={dlState === "busy" || !src} style={{ ...pill("#26262e", "#eeeef5"), opacity: dlState === "busy" ? 0.7 : 1 }}>
               <Icon name="download" size={13} style={{ marginRight: 6 }} />
               {dlState === "busy" ? `Preparing… ${Math.round(dlPct * 100)}%` : dlState === "err" ? "Download failed — retry" : "Download"}

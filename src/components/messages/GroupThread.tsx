@@ -42,6 +42,8 @@ import {
 import GroupTile from "./GroupTile";
 import GroupInfoModal from "./GroupInfoModal";
 import VerifiedMark from "@/components/VerifiedMark";
+import SharedCard from "./SharedCard";
+import { readShared } from "@/lib/postShare";
 import {
   GROUP_MSG_SELECT,
   groupErrorText,
@@ -630,6 +632,8 @@ const GroupThread = forwardRef<DmThreadHandle, Props>(function GroupThread(
           }
           const sender = who(m.sender_id);
           const hasText = m.content.trim().length > 0;
+          /* Sent from a Share window: drawn as what was shared. */
+          const shared = m.image_url ? null : readShared(m.content);
           const quoted = m.reply_to ? msgs.find((x) => x.id === m.reply_to) ?? null : null;
           const startsRun = !prev || prev.sender_id !== m.sender_id || prev.kind === "system";
           const endsRun = !next || next.sender_id !== m.sender_id || next.kind === "system";
@@ -656,7 +660,7 @@ const GroupThread = forwardRef<DmThreadHandle, Props>(function GroupThread(
                 <div
                   className={`dm-bubble${menuFor?.id === m.id ? " is-menu" : ""}`}
                   style={{
-                    padding: m.image_url ? 4 : "7px 11px",
+                    padding: m.image_url || shared ? 4 : "7px 11px",
                     borderRadius: mine ? "12px 12px 3px 12px" : "12px 12px 12px 3px",
                     background: mine ? YELLOW : "#1e2129",
                     color: mine ? YELLOW_INK : "#f2f2f5",
@@ -715,7 +719,12 @@ const GroupThread = forwardRef<DmThreadHandle, Props>(function GroupThread(
                       />
                     </button>
                   )}
-                  {hasText && <div style={{ padding: m.image_url ? "5px 7px 3px" : 0 }}>{m.content}</div>}
+                  {shared ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                      {shared.note && <div style={{ padding: "3px 7px 0" }}>{shared.note}</div>}
+                      <SharedCard thing={shared.thing} wide={page} />
+                    </div>
+                  ) : hasText && <div style={{ padding: m.image_url ? "5px 7px 3px" : 0 }}>{m.content}</div>}
                 </div>
               </div>
             </div>

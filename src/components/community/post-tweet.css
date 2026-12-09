@@ -1,0 +1,260 @@
+/* A personal post opened (CommunitiesPage, posts on a profile board):
+   laid out as X lays out a post, not as a community thread. The author
+   on top with their picture and handle, the words large, the full time
+   under them, then a row of actions between hairlines. Beside it, the
+   author's card (PostAuthorCard) where a community post has the board's.
+   Black, hairline edges, no tints. */
+
+/* Wide screens: one reading column, as X's, centred on the page, with
+   the author's card beside it on the right and the header (Back · Post)
+   lined up over the post. A post still loading takes the same frame, so
+   nothing jumps when it arrives.
+   Middling widths can't spare a matching margin on the left: there the
+   post and its card sit side by side, centred together. */
+@media (min-width: 768px) {
+  .cm-width.cm-tw, .cm-head.cm-tw-head { max-width: 930px; }
+  .cm-width.cm-tw { justify-content: space-between; }
+  .cm-tw > main.cm-main { flex: 0 1 600px; max-width: 600px; }
+  .cm-tw > .cm-rail { flex: 0 0 310px; width: 310px; max-width: 310px; min-width: 0; }
+}
+@media (min-width: 1240px) {
+  .cm-width.cm-tw {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 600px minmax(0, 1fr);
+    column-gap: 20px;
+    max-width: 1290px;
+  }
+  .cm-tw > main.cm-main { grid-column: 2; grid-row: 1; width: 100%; }
+  .cm-tw > .cm-rail { grid-column: 3; grid-row: 1; justify-self: start; width: 100%; max-width: 310px; }
+  .cm-head.cm-tw-head { max-width: 600px; padding-right: 0; }
+  /* Centred on the screen, under the search bar, not on the space beside
+     the sidebar: the page's frame starts after the sidebar and stops
+     growing at 1800px (CommunitiesPage), so its middle sits off the
+     screen's. Nudge by the difference. The sidebar's width is read where
+     the page sets it (--sidebar-width is registered and doesn't pass
+     down; globals.css), so the post stays put when the rail opens. */
+  .cm-width.cm-tw, .cm-head.cm-tw-head {
+    position: relative;
+    left: calc(50vw - var(--tw-gutter, 76px) - min(1800px, 100vw - var(--tw-gutter, 76px)) / 2);
+  }
+}
+.cm-overlay { --tw-gutter: calc(var(--sidebar-width) + 12px); }
+
+/* Back, in the Communities header (a post, a board): the arrow alone in
+   a round button. On touch screens the area that takes the tap reaches
+   a little past the circle. */
+.cm-back {
+  position: relative;
+  flex-shrink: 0;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: var(--edge-strong);
+  border-radius: 999px;
+  background: #000;
+  color: #eeeef5;
+  cursor: pointer;
+}
+.cm-back:hover { background: rgba(255, 255, 255, 0.06); }
+@media (pointer: coarse) { .cm-back::after { content: ""; position: absolute; inset: -6px; } }
+
+/* A personal post's header (the arrow and "Post") is a slim bar close
+   over the post, as X's, rather than a page title with a page's room
+   under it. */
+.cm-head.cm-tw-head { gap: 10px; min-height: 34px; margin-bottom: 8px; }
+.cm-head.cm-tw-head .page-title { font-size: 20px; line-height: 34px; }
+.cm-head.cm-tw-head .cm-title-sk { width: 120px; height: 20px; }
+/* Where the post is centred with room beside it, "Post" starts at the
+   post box's left edge and the arrow hangs in the margin before it
+   (Jordan, 2026-12-08). Narrower, there's no margin to hang in: the
+   arrow stays in the row, before the title. */
+@media (min-width: 1240px) {
+  .cm-head.cm-tw-head .cm-back { position: absolute; top: 0; left: -44px; }
+}
+
+.tw-post {
+  background: #000;
+  border: var(--edge);
+  border-radius: 14px;
+  padding: 16px 18px 6px;
+  margin-bottom: 16px;
+}
+.tw-post-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tw-post-pic { flex-shrink: 0; cursor: pointer; line-height: 0; border-radius: 999px; }
+.tw-post-who { min-width: 0; display: flex; flex-direction: column; gap: 1px; flex: 1; }
+.tw-post-name {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  color: #f5f5f0;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tw-post-name:hover { text-decoration: underline; text-underline-offset: 2px; }
+.tw-post-handle { color: #8c8c98; font-size: 13.5px; }
+.tw-post-badges { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.tw-post-repost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  color: #8c8c98;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.tw-post-text {
+  margin: 14px 0 0;
+  color: #f5f5f0;
+  font-size: 19px;
+  line-height: 1.4;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.tw-post-body {
+  margin-top: 8px;
+  color: rgba(245, 245, 240, 0.88);
+  font-size: 15.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+/* The picture as large as the column allows, as X draws one: the
+   column's full width, unless that would make it taller than its cap
+   (--pic-max, below), when it narrows to keep its shape (--ar, its width over its
+   height, is set once it loads). Small pictures are drawn up to size
+   rather than left as thumbnails. */
+.tw-post-media { display: block; width: 100%; padding: 0; margin-top: 12px; border: none; background: none; cursor: zoom-in; text-align: left; }
+.tw-post-media img {
+  /* Just over half the screen at most, so the post's actions and the
+     first replies are in reach without a long scroll (Jordan,
+     2026-12-08: 80vh pushed the replies too far down). A click still
+     opens the picture whole. */
+  --pic-max: min(56vh, 600px);
+  display: block;
+  width: min(100%, calc(var(--pic-max) * var(--ar, 1.5)));
+  height: auto;
+  max-height: var(--pic-max);
+  object-fit: contain;
+  border-radius: 16px;
+  border: var(--edge);
+}
+.tw-post-time {
+  margin: 14px 0 0;
+  padding-bottom: 12px;
+  color: #8c8c98;
+  font-size: 13.5px;
+  border-bottom: var(--edge);
+}
+.tw-post-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+}
+.tw-post-actions > .cm-post-actions { flex: 1; }
+.tw-reply-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #c9c9d2;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.tw-reply-count:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+
+/* The author's card, in the rail. Wide screens only: on a phone the
+   author already heads the post. */
+.tw-author {
+  background: #000;
+  border: var(--edge);
+  border-radius: 14px;
+  padding: 14px 16px 16px;
+}
+@media (max-width: 767px) { .tw-author { display: none; } }
+.tw-author-label { margin: 0 0 12px; color: #f5f5f0; font-size: 15px; font-weight: 700; font-family: 'Space Grotesk', sans-serif; }
+.tw-author-row { display: flex; align-items: center; gap: 10px; }
+.tw-author-pic { flex-shrink: 0; line-height: 0; border-radius: 999px; }
+.tw-author-who { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.tw-author-name {
+  display: inline-flex;
+  align-items: center;
+  color: #f5f5f0;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tw-author-name:hover { text-decoration: underline; text-underline-offset: 2px; }
+.tw-author-handle { color: #8c8c98; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tw-follow {
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: none;
+  background: #2f7fe0;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tw-follow:hover:not(:disabled) { background: #3d8bea; }
+.tw-follow.is-following { background: #000; border: var(--edge-strong); color: #eeeef5; }
+.tw-follow.is-following:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
+.tw-follow:disabled { cursor: default; }
+.tw-author-bio { margin: 12px 0 0; color: rgba(245, 245, 240, 0.85); font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.tw-author-link {
+  display: inline-block;
+  margin-top: 12px;
+  color: #c9c9d2;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.tw-author-link:hover { color: #fff; text-decoration: underline; text-underline-offset: 2px; }
+
+/* Suggested accounts and communities, under the author's card
+   (PostSuggestions): the card's look, rows of picture, name, the reason
+   it's suggested, and Follow or Join. */
+.tw-suggest { margin-top: 12px; padding-bottom: 8px; }
+.tw-suggest-list { list-style: none; margin: 0; padding: 0; }
+.tw-suggest-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.tw-suggest-tile { flex-shrink: 0; line-height: 0; text-decoration: none; }
+.tw-suggest-why {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #8c8c98;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tw-follow.tw-follow-sm { height: 30px; padding: 0 14px; font-size: 12.5px; }
+.tw-suggest-link { display: inline-flex; align-items: center; text-decoration: none; }
+
+/* A post on its way (CommunitiesPage, awaitingPost): the header's title
+   and the post's own shape pulse in place, so neither "Communities" nor
+   its list shows first. */
+.cm-title-sk { display: inline-block; width: 180px; height: 26px; border-radius: 8px; align-self: center; }
+.cm-post-sk { padding-bottom: 4px; }
