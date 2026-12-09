@@ -1,4 +1,4 @@
-# AgoraSphere phone app: hand-over for Josh
+# AgoraSphere phone app: intro and hand-over for Josh
 
 Written 9 December 2026 against `jordan/dev` at `6f0b554`. It covers what the app is, what you need before you start, how to build and run it, how the code is laid out, the rules Jordan has set for it, where it stands, and the traps that have already cost time.
 
