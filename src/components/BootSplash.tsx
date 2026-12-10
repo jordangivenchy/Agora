@@ -14,12 +14,17 @@
    parse time and nothing waits (a full-load link shows the thin bar
    at the top instead, lib/skySplash.ts). Client-side navigations never
    remount the root layout, so it can show at most once per load.
+   A room page opened to be filmed (LiveKit's recorder, a host's own
+   streaming app: lib/filming.ts) never shows it either: the recorder's
+   browser is always on its first load, and the splash was the first
+   half second of every recording.
    Nothing here touches React state — the takedown is a class and a
    display change on its own node — so it cannot disturb hydration of
    whatever is loading beneath it. */
 
 import { useEffect, useRef } from "react";
 import LoadingScreen from "./LoadingScreen";
+import { FILMED_VIEW_JS } from "@/lib/filming";
 
 const FULL_MS = 1200;  // the mark is up at 0.7s; a beat with it, then the fade
 const FADE_MS = 500;
@@ -30,7 +35,7 @@ const STARTER = `(function () {
   if (!b) return;
   var seen = false;
   try { seen = !!sessionStorage.getItem('${SEEN}'); sessionStorage.setItem('${SEEN}', '1'); } catch (e) {}
-  if (seen || !window.__agoraSky) { b.classList.add('is-done'); b.style.display = 'none'; return; }
+  if (seen || ${FILMED_VIEW_JS} || !window.__agoraSky) { b.classList.add('is-done'); b.style.display = 'none'; return; }
   b.dataset.t0 = String(performance.now());
   var c = b.querySelectorAll('canvas');
   window.__agoraSky(c[0], c[1], b.querySelector('.ld-center'), { markAt: 700 });

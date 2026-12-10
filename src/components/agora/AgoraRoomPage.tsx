@@ -18,6 +18,7 @@ import { displayName } from "@/lib/names";
 import type { DebateRoom, RoomFraming } from "@/types/database";
 import { TOPICS } from "@/types/database";
 import LoadingScreen from "@/components/LoadingScreen";
+import { stageInView, whenSettled } from "@/lib/filming";
 import RouteLoading from "@/components/RouteLoading";
 import Amphitheater from "@/components/agora/Amphitheater";
 import type { AgoraView } from "@/components/agora/AgoraScene3D";
@@ -1059,15 +1060,25 @@ function AgoraRoom({ roomId }: { roomId: string }) {
     };
   }, [broadcast]);
   useRecorderSpeech({ roomId, pass: recorderPass, connected: call.connected, speaking: call.speakingIds });
+  /* Filming begins on a log line (LiveKit's contract for a page it
+     films), so the line waits until the stage is what is on screen: the
+     room loaded, the call up, no loading screen left over it, and the
+     cameras that are on showing a frame (lib/filming.ts). Sent the
+     moment the call connected, it put the site's opening at the start
+     of every recording. */
   const recordingSignaledRef = useRef(false);
+  const readyToFilm = broadcast && loaded && !!room && call.connected && backdropReady && entering === "gone";
+  const videoWaiting = call.videoWaiting;
   useEffect(() => {
-    if (!broadcast || recordingSignaledRef.current) return;
-    if (loaded && room && call.connected && backdropReady) {
-      recordingSignaledRef.current = true;
-      // LiveKit egress template contract: filming begins on this log line.
-      console.log("START_RECORDING");
-    }
-  }, [broadcast, loaded, room, call.connected, backdropReady]);
+    if (!readyToFilm || recordingSignaledRef.current) return;
+    return whenSettled(
+      () => !videoWaiting() && stageInView(),
+      () => {
+        recordingSignaledRef.current = true;
+        console.log("START_RECORDING");
+      }
+    );
+  }, [readyToFilm, videoWaiting]);
   const [reactOpen, setReactOpen] = useState(false);
 
   /* ── Stage composition ─────────────────────────────────────────────

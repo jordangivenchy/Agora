@@ -5,12 +5,15 @@
    for an in-page wait (RouteLoading.tsx). One element, shared with the
    inline __agoraLeave (lib/skySplash.ts) that full-load links use, and
    removed on its own after six seconds if nothing ends it. The sky is
-   the site's opening only (BootSplash.tsx). */
+   the site's opening only (BootSplash.tsx). A room page being filmed
+   never shows the bar: it would be in the recording (lib/filming.ts). */
+
+import { filmedView } from "@/lib/filming";
 
 const LIVE = ".sk-progress[data-nav]:not(.is-done)";
 
 export function startProgress(): void {
-  if (typeof document === "undefined" || document.querySelector(LIVE)) return;
+  if (typeof document === "undefined" || filmedView() || document.querySelector(LIVE)) return;
   const bar = document.createElement("div");
   bar.className = "sk-progress";
   bar.setAttribute("data-nav", "1");

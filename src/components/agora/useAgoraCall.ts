@@ -790,6 +790,24 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
 
   const sid = useCallback(() => sidRef.current, []);
 
+  /* For the recorder (lib/filming.ts): is a camera or a shared screen
+     that someone has on still on its way here? The people in a call and
+     what they are sending are known the moment it connects; the pictures
+     themselves arrive a little after. */
+  const videoWaiting = useCallback(() => {
+    const room = roomRef.current;
+    if (!room) return false;
+    for (const rp of room.remoteParticipants.values()) {
+      for (const pub of rp.getTrackPublications()) {
+        const camera = pub.source === Track.Source.Camera;
+        if (!camera && pub.source !== Track.Source.ScreenShare) continue;
+        if (camera && pub.isMuted) continue; // a muted camera is one that is off
+        if (!pub.track) return true;
+      }
+    }
+    return false;
+  }, []);
+
   return {
     connected,
     /* People in the call without an account (they hold no seat). */
@@ -797,6 +815,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     /* Our own connection to the call, the last one if it has ended; null
        if there never was one. */
     sid,
+    videoWaiting,
     /* Non-null → the audience-overflow broadcast view is in effect. */
     hlsMode,
     /* Re-run the token request / connection attempt (used to leave HLS
