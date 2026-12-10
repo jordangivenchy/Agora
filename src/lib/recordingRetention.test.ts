@@ -112,5 +112,9 @@ describe("the page's words", () => {
   it("says it has gone", () => {
     expect(deletedNote("2026-12-14T12:00:00Z")).toBe("Recordings are kept for 30 days. This one was deleted on December 14, 2026, with its transcript. The discussion is still open.");
     expect(deletedNote(null)).toBe("Recordings are kept for 30 days. This one was deleted, with its transcript. The discussion is still open.");
+    /* At its thirty days, the room's end known: the same words. */
+    expect(deletedNote("2026-12-14T12:00:00Z", "2026-11-14T11:00:00Z")).toBe("Recordings are kept for 30 days. This one was deleted on December 14, 2026, with its transcript. The discussion is still open.");
+    /* Well before them: its host deleted it (lib/recordingDelete). */
+    expect(deletedNote("2026-12-10T18:00:00Z", "2026-12-09T20:00:00Z")).toBe("The host deleted this recording on December 10, 2026, with its transcript. The discussion is still open.");
   });
 });

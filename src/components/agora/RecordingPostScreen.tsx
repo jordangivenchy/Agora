@@ -213,6 +213,7 @@ export default function RecordingPostScreen({
   onClose,
   onSaved,
   onView,
+  onDeleted,
 }: {
   room: PostableRoom;
   /** The description as it stands (framing.about). */
@@ -225,14 +226,19 @@ export default function RecordingPostScreen({
   onSaved?: (result: PostResult) => void;
   /** Over the room, once decided: open the past discussion. */
   onView?: () => void;
+  /** The host deleted the recording (lib/recordingDelete). From its
+      page this closes the screen too: there is nothing left to edit. */
+  onDeleted?: () => void;
 }) {
   const [supabase] = useState(() => createClient());
   const visibility: Visibility =
     room.recording_visibility === "posted" || room.recording_visibility === "private" ? room.recording_visibility : "pending";
-  const [step, setStep] = useState<"ask" | "details" | "posted" | "private">(from === "ended" ? "ask" : "details");
+  const [step, setStep] = useState<"ask" | "details" | "posted" | "private" | "delete" | "deleted">(from === "ended" ? "ask" : "details");
+  /* Where "Delete" was pressed, for Cancel to go back to. */
+  const [deleteFrom, setDeleteFrom] = useState<"ask" | "details">("ask");
   const [title, setTitle] = useState(room.motion);
   const [draft, setDraft] = useState(about);
-  const [busy, setBusy] = useState<Visibility | null>(null);
+  const [busy, setBusy] = useState<Visibility | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedTrim, setSavedTrim] = useState<{ start: number | null; end: number | null } | null>(null);
 
@@ -351,7 +357,72 @@ export default function RecordingPostScreen({
     setStep("private");
   };
 
+  const askDelete = (at: "ask" | "details") => {
+    setError(null);
+    setDeleteFrom(at);
+    setStep("delete");
+  };
+  /* For good, and at once: the video, its transcript, fact checks and
+     clips. A 202 is as good as done: it is on its way out and nothing
+     brings it back. */
+  const remove = async () => {
+    if (busy) return;
+    setBusy("delete");
+    setError(null);
+    const res = await fetch(`/api/recordings/${room.id}`, { method: "DELETE" }).catch(() => null);
+    const body = res ? ((await res.json().catch(() => null)) as { error?: string } | null) : null;
+    setBusy(null);
+    if (!res?.ok) {
+      setError(body?.error ?? "Couldn't delete the recording. Try again.");
+      return;
+    }
+    onDeleted?.();
+    if (from === "page") onClose();
+    else setStep("deleted");
+  };
+
   const day = deleteDay(room);
+
+  if (step === "delete") {
+    return (
+      <Overlay>
+        <div className="rps-card rps-card--ask" role="alertdialog" aria-modal="true" aria-labelledby="rps-delete-title" aria-describedby="rps-delete-note">
+          <h2 id="rps-delete-title">Delete this recording?</h2>
+          <p className="rps-note" id="rps-delete-note">
+            The video is deleted for good, with its transcript, fact checks and clips. The discussion and its comments stay. This can&apos;t be undone.
+          </p>
+          {error && <p className="rps-error" role="alert">{error}</p>}
+          <div className="rps-ask-actions">
+            <button type="button" className="rps-btn danger" onClick={() => { void remove(); }} disabled={!!busy}>
+              {busy === "delete" ? "Deleting…" : "Delete recording"}
+            </button>
+            <button type="button" className="rps-btn" autoFocus onClick={() => { setError(null); setStep(deleteFrom); }} disabled={!!busy}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      </Overlay>
+    );
+  }
+
+  if (step === "deleted") {
+    return (
+      <Overlay>
+        <div className="rps-card rps-card--ask" role="dialog" aria-modal="true" aria-labelledby="rps-deleted-title">
+          <span className="rps-done-mark" aria-hidden>
+            <Icon name="check" size={20} />
+          </span>
+          <h2 id="rps-deleted-title">Recording deleted</h2>
+          <p className="rps-note">The discussion and its comments are still there.</p>
+          <div className="rps-ask-actions">
+            <button type="button" className="rps-btn" autoFocus onClick={onClose}>
+              Back to home
+            </button>
+          </div>
+        </div>
+      </Overlay>
+    );
+  }
 
   if (step === "ask") {
     return (
@@ -382,9 +453,14 @@ export default function RecordingPostScreen({
               {busy === "private" ? "Saving…" : "Keep it private"}
             </button>
           </div>
-          <button type="button" className="rps-link" onClick={onClose} disabled={!!busy}>
-            Decide later
-          </button>
+          <div className="rps-ask-links">
+            <button type="button" className="rps-link" onClick={onClose} disabled={!!busy}>
+              Decide later
+            </button>
+            <button type="button" className="rps-link danger" onClick={() => askDelete("ask")} disabled={!!busy}>
+              Delete it
+            </button>
+          </div>
         </div>
       </Overlay>
     );
@@ -551,6 +627,11 @@ export default function RecordingPostScreen({
           {from === "page" && visibility !== "private" && (
             <button type="button" className="rps-link" onClick={() => { void save("private"); }} disabled={!!busy}>
               {busy === "private" ? "Saving…" : posted ? "Make it private" : "Keep it private"}
+            </button>
+          )}
+          {from === "page" && (
+            <button type="button" className="rps-link danger" onClick={() => askDelete("details")} disabled={!!busy}>
+              Delete recording
             </button>
           )}
           <span className="rps-foot-buttons">

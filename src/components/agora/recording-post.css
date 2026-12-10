@@ -95,6 +95,13 @@
 }
 .rps-ask-actions .rps-btn { min-width: 132px; justify-content: center; }
 .rps-card--ask > .rps-link { margin-top: 12px; }
+/* Under the two choices: put it off, or delete it (lib/recordingDelete). */
+.rps-ask-links {
+  display: flex;
+  justify-content: center;
+  gap: 22px;
+  margin-top: 12px;
+}
 .rps-done-mark {
   display: inline-grid;
   place-items: center;
@@ -327,6 +334,11 @@
 .rps-link:hover:not(:disabled) { color: #fff; }
 .rps-link:disabled { opacity: 0.5; cursor: default; }
 .rps-link.small { font-size: 12.5px; }
+/* Deleting: the one thing here that can't be taken back. Red words on
+   the same black, never a red box. */
+.rps-link.danger:hover:not(:disabled) { color: #f87171; }
+.rps-btn.danger { color: #f87171; }
+.rps-btn.danger:hover:not(:disabled) { border-color: #f87171; color: #f87171; }
 
 @media (max-width: 640px) {
   .rps-scrim { padding: 0; align-items: stretch; }

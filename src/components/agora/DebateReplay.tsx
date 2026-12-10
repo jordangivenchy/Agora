@@ -508,17 +508,20 @@ export default function DebateReplay({
         setPostFrom("ended");
         setTimeout(() => videoRef.current?.pause(), 1500);
       }
+      /* The thread under the video arrives after it, as it does on
+         YouTube. Waited for here, it kept the player back for as long as
+         the comments took (a third of a second on the live site) on
+         every recording that has a thread. */
       if (r?.discussion_post_id) {
-        const { data: cs } = await supabase.rpc("get_post_comments", {
-          p_post: r.discussion_post_id,
-          p_limit: 60,
-          p_offset: 0,
-        });
-        /* Full thread inline, newest first — YouTube-style under the VOD. */
-        const list = ((cs as Comment[] | null) ?? [])
-          .slice()
-          .sort((a, b) => b.created_at.localeCompare(a.created_at));
-        setComments(list);
+        void supabase
+          .rpc("get_post_comments", { p_post: r.discussion_post_id, p_limit: 60, p_offset: 0 })
+          .then(({ data: cs }) => {
+            /* Full thread inline, newest first — YouTube-style under the VOD. */
+            const list = ((cs as Comment[] | null) ?? [])
+              .slice()
+              .sort((a, b) => b.created_at.localeCompare(a.created_at));
+            setComments(list);
+          }, () => undefined);
       } else {
         setComments([]);
       }
@@ -1052,7 +1055,7 @@ export default function DebateReplay({
                   ) : deleted ? (
                     <>
                       <strong>The recording has been deleted</strong>
-                      <span>{deletedNote(room.recording_deleted_at)}</span>
+                      <span>{deletedNote(room.recording_deleted_at, room.ended_at)}</span>
                     </>
                   ) : (
                     <>
@@ -1422,6 +1425,13 @@ export default function DebateReplay({
           about={about}
           from={postFrom}
           onClose={() => setPostFrom(null)}
+          onDeleted={() => {
+            /* Gone for good: the page says so where the video was. */
+            setRoom((cur) =>
+              cur ? { ...cur, recording_url: null, has_recording: false, recording_deleted_at: new Date().toISOString() } : cur
+            );
+            setToast("Recording deleted");
+          }}
           onSaved={(r) => {
             setRoom((cur) =>
               cur

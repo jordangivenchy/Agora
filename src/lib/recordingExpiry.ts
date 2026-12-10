@@ -19,9 +19,14 @@ export function expiryLabel(expiresAt: string | null | undefined, now = Date.now
   return `Deleted on ${new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
 }
 
-/** The line where the video was, once it has gone. */
-export function deletedNote(deletedAt: string | null | undefined): string {
+/** The line where the video was, once it has gone. A recording gone
+    well before its thirty days was deleted by its host
+    (lib/recordingDelete): `endedAt`, when given, is how that is told. */
+export function deletedNote(deletedAt: string | null | undefined, endedAt?: string | null): string {
   const at = deletedAt ? Date.parse(deletedAt) : NaN;
   const day = Number.isFinite(at) ? new Date(at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : null;
+  const ended = endedAt ? Date.parse(endedAt) : NaN;
+  const early = Number.isFinite(at) && Number.isFinite(ended) && at < ended + (RETENTION_DAYS - 1) * 86_400_000;
+  if (early) return `The host deleted this recording${day ? ` on ${day}` : ""}, with its transcript. The discussion is still open.`;
   return `Recordings are kept for ${RETENTION_DAYS} days. This one was deleted${day ? ` on ${day}` : ""}, with its transcript. The discussion is still open.`;
 }
