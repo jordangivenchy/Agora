@@ -21,7 +21,16 @@
 
    A recording its host trimmed (DockItem.range) plays only the part they
    kept, and it is the player that keeps to it, here, not the replay's
-   page: the video goes on in the corner after the page has gone. */
+   page: the video goes on in the corner after the page has gone.
+
+   How one opens. Its page claims it `hold`: the video loads but stays
+   still while the page finds the moment it opens at (where someone first
+   speaks), then `begin` puts it there and plays, so it never starts at
+   0:00 and jumps. A time asked for while the video is still loading is
+   kept by the player and taken up as it arrives (expo-video), and asked
+   again once it is ready in case it wasn't. `started` says the recording
+   has begun to move: until then its page keeps the recording's picture
+   over the video. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Keyboard, PanResponder, Platform, View, useWindowDimensions } from "react-native";
 import Reanimated, { Easing, cancelAnimation, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
@@ -51,6 +60,21 @@ export interface DockItem {
 
 const sameRange = (a: DockItem["range"], b: DockItem["range"]) => (a?.start ?? null) === (b?.start ?? null) && (a?.end ?? null) === (b?.end ?? null);
 
+/* A room on its way in. */
+interface Opening {
+  id: string;
+  /** Where it starts, video seconds, and whether that takes a seek. */
+  from: number;
+  seek: boolean;
+  /** Waiting for `begin`. */
+  hold: boolean;
+  /** The player has it; then, it can play. */
+  loaded: boolean;
+  ready: boolean;
+}
+/* Told to play, able to, and not playing for this long: shown as it is. */
+const STILL_MS = 1200;
+
 /** Which corner the small video sits in. */
 export interface Corner { right: boolean; bottom: boolean }
 
@@ -60,8 +84,16 @@ interface Dock {
   now: DockItem | null;
   /** The same, read at the moment (for handlers and effects). */
   current: () => DockItem | null;
-  /** Play this room, from `at` seconds when it is a change of room. The room it already has goes on as it was. */
-  claim: (item: DockItem, at?: number) => void;
+  /** Play this room, from `at` seconds when it is a change of room. The room it already has goes on as it was.
+      `hold`: load it and keep it still until `begin`. */
+  claim: (item: DockItem, at?: number, opts?: { hold?: boolean }) => void;
+  /** Start the room `claim` is holding, from `at` seconds when that is
+      further on than where it would have started. One already playing
+      only jumps forward to `at`. */
+  begin: (id: string, at?: number) => void;
+  /** The room it has has begun to move (it has played, or could and was
+      left still): what is over its picture can come off. */
+  started: boolean;
   stop: () => void;
   corner: Corner;
   setCorner: (c: Corner) => void;
@@ -89,38 +121,111 @@ export function ReplayDockProvider({ children }: { children: ReactNode }) {
   const nowRef = useRef<DockItem | null>(null);
   const set = useCallback((item: DockItem | null) => { nowRef.current = item; setNow(item); }, []);
 
-  const claim = useCallback((item: DockItem, at?: number) => {
+  /* The opening of the room it has: where it starts, and how far along
+     loading it is. */
+  const opening = useRef<Opening | null>(null);
+  const [started, setStartedState] = useState(false);
+  const startedRef = useRef(false);
+  const setStarted = useCallback((on: boolean) => { startedRef.current = on; setStartedState(on); }, []);
+  /* Looks again at whether it has started (below). */
+  const look = useRef<() => void>(() => undefined);
+
+  /* Once the room it has can play (a seek asked for before then may not take). */
+  const whenReady = useCallback((id: string, run: () => void) => {
+    if (player.status === "readyToPlay") { run(); return; }
+    const sub = player.addListener("statusChange", ({ status }) => {
+      if (nowRef.current?.id !== id || status === "error") { sub.remove(); return; }
+      if (status === "readyToPlay") { sub.remove(); run(); }
+    });
+  }, [player]);
+
+  const claim = useCallback((item: DockItem, at?: number, opts?: { hold?: boolean }) => {
     const cur = nowRef.current;
     if (cur?.id === item.id) {
-      if (cur.title !== item.title || cur.host !== item.host || cur.url !== item.url || !sameRange(cur.range, item.range)) set({ ...item });
+      const trimmed = !sameRange(cur.range, item.range);
+      if (cur.title !== item.title || cur.host !== item.host || cur.url !== item.url || trimmed) set({ ...item });
+      /* Its trim came after it began to load (the card that opened it
+         didn't know of one): it starts at the part kept, not before it. */
+      const o = opening.current;
+      if (trimmed && o && o.id === item.id && !startedRef.current) {
+        const kept = playWindow(item.range, 0).start;
+        if (kept > o.from) { o.from = kept; o.seek = true; if (o.loaded) player.currentTime = kept; }
+      }
       return;
     }
     set(item);
+    setStarted(false);
     /* A trimmed recording opens where the part kept starts, and `at` counts only inside it. */
     const win = playWindow(item.range, 0);
     const from = at !== undefined && at > win.start && (win.end === null || at < win.end) ? at : win.start;
+    const o: Opening = { id: item.id, from, seek: from > 1 || (from > 0 && from === win.start), hold: !!opts?.hold, loaded: false, ready: false };
+    opening.current = o;
+    /* Held: what was playing stops now, not when the new one has loaded. */
+    if (o.hold) player.pause();
     void player.replaceAsync(item.url).then(() => {
-      if (nowRef.current?.id !== item.id) return;
-      /* A seek waits until the new recording can take one. */
-      if (from > 1 || (from > 0 && from === win.start)) {
-        if (player.status === "readyToPlay") player.currentTime = from;
-        else {
-          const sub = player.addListener("statusChange", ({ status }) => {
-            if (status === "readyToPlay" && nowRef.current?.id === item.id) player.currentTime = from;
-            if (status !== "loading" && status !== "idle") sub.remove();
-          });
-        }
-      }
-      player.play();
+      if (opening.current !== o || nowRef.current?.id !== item.id) return;
+      o.loaded = true;
+      /* Asked for at once, so it loads there and not at the start first. */
+      if (o.seek) player.currentTime = o.from;
+      whenReady(item.id, () => {
+        if (opening.current !== o) return;
+        o.ready = true;
+        if (o.seek && Math.abs(player.currentTime - o.from) > 1) player.currentTime = o.from;
+        if (!o.hold) player.play();
+        look.current();
+      });
     }, () => undefined);
-  }, [player, set]);
+  }, [player, set, setStarted, whenReady]);
+
+  const begin = useCallback((id: string, at?: number) => {
+    const o = opening.current;
+    if (!o || o.id !== id || nowRef.current?.id !== id) return;
+    if (!o.hold) {
+      /* Already going: one jump forward, as it always made when the moment was found late. */
+      if (at !== undefined) whenReady(id, () => { if (opening.current === o && player.currentTime < at) player.currentTime = at; });
+      return;
+    }
+    o.hold = false;
+    if (at !== undefined && at > o.from) { o.from = at; o.seek = true; }
+    /* Still loading: it goes there and plays as it arrives (claim). */
+    if (!o.loaded) return;
+    if (o.seek && Math.abs(player.currentTime - o.from) > 0.5) player.currentTime = o.from;
+    if (o.ready) player.play();
+    look.current();
+  }, [player, whenReady]);
+
+  /* Started: the player says it is playing the room it has. A stale
+     "playing" from the room before can't count, since nothing does until
+     the new one has loaded. And if it was told to play, can, and still
+     isn't a moment later (a call on the phone, say), the picture comes
+     off anyway, to the paused video and its controls. */
+  useEffect(() => {
+    let wait: ReturnType<typeof setTimeout> | null = null;
+    const check = () => {
+      if (wait) { clearTimeout(wait); wait = null; }
+      const o = opening.current;
+      if (!o || !o.loaded || startedRef.current || nowRef.current?.id !== o.id) return;
+      if (player.playing) { setStarted(true); return; }
+      if (o.hold || !o.ready || player.status !== "readyToPlay") return;
+      wait = setTimeout(() => {
+        wait = null;
+        if (opening.current === o && !startedRef.current && player.status === "readyToPlay") setStarted(true);
+      }, STILL_MS);
+    };
+    look.current = check;
+    const a = player.addListener("playingChange", check);
+    const b = player.addListener("statusChange", check);
+    return () => { if (wait) clearTimeout(wait); a.remove(); b.remove(); look.current = () => undefined; };
+  }, [player, setStarted]);
 
   const stop = useCallback(() => {
     if (!nowRef.current) return;
     set(null);
+    opening.current = null;
+    setStarted(false);
     player.pause();
     void player.replaceAsync(null).catch(() => undefined);
-  }, [player, set]);
+  }, [player, set, setStarted]);
 
   /* Keeping to a trimmed recording's part: never what's before its start
      (a seek from outside lands on it), a stop at its end, and Play from
@@ -179,7 +284,7 @@ export function ReplayDockProvider({ children }: { children: ReactNode }) {
   }, []);
   const handOff = useCallback(() => { handed.current = Date.now(); setArriving(false); }, [setArriving]);
   const handedAt = useCallback(() => handed.current, []);
-  const dock = useMemo<Dock>(() => ({ player, now, current, claim, stop, corner, setCorner, handOff, handedAt, arriving, setArriving }), [player, now, current, claim, stop, corner, handOff, handedAt, arriving, setArriving]);
+  const dock = useMemo<Dock>(() => ({ player, now, current, claim, begin, started, stop, corner, setCorner, handOff, handedAt, arriving, setArriving }), [player, now, current, claim, begin, started, stop, corner, handOff, handedAt, arriving, setArriving]);
   return <DockCtx.Provider value={dock}>{children}</DockCtx.Provider>;
 }
 

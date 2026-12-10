@@ -18,6 +18,7 @@ import { TRENDING_CHIPS, TRENDING_SHOW, agoDays, fetchTrendingRooms, fmtCount, t
 import { personName } from "./home";
 import { viewsAndAgo } from "./duration";
 import { LengthPill } from "./replayCard";
+import { openListedReplay } from "./replayOpen";
 import { VerifiedMark } from "./verifiedMark";
 import { Avatar } from "./avatar";
 import { same, useFocusRefresh } from "./refresh";
@@ -53,7 +54,7 @@ export function TrendingList({ top, bottomPad }: { top: ReactNode; bottomPad: nu
   }, [load, channelId]);
 
   const shown = (rooms ?? []).filter((r) => !chip || r.topic_key === chip).slice(0, TRENDING_SHOW);
-  const open = (r: TrendingRoom) => (r.status === "ended" ? router.push({ pathname: "/replay/[id]", params: { id: r.id } }) : router.push({ pathname: "/room/[id]", params: { id: r.id } }));
+  const open = (r: TrendingRoom) => (r.status === "ended" ? openListedReplay(r) : router.push({ pathname: "/room/[id]", params: { id: r.id } }));
 
   return (
     <FlatList

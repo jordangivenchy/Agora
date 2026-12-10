@@ -27,6 +27,7 @@ import { RichText, plainPreview } from "../../src/richText";
 import { personName } from "../../src/home";
 import { viewsAndAgo } from "../../src/duration";
 import { LengthPill } from "../../src/replayCard";
+import { openListedReplay } from "../../src/replayOpen";
 import { VerifiedBadge, VerifiedMark } from "../../src/verifiedMark";
 import { Avatar } from "../../src/avatar";
 import { HomeHeader } from "../../src/header";
@@ -274,7 +275,7 @@ function Feed() {
     return (
       <View style={{ marginBottom: 20 }}>
         {reason}
-        <Pressable onPress={() => (replay ? router.push({ pathname: "/replay/[id]", params: { id: r.id } }) : router.push({ pathname: "/room/[id]", params: { id: r.id } }))} style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}>
+        <Pressable onPress={() => (replay ? openListedReplay(r) : router.push({ pathname: "/room/[id]", params: { id: r.id } }))} style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}>
           {/* The picture, the full width at 16:9: how long a replay ran in its corner, when a room starts in the other. */}
           <View style={{ aspectRatio: 16 / 9, borderRadius: 12, overflow: "hidden", backgroundColor: colors.surface2, borderWidth: StyleSheet.hairlineWidth, borderColor: "#3a3a44" }}>
             {img && <Img uri={img} style={StyleSheet.absoluteFill} recyclingKey={r.id} />}

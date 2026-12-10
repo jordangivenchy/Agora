@@ -6,11 +6,12 @@
    more as the list nears its end. Explore has the way in. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, RefreshControl, ScrollView, Text, View, useWindowDimensions } from "react-native";
-import { Stack, router } from "expo-router";
+import { Stack } from "expo-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Pressable } from "../src/pressable";
 import { supabase } from "../src/supabase";
 import { ReplayCard, type ReplayListRoom } from "../src/replayCard";
+import { openListedReplay } from "../src/replayOpen";
 import { MoreButton, Note } from "../src/ui";
 import { colors, fonts } from "../src/theme";
 
@@ -130,7 +131,7 @@ export default function Replays() {
             {error && <View style={{ paddingHorizontal: 16 }}><Note tone="error">{error}</Note></View>}
           </View>
         }
-        renderItem={({ item }) => <ReplayCard room={item} width={cardW} onPress={() => router.push({ pathname: "/replay/[id]", params: { id: item.id } })} />}
+        renderItem={({ item }) => <ReplayCard room={item} width={cardW} onPress={() => openListedReplay(item)} />}
         ListEmptyComponent={rows === null ? <Text style={{ color: colors.faint, fontFamily: fonts.body, fontSize: 12.5, paddingHorizontal: 16 }}>Loading…</Text> : <Text style={{ color: colors.faint, fontFamily: fonts.body, fontSize: 12.5, paddingHorizontal: 16 }}>{field ? "No discussions in this field yet." : "No discussions have been recorded yet."}</Text>}
         ListFooterComponent={hasMore && rows && rows.length > 0 ? <View style={{ paddingHorizontal: 16 }}><MoreButton loading={loadingMore} onPress={() => void loadMore()} /></View> : null}
       />

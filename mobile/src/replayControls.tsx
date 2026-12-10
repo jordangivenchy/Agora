@@ -35,7 +35,7 @@
    its start, and a skip never leaves it. The player keeps to it by
    itself (replayDock.tsx). */
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Platform, Text, View, type GestureResponderEvent } from "react-native";
+import { ActivityIndicator, Platform, Text, View, type GestureResponderEvent } from "react-native";
 import Reanimated, { Easing, cancelAnimation, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { Pressable } from "./pressable";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -187,6 +187,10 @@ export function ReplayControls({ player, viewRef, currentTime, range, onSeek, on
   const [playingBefore, setPlayingBefore] = useState(false);
   const shownTime = scrub ?? landing?.at ?? currentTime;
   const showsPlaying = scrub !== null ? playingBefore : landing ? landing.playing : isPlaying;
+  /* Stopped because more of the recording has to load (a seek, a slow
+     connection), not because it was paused: the middle button says so
+     with a spinner, where it used to offer Play. */
+  const waiting = status === "loading" && !isPlaying && scrub === null;
   const pct = span > 0 ? Math.max(0, Math.min(1, (shownTime - from) / span)) : 0;
 
   /* A skip, kept inside what plays. Untrimmed, it is the player's own
@@ -381,7 +385,9 @@ export function ReplayControls({ player, viewRef, currentTime, range, onSeek, on
             <Pressable onPress={toggle} accessibilityLabel={showsPlaying ? "Pause" : "Play"} style={round(58)}>
               <Glass fallback="#0e0e11" fallbackStyle={{ borderWidth: 1, borderColor: "#2a2a33" }} {...glass} style={[round(58), { overflow: "hidden" }]}>
                 <Reanimated.View style={[round(58), iconFade]}>
-                  <Ionicons name={showsPlaying ? "pause" : "play"} size={26} color="#fff" style={{ marginLeft: showsPlaying ? 0 : 3 }} />
+                  {waiting
+                    ? <ActivityIndicator color="#fff" />
+                    : <Ionicons name={showsPlaying ? "pause" : "play"} size={26} color="#fff" style={{ marginLeft: showsPlaying ? 0 : 3 }} />}
                 </Reanimated.View>
               </Glass>
             </Pressable>

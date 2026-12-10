@@ -26,6 +26,7 @@ import { SITE } from "./api";
 import { ReminderBell, useReminders } from "./reminders";
 import { VerifiedBadge, VerifiedMark } from "./verifiedMark";
 import { LengthPill } from "./replayCard";
+import { openReplay } from "./replayOpen";
 import { viewsAndAgo } from "./duration";
 import { colors, fonts } from "./theme";
 import { MoreButton, Note } from "./ui";
@@ -367,7 +368,7 @@ const card = { backgroundColor: colors.surface, borderWidth: StyleSheet.hairline
 function DebateCard({ d, fallback }: { d: DebateRow; /** The page's own avatar, for rooms this person hosted. */ fallback: string | null }) {
   const img = d.thumbnail_url || d.host_avatar_url || (d.role === "host" ? fallback : null);
   return (
-    <Pressable onPress={() => router.push({ pathname: "/replay/[id]", params: { id: d.id } })} style={({ pressed }) => [card, { overflow: "hidden", marginBottom: 12, opacity: pressed ? 0.9 : 1 }]}>
+    <Pressable onPress={() => openReplay({ id: d.id, url: d.recording_url, title: d.motion, picture: img, host: d.host_display_name?.trim() || d.host_username || null })} style={({ pressed }) => [card, { overflow: "hidden", marginBottom: 12, opacity: pressed ? 0.9 : 1 }]}>
       <View style={{ aspectRatio: 16 / 9, backgroundColor: "#0d1b3e" }}>
         {img && <Img uri={img} style={StyleSheet.absoluteFill} />}
         <View style={{ position: "absolute", top: 10, left: 10, flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.bg, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 4 }}>

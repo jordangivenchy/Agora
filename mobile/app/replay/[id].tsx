@@ -18,7 +18,7 @@
    the part they kept. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEvent, useEventListener } from "expo";
-import { Image, Modal, Platform, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Image, Modal, Platform, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import Reanimated, { Easing, Extrapolation, interpolate, runOnJS, useAnimatedRef, useAnimatedStyle, useScrollOffset, useSharedValue, withTiming } from "react-native-reanimated";
 import { Pressable } from "../../src/pressable";
 import { Img } from "../../src/img";
@@ -58,6 +58,7 @@ import { colors, fonts } from "../../src/theme";
 import { FloatingBack } from "../../src/floatingBack";
 import { usePullToLeave } from "../../src/pullToLeave";
 import { dockShowsOn, useDockTargetFor, useReplayDock } from "../../src/replayDock";
+import { openListedReplay, replayHint } from "../../src/replayOpen";
 import { CommonActions } from "expo-router/react-navigation";
 import { Glass } from "../../src/glass";
 import { RecordingPostSheet } from "../../src/recordingPost";
@@ -66,6 +67,10 @@ import { keptLength, playWindow, readTrim, trimRange } from "../../../src/lib/re
 
 const NO_LINES: TranscriptLine[] = [];
 const NO_CHECKS: FactCheck[] = [];
+const NO_SPANS: TimelineSpan[] = [];
+/* How long a recording that is ready to play waits for the moment it
+   opens at before starting without it (the site's player waits as long). */
+const HOLD_MS = 2500;
 /* Made-up states to look at without a host or a trim to hand, as the
    site's replay page has on a dev server (?sample=): in a dev build, or
    a test bundle made with EXPO_PUBLIC_SAMPLES=1. Never in a release. */
@@ -110,6 +115,31 @@ function Description({ text }: { text: string }) {
   );
 }
 
+/* The recording's picture over the video while it is on its way, with a
+   spinner: the card's own picture when a card opened it, so the tap
+   lands on something at once, and not on a black box under the controls
+   of a video that isn't there yet. It goes, quickly, as the first moving
+   frame arrives. */
+function Cover({ on, picture }: { on: boolean; picture: string | null }) {
+  const [gone, setGone] = useState(!on);
+  if (on && gone) setGone(false);
+  const fade = useSharedValue(on ? 1 : 0);
+  useEffect(() => {
+    if (on) { fade.value = 1; return; }
+    fade.value = withTiming(0, { duration: 180, easing: Easing.out(Easing.quad) }, (finished) => { if (finished) runOnJS(setGone)(true); });
+  }, [on, fade]);
+  const style = useAnimatedStyle(() => ({ opacity: fade.value }));
+  if (!on && gone) return null;
+  return (
+    <Reanimated.View pointerEvents={on ? "auto" : "none"} accessible={on} accessibilityLabel="Loading the recording" style={[StyleSheet.absoluteFill, { backgroundColor: "#000", alignItems: "center", justifyContent: "center" }, style]}>
+      <Img uri={picture} style={StyleSheet.absoluteFill} priority="high" />
+      <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: "#0b0b0d", borderWidth: 1, borderColor: "#2a2a33", alignItems: "center", justifyContent: "center" }}>
+        <ActivityIndicator color="#fff" />
+      </View>
+    </Reanimated.View>
+  );
+}
+
 export default function ReplayScreen() {
   /* `grow`: opened from the small video, so the page grows back out of it. */
   const { id, sample, grow } = useLocalSearchParams<{ id: string; sample?: string; grow?: string }>();
@@ -126,7 +156,13 @@ export default function ReplayScreen() {
   const { width, height: screenH } = useWindowDimensions();
   const { session } = useSession();
   const uid = session?.user.id ?? null;
+  /* What the card that opened this page handed over (src/replayOpen.ts):
+     its title and picture show at once, and the recording at the address
+     it had starts loading, while the room is read. */
+  const [hint] = useState(() => (sampleState ? null : replayHint(id)));
   const [room, setRoom] = useState<ReplayRoom | null | undefined>(undefined);
+  /* The room and its transcript have been read once. */
+  const [read, setRead] = useState(false);
   const [allLines, setLines] = useState<TranscriptLine[]>([]);
   /* What was checked in the recording: over the picture as each moment
      plays, marked on the seek bar, listed with why and the sources. */
@@ -140,7 +176,8 @@ export default function ReplayScreen() {
   const [likes, setLikes] = useState<{ count: number; liked: boolean } | null>(null);
   const [likeBusy, setLikeBusy] = useState(false);
   const [views, setViews] = useState<number | null>(null);
-  const [timeline, setTimeline] = useState<TimelineSpan[]>([]);
+  /* The recording's playlist (its clock), with the address it was read at. */
+  const [spans, setSpans] = useState<{ url: string; spans: TimelineSpan[] } | null>(null);
   const [query, setQuery] = useState("");
   const [transcriptOpen, setTranscriptOpen] = useState<boolean | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
@@ -170,24 +207,29 @@ export default function ReplayScreen() {
     setComments(cs);
     setAvatars(await fetchAvatars(supabase, cs.map((c) => c.author_id)));
   }, []);
+  /* A made-up state over the room that was read (?sample=). */
+  const shape = useCallback((got: ReplayRoom | null): ReplayRoom | null => {
+    if (got && sampleState === "trim") return { ...got, recording_trim_start: 60, recording_trim_end: 180 };
+    if (got && sampleState) return { ...got, recording_visibility: "pending", has_recording: !!got.recording_url, recording_url: sampleState === "unposted" ? null : got.recording_url };
+    return got;
+  }, [sampleState]);
   const load = useCallback(async () => {
-    const [r, fc] = await Promise.all([
-      fetchReplay(supabase, id).catch(() => ({ room: null, lines: [] as TranscriptLine[] })),
-      fetchFactChecks(supabase, id).catch(() => [] as FactCheck[]),
-    ]);
-    let got = r.room;
-    if (got && sampleState === "trim") got = { ...got, recording_trim_start: 60, recording_trim_end: 180 };
-    else if (got && sampleState) got = { ...got, recording_visibility: "pending", has_recording: !!got.recording_url, recording_url: sampleState === "unposted" ? null : got.recording_url };
-    setRoom(got);
+    const checksP = fetchFactChecks(supabase, id).catch(() => [] as FactCheck[]);
+    /* The room shows as soon as it is read, and its recording starts
+       loading then if no card gave its address; the transcript, which can
+       be long, follows. Before, nothing showed until all of it was in. */
+    const r = await fetchReplay(supabase, id, (early) => setRoom((cur) => cur ?? shape(early))).catch(() => ({ room: null, lines: [] as TranscriptLine[] }));
+    setRoom(shape(r.room));
     setLines(r.lines);
-    setChecks(sampleChecks ? sampleFactChecks(r.lines, r.room) : fc);
+    setRead(true);
+    setChecks(sampleChecks ? sampleFactChecks(r.lines, r.room) : await checksP);
     const postId = r.room?.discussion_post_id ?? null;
     await loadComments(postId);
     if (postId) {
       const where = await fetchDiscussionPlacement(supabase, postId).catch(() => null);
       if (where) setRoom((cur) => (cur ? { ...cur, discussion_listed: where.listed, discussion_community: where.community } : cur));
     }
-  }, [id, loadComments, sampleChecks, sampleState]);
+  }, [id, loadComments, sampleChecks, shape]);
   /* Back from the full thread, the discussion shows what was added there. */
   useFocusEffect(useCallback(() => { void load(); }, [load]));
   const sampleEnded = sampleState === "ended" && !!room?.recording_url;
@@ -195,6 +237,8 @@ export default function ReplayScreen() {
 
   const recordingUrl = room?.recording_url ?? null;
   const recorded = !!recordingUrl;
+  /* Until the room is read, the address the card had stands in for it. */
+  const playUrl = recordingUrl ?? (room === undefined ? hint?.url ?? null : null);
   /* A recording the host hasn't posted (recording_visibility): only they
      get its address (get_debate_replay), and everything timed against it
      waits with it, the transcript and the fact checks. */
@@ -211,28 +255,39 @@ export default function ReplayScreen() {
      a pull down from the top, the phone's Back) the video goes on in the
      small window in the corner, as YouTube's does. Only its × stops it. */
   const dock = useReplayDock();
-  const { player, claim, current } = dock;
+  const { player, claim, begin, stop, current } = dock;
   const owns = recorded && dock.now?.id === id;
   /* Opened again from the bar: the same watch going on, not a new view. */
   const [resumed] = useState(() => current()?.id === id);
   const viewRef = useRef<VideoView>(null);
   const fsRef = useRef<VideoView>(null);
-  const hostName = room?.host ? nameOf(room.host) : null;
-  const title = room?.motion || "Discussion";
-  const item = useMemo(() => (recordingUrl ? { id, url: recordingUrl, title, host: hostName, range } : null), [id, recordingUrl, title, hostName, range]);
+  const hostName = room?.host ? nameOf(room.host) : hint?.host ?? null;
+  const title = room?.motion || hint?.title || "Discussion";
+  const item = useMemo(() => (playUrl ? { id, url: playUrl, title, host: hostName, range } : null), [id, playUrl, title, hostName, range]);
   /* Where this page had got to, to take it up again if another replay
      had the player in between. */
   const lastAt = useRef(0);
   const leaving = useRef(false);
   const [claimed, setClaimed] = useState(false);
+  /* Claimed on the card's word, before the room was read. */
+  const onHint = useRef(false);
   useFocusEffect(useCallback(() => {
     if (!item || leaving.current) return;
-    if (!claimed) { setClaimed(true); claim(item); return; }
+    /* Held: it loads now, and begins once the moment it opens at is known (below). */
+    if (!claimed) { setClaimed(true); onHint.current = !recordingUrl; claim(item, undefined, { hold: true }); return; }
     /* Back on this page: take it up again where it was, unless another
        replay is still playing in the bar. */
     const cur = current();
     if (!cur || cur.id === id) claim(item, lastAt.current);
-  }, [item, claimed, claim, current, id]));
+  }, [item, claimed, claim, current, id, recordingUrl]));
+  /* The room is read and has no recording for this viewer after all
+     (deleted or taken down since the card was drawn): what was loading
+     on the card's word stops. */
+  useEffect(() => {
+    if (room === undefined || !onHint.current) return;
+    onHint.current = false;
+    if (!recordingUrl && current()?.id === id) stop();
+  }, [room, recordingUrl, current, id, stop]);
   const navigation = useNavigation();
   useEffect(() => navigation.addListener("beforeRemove", () => { leaving.current = true; }), [navigation]);
   /* The page this one goes back to, where the small video will sit once
@@ -281,12 +336,17 @@ export default function ReplayScreen() {
     void bumpReplayView(supabase, roomId).then((v) => { if (v !== null) setViews(v); });
   }, [roomId, recorded, ended, resumed, unposted, sampleState]);
   const startedAt = room?.recording_started_at ?? null;
+  /* Read as soon as there is an address, alongside the room, not after it. */
   useEffect(() => {
-    if (!recordingUrl || !startedAt) { setTimeline([]); return; }
+    if (!playUrl) return;
     let live = true;
-    void fetchTimeline(recordingUrl).then((t) => { if (live) setTimeline(t); });
+    void fetchTimeline(playUrl).then((t) => { if (live) setSpans({ url: playUrl, spans: t }); });
     return () => { live = false; };
-  }, [recordingUrl, startedAt]);
+  }, [playUrl]);
+  /* The playlist's clock means something only against the stamp the
+     transcript is timed from; without that stamp offsets are video time. */
+  const timelineRead = !recordingUrl || !startedAt || spans?.url === recordingUrl;
+  const timeline = recordingUrl && startedAt && spans?.url === recordingUrl ? spans.spans : NO_SPANS;
   const topicKey = room?.topic_key ?? null;
   useEffect(() => {
     if (!roomId) return;
@@ -315,22 +375,56 @@ export default function ReplayScreen() {
     () => (hiddenFromMe ? NO_CHECKS : trim ? allChecks.filter((c) => inTrim(c.offset_seconds)) : allChecks),
     [hiddenFromMe, trim, allChecks, inTrim],
   );
-  /* Open where someone first speaks (src/lib/recordingStart), once the
-     playlist's clock and the player are both ready — without the clock an
-     offset is only roughly video time. Once per recording; the quiet
-     start is still there to scrub back to. */
+  /* Open where someone first speaks (src/lib/recordingStart), not on the
+     quiet while people get set up; the quiet start is still there to
+     scrub back to. Without the playlist's clock an offset is only roughly
+     video time, so it takes the room, its transcript and the playlist.
+
+     The player has been loading all the while, held still under the
+     recording's picture (replayDock.tsx, `hold`): it begins here, at that
+     moment, once those are read, so it never starts at 0:00 and then
+     jumps and stalls. If they take longer than HOLD_MS after the video is
+     ready, it begins without them and makes the one jump forward when
+     they do arrive. Once per recording, only on the player this page has
+     claimed, and never on a recording picked up mid-watch from the small
+     floating video. */
   const openAt = useMemo(() => (timeline.length ? firstSpeechAt(lines, videoOffset) : null), [timeline, lines, videoOffset]);
-  const opened = useRef<string | null>(null);
+  const settled = read && timelineRead;
+  /* Inside the part kept, when it was trimmed: otherwise it opens at that part's start. */
+  const inside = openAt !== null && openAt > (trim?.start ?? 0) && (trim?.end == null || openAt < trim.end);
+  const beginAt = inside ? openAt : range && range.start > 0 ? range.start : undefined;
+  const begun = useRef<string | null>(null);
+  const exact = useRef<string | null>(null);
   useEffect(() => {
-    /* Only on the player this page has claimed (it is the app's one player,
-       replayDock.tsx), and never on a recording picked up mid-watch from
-       the small floating video. */
-    if (!owns || resumed || openAt === null || !recordingUrl || status !== "readyToPlay" || opened.current === recordingUrl) return;
-    opened.current = recordingUrl;
-    /* Inside the part kept, when it was trimmed: otherwise it opens at that part's start (replayDock.tsx). */
-    if (openAt <= (trim?.start ?? 0) || (trim?.end != null && openAt >= trim.end)) return;
-    if (player.currentTime < openAt) player.currentTime = openAt;
-  }, [owns, resumed, openAt, recordingUrl, status, player, trim]);
+    if (!owns || resumed || !recordingUrl) return;
+    if (begun.current !== recordingUrl) {
+      const start = () => {
+        begun.current = recordingUrl;
+        if (settled) exact.current = recordingUrl;
+        begin(id, beginAt);
+      };
+      if (settled) { start(); return; }
+      if (status !== "readyToPlay") return;
+      const timer = setTimeout(start, HOLD_MS);
+      return () => clearTimeout(timer);
+    }
+    if (settled && exact.current !== recordingUrl) {
+      exact.current = recordingUrl;
+      if (inside) begin(id, beginAt);
+    }
+  }, [owns, resumed, recordingUrl, settled, status, inside, beginAt, begin, id]);
+  /* Left before it began (a quick Back while it loaded): the small video
+     starts it, where this page would have. Held on the card's word alone,
+     the room never read, it stops: nothing says yet which part of it
+     plays (a trim), or that it still may. */
+  const left = useRef<{ url: string | null; beginAt: number | undefined }>({ url: null, beginAt: undefined });
+  left.current = { url: recordingUrl, beginAt };
+  useEffect(() => () => {
+    if (resumed || current()?.id !== id) return;
+    const l = left.current;
+    if (l.url) { if (begun.current !== l.url) begin(id, l.beginAt); }
+    else if (onHint.current) stop();
+  }, [resumed, current, id, begin, stop]);
   /* A line timed past the end of the video has nothing to play (an early
      transcript stretched its times past the audio). */
   const videoEnd = timelineEnd(timeline);
@@ -515,6 +609,14 @@ export default function ReplayScreen() {
   /* Before the room has loaded, the video the small player was showing stands in. */
   const early = room === undefined && dock.now?.id === id && !!dock.now?.url;
   const ownsVideo = (recorded || early) && dock.now?.id === id;
+  /* On its way: the room still being read, or its recording loaded and
+     not yet moving. The recording's picture covers the video meanwhile,
+     with a spinner, and the controls wait with it (they used to stand on
+     a black box). Not over one already playing (opened again from the
+     small video), nor one that waits behind its play button. */
+  const moving = dock.now?.id === id && dock.started;
+  const onItsWay = !moving && (room === undefined || (recorded && (!claimed || dock.now?.id === id)));
+  const picture = hint?.picture ?? (room ? room.thumbnail_url || room.host?.avatar_url || null : null);
   const endScale = landing.w / width;
   const shrinkStyle = useAnimatedStyle(() => {
     if (!ownsVideo) return { transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] };
@@ -670,7 +772,7 @@ export default function ReplayScreen() {
         <Reanimated.View style={[{ height: insets.top, backgroundColor: "#000" }, restStyle]} />
         {/* The video shrinks toward the corner over everything else here. */}
         <Reanimated.View style={[{ backgroundColor: "#000", zIndex: ownsVideo ? 3 : 0 }, shrinkStyle]}>
-          {recorded || early ? (
+          {recorded || early || room === undefined ? (
             <View>
               {fullscreen || !ownsVideo ? (
                 <View style={{ width, height: videoH, backgroundColor: "#000" }} />
@@ -686,16 +788,17 @@ export default function ReplayScreen() {
                   </Glass>
                 </Pressable>
               )}
-              {owns && !playerError && !fullscreen && !away && (
+              {owns && moving && !playerError && !fullscreen && !away && (
                 <ReplayControls player={player} viewRef={viewRef} currentTime={currentTime} range={range} onSeek={() => setUserScrolled(false)} onScrub={setScrubbing} onFullscreen={() => setFullscreen(true)} marks={marks} />
               )}
-              {owns && shownCheck && !fullscreen && !away && (
+              {owns && moving && shownCheck && !fullscreen && !away && (
                 /* Under the top row (the down arrow on the left, the tools on
                    the right, 6–42 pt down the video), the video's width. */
                 <View pointerEvents="box-none" style={{ position: "absolute", top: 50, left: 8, right: 8 }}>
                   <FactCheckCard key={shownCheck.id} check={shownCheck} speaker={nameFor(shownCheck.speaker_id)} onOpen={openChecks} onClose={() => setDismissed((d) => new Set(d).add(shownCheck.id))} />
                 </View>
               )}
+              <Cover on={onItsWay && !playerError} picture={picture} />
               {playerError && (
                 <View style={[StyleSheet.absoluteFill, { backgroundColor: "#050507", alignItems: "center", justifyContent: "center", padding: 20 }]}>
                   <Text style={{ color: "#c9c9d4", fontFamily: fonts.body, fontSize: 13, textAlign: "center", lineHeight: 19 }}>This recording couldn't be loaded. It may still be finalizing — try again in a minute.</Text>
@@ -704,9 +807,7 @@ export default function ReplayScreen() {
             </View>
           ) : (
             <View style={{ width, height: videoH, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 28, backgroundColor: "#111118" }}>
-              {room === undefined ? (
-                <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 13 }}>Loading…</Text>
-              ) : room === null ? (
+              {!room ? (
                 <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 13 }}>This discussion isn't available.</Text>
               ) : (
                 <>
@@ -723,6 +824,12 @@ export default function ReplayScreen() {
 
         {/* Everything under the video fades first as it goes. */}
         <Reanimated.View style={restStyle}>
+        {/* The card's title, where the room's will be, until the room is read. */}
+        {room === undefined && !!hint?.title && (
+          <View style={{ paddingHorizontal: 20, paddingTop: 16 }}>
+            <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 22, lineHeight: 28, letterSpacing: -0.3 }}>{hint.title}</Text>
+          </View>
+        )}
         {room && (
           <View style={{ paddingHorizontal: 20, paddingTop: 16 }}>
             {/* The host's own recording, not up yet: only they see it, and
@@ -985,7 +1092,7 @@ export default function ReplayScreen() {
               <View style={{ marginTop: 28 }}>
                 <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 17 }}>More past discussions</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14, marginTop: 12 }}>
-                  {more.map((m) => <ReplayCard key={m.id} room={m} width={(width - 40 - 14) / 2} onPress={() => router.replace({ pathname: "/replay/[id]", params: { id: m.id } })} />)}
+                  {more.map((m) => <ReplayCard key={m.id} room={m} width={(width - 40 - 14) / 2} onPress={() => openListedReplay(m, "replace")} />)}
                 </View>
               </View>
             )}
@@ -994,7 +1101,7 @@ export default function ReplayScreen() {
         </Reanimated.View>
       </Reanimated.ScrollView>
       {!away && <Reanimated.View pointerEvents="none" style={[barStyle, { position: "absolute", top: 0, left: 0, right: 0, height: BAR, paddingTop: insets.top, backgroundColor: colors.bg, alignItems: "center", justifyContent: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline }]}>
-        <Text numberOfLines={1} style={{ color: colors.text, fontFamily: fonts.title, fontSize: 17, paddingHorizontal: 60 }}>{room?.motion ?? ""}</Text>
+        <Text numberOfLines={1} style={{ color: colors.text, fontFamily: fonts.title, fontSize: 17, paddingHorizontal: 60 }}>{room?.motion ?? hint?.title ?? ""}</Text>
       </Reanimated.View>}
       {/* Which community it goes to: the ones the host is in. */}
       <Modal visible={threadPick} transparent animationType="slide" onRequestClose={() => setThreadPick(false)}>

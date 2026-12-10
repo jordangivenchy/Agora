@@ -15,6 +15,7 @@ import { setFollowing } from "../src/profile";
 import { PostCard, CommunityTile } from "../src/postCard";
 import { RoomSquare, type SquareRoom } from "../src/roomCard";
 import { ReplayCard } from "../src/replayCard";
+import { openListedReplay } from "../src/replayOpen";
 import { VerifiedBadge, VerifiedMark } from "../src/verifiedMark";
 import { Avatar } from "../src/avatar";
 import { TOPICS } from "../src/topics";
@@ -313,7 +314,7 @@ export default function Search() {
                         const d = r.payload;
                         /* A past discussion is a video: the replay's card, not a room's door. */
                         if (d.status === "ended") {
-                          return <ReplayCard key={r.id} room={{ ...d, host: Array.isArray(d.host) ? d.host[0] ?? null : d.host }} width={168} onPress={() => router.push({ pathname: "/replay/[id]", params: { id: d.id } })} />;
+                          return <ReplayCard key={r.id} room={{ ...d, host: Array.isArray(d.host) ? d.host[0] ?? null : d.host }} width={168} onPress={() => openListedReplay(d)} />;
                         }
                         return (
                           <View key={r.id}>

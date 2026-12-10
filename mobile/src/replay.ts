@@ -160,16 +160,30 @@ async function loadFallback(supabase: SupabaseClient, roomId: string): Promise<{
   };
 }
 
-export async function fetchReplay(supabase: SupabaseClient, roomId: string): Promise<{ room: ReplayRoom | null; lines: TranscriptLine[] }> {
+type RoomExtras = { replay_views?: number | null; framing?: { about?: string | null } | null } | null;
+/* The room with what get_debate_replay doesn't carry: its views and the host's description. */
+const withExtras = (room: ReplayRoom, row: RoomExtras): ReplayRoom => ({ ...room, replay_views: room.replay_views ?? row?.replay_views ?? null, about: row?.framing?.about ?? "" });
+
+/** `onRoom`: called with the room as soon as it has been read, ahead of
+    the transcript (which can be thousands of lines), for a page that
+    shows it, and starts its recording, meanwhile. Not called when the
+    room has to be put together the older way. */
+export async function fetchReplay(supabase: SupabaseClient, roomId: string, onRoom?: (room: ReplayRoom) => void): Promise<{ room: ReplayRoom | null; lines: TranscriptLine[] }> {
+  /* Each asked once (a Supabase request is sent again every time it is awaited). */
+  const replayP = Promise.resolve(supabase.rpc("get_debate_replay", { p_room: roomId }));
+  const viewsP = Promise.resolve(supabase.from("debate_rooms").select("replay_views, framing").eq("id", roomId).maybeSingle());
+  if (onRoom) {
+    void Promise.all([replayP, viewsP]).then(([{ data, error }, { data: row }]) => {
+      if (!error && data) onRoom(withExtras(data as ReplayRoom, row as RoomExtras));
+    }, () => undefined);
+  }
   const [{ data: replay, error: rErr }, { data: tx }, { data: polishedRow }, { data: viewsRow }] = await Promise.all([
-    supabase.rpc("get_debate_replay", { p_room: roomId }),
+    replayP,
     supabase.rpc("get_debate_transcript", { p_room: roomId, p_limit: 2000 }),
     supabase.from("replay_transcripts").select("status, lines").eq("room_id", roomId).maybeSingle(),
-    supabase.from("debate_rooms").select("replay_views, framing").eq("id", roomId).maybeSingle(),
+    viewsP,
   ]);
-  const roomRow = viewsRow as { replay_views?: number | null; framing?: { about?: string | null } | null } | null;
-  const views = roomRow?.replay_views ?? null;
-  const about = roomRow?.framing?.about ?? "";
+  const roomRow = viewsRow as RoomExtras;
   let room = (replay as ReplayRoom | null) ?? null;
   let lines = (tx as TranscriptLine[] | null) ?? [];
   /* The post-run transcript (full coverage, punctuation, speakers aligned)
@@ -194,7 +208,7 @@ export async function fetchReplay(supabase: SupabaseClient, roomId: string): Pro
     room = fb.room;
     if (!tx && !hasPolished) lines = fb.lines;
   }
-  return { room: room ? { ...room, replay_views: room.replay_views ?? views, about } : null, lines: lines.filter((l) => l && l.content) };
+  return { room: room ? withExtras(room, roomRow) : null, lines: lines.filter((l) => l && l.content) };
 }
 
 /** What was checked in the recording, in time order (only checked claims

@@ -14,6 +14,7 @@ import { Pressable } from "./pressable";
 import { Img } from "./img";
 import { supabase } from "./supabase";
 import { LengthPill } from "./replayCard";
+import { openReplay } from "./replayOpen";
 import type { ReplayStamps } from "./duration";
 import { formatClipDuration } from "./clips";
 import { isPosted } from "../../src/lib/recordingVisibility";
@@ -35,7 +36,7 @@ function Picture({ uri, label, onPress, children, below = false }: { uri: string
 
 /** A room's discussion thread: its recording, once there is one to watch. Nothing for other posts. */
 export function ReplayEmbed({ postId }: { postId: string }) {
-  const [rec, setRec] = useState<(ReplayStamps & { postId: string; id: string; motion: string | null; thumb: string | null }) | null>(null);
+  const [rec, setRec] = useState<(ReplayStamps & { postId: string; id: string; motion: string | null; thumb: string | null; recording_url: string | null }) | null>(null);
   useEffect(() => {
     let live = true;
     void supabase
@@ -53,7 +54,7 @@ export function ReplayEmbed({ postId }: { postId: string }) {
   }, [postId]);
   if (!rec || rec.postId !== postId) return null;
   return (
-    <Picture below uri={rec.thumb} label={`Play the recording: ${rec.motion || "Discussion"}`} onPress={() => router.push({ pathname: "/replay/[id]", params: { id: rec.id } })}>
+    <Picture below uri={rec.thumb} label={`Play the recording: ${rec.motion || "Discussion"}`} onPress={() => openReplay({ id: rec.id, url: rec.recording_url, title: rec.motion, picture: rec.thumb })}>
       <LengthPill room={rec} inset={8} />
     </Picture>
   );
