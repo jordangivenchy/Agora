@@ -2642,7 +2642,10 @@ html.reduce-motion .nav-sparkle {
    narrow-viewport drawer/hamburger is retired. */
 @media all {
   :root:has(#sidebar) :is(#sidebar, .sidebar, .sidebar-link, .main, .shell-page, .profile-beside-sidebar, .replay-beside-sidebar, .messages-beside-sidebar) {
-    --sidebar-width: 64px;
+    /* The rail itself is this plus the 12px it used to float in from
+       the screen's edge (mvp-home.css, .sidebar): 72px, which is where
+       pages start (2026-12-09; it was 64 + 12 while it floated). */
+    --sidebar-width: 60px;
     transition: --sidebar-width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
   }
   :root:has(#sidebar:hover) :is(#sidebar, .sidebar, .sidebar-link, .main, .shell-page, .profile-beside-sidebar, .replay-beside-sidebar, .messages-beside-sidebar),

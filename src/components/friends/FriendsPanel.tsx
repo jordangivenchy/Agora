@@ -101,8 +101,9 @@ export function FriendsCard({
         display: "flex",
         alignItems: "center",
         gap: 8,
-        width: "calc(100% - 24px)",
-        margin: "0 12px",
+        /* Level with the tabs' boxes above it (14px in from each side). */
+        width: "calc(100% - 28px)",
+        margin: "0 14px",
         padding: "8px 8px 8px 9px",
         borderRadius: 12,
         border: FRIENDS_UI.border,
@@ -132,7 +133,7 @@ export function FriendsCard({
           flexShrink: 0,
         }}
       >
-        <Icon name="users" size={16} />
+        <Icon name="users" size={18} />
         {onlineCount > 0 && <span className="friends-ui-dot" aria-hidden />}
       </span>
       <span className="friends-ui-body" style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1, gap: 1 }}>

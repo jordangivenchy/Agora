@@ -6,8 +6,9 @@
    Black, hairline edges, no tints. */
 
 /* Wide screens: one reading column, as X's, centred on the page, with
-   the author's card beside it on the right and the header (Back · Post)
-   lined up over the post. A post still loading takes the same frame, so
+   the author's card (a community post: the community's rail) beside it
+   on the right and the header (the arrow and the title) lined up over
+   the post. Every open post takes it, personal or a community's. A post still loading takes the same frame, so
    nothing jumps when it arrives.
    Middling widths can't spare a matching margin on the left: there the
    post and its card sit side by side, centred together. */
@@ -62,9 +63,9 @@
 .cm-back:hover { background: rgba(255, 255, 255, 0.06); }
 @media (pointer: coarse) { .cm-back::after { content: ""; position: absolute; inset: -6px; } }
 
-/* A personal post's header (the arrow and "Post") is a slim bar close
-   over the post, as X's, rather than a page title with a page's room
-   under it. */
+/* An open post's header (the arrow and "Post", or the community's
+   name) is a slim bar close over the post, as X's, rather than a page
+   title with a page's room under it. */
 .cm-head.cm-tw-head { gap: 10px; min-height: 34px; margin-bottom: 8px; }
 .cm-head.cm-tw-head .page-title { font-size: 20px; line-height: 34px; }
 .cm-head.cm-tw-head .cm-title-sk { width: 120px; height: 20px; }

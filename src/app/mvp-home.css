@@ -492,9 +492,15 @@ body {
   /* At the far edge of the gap under the bar, level with the top of
      every page (--page-gap-top, globals.css). */
   top: calc(var(--nav-height) + var(--page-gap-top, 12px));
-  left: 12px;
-  height: calc(100vh - var(--nav-height) - var(--page-gap-top, 12px) - 12px);
-  width: var(--sidebar-width);
+  /* Against the screen's left edge, which stands in for its left line
+     (Jordan, 2026-12-09: it floated 12px in, with a line of its own
+     there). It takes up that 12px itself: --sidebar-width + 12px is
+     still where every page starts. */
+  left: 0;
+  /* Down to the foot of the screen (Jordan, 2026-12-09: it stopped
+     12px short, with a rounded corner and a line of its own there). */
+  height: calc(100vh - var(--nav-height) - var(--page-gap-top, 12px));
+  width: calc(var(--sidebar-width) + 12px);
   /* Above the bar (100), as it always was. */
   z-index: 101;
   border-radius: 16px;
@@ -2659,7 +2665,12 @@ body { background: transparent; }
      .nav::after), which stands in for its own top edge (Jordan,
      2026-12-08: "unround the top of the side bar"). */
   border-top: none !important;
-  border-radius: 0 0 18px 18px !important;
+  /* …and none on the left or at the foot: the rail starts at the
+     screen's edge and runs to its bottom, square, so the one line it
+     has is the one down its right side. */
+  border-left: none !important;
+  border-bottom: none !important;
+  border-radius: 0 !important;
   box-shadow: 0 12px 40px rgba(0,0,0,0.45) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -2861,31 +2872,34 @@ body { background: transparent; }
    in a dense list instead of stretching to fill half the viewport. */
 :root { --sidebar-width: 240px; }
 
+/* Bigger icons (Jordan, 2026-12-09): 18px, up from 15 (22 was tried
+   and was too big), in a 44px square box in the middle of the 72px
+   rail (88px was tried and was wider than it needs to be). */
 .sidebar-nav {
   min-height: 0 !important;
   justify-content: flex-start !important;
-  gap: 2px !important;
-  padding: 10px 8px 8px !important;
+  gap: 4px !important;
+  padding: 10px 13px 8px 14px !important;
 }
 .sidebar-link {
   height: auto !important;
   min-height: 0 !important;
 }
 .nav-inner {
-  padding: 8px 10px !important;
-  gap: 10px !important;
+  padding: 8px !important;
+  gap: 12px !important;
 }
 .nav-icon-wrap {
-  width: 26px !important;
-  height: 26px !important;
+  width: 28px !important;
+  height: 28px !important;
   border-radius: 8px !important;
 }
 .nav-icon-wrap svg {
-  width: 15px !important;
-  height: 15px !important;
+  width: 18px !important;
+  height: 18px !important;
 }
 .nav-label {
-  font-size: 13px !important;
+  font-size: 14px !important;
 }
 
 /* ═══ Communities: v5 glass card hover (mirrors #homeFeed .debate-card) ═══ */
@@ -3106,7 +3120,7 @@ body { background: transparent; }
    no drawer/hamburger fallback at narrow widths (product decision). */
 @media all {
   .sidebar {
-    width: var(--sidebar-width) !important;
+    width: calc(var(--sidebar-width) + 12px) !important;
     overflow: hidden;
   }
   .sidebar-nav { min-width: 224px; } /* rows keep expanded geometry while clipped */
@@ -3139,11 +3153,16 @@ body { background: transparent; }
   .sidebar-footer { white-space: nowrap; }
   .friends-ui-card { white-space: nowrap; }
   .friends-ui-card, .friends-ui-tile { min-height: 32px; }
+  .friends-ui-tile svg { width: 18px; height: 18px; }
+  /* Collapsed, the card is exactly its 32px glyph tile, centred under
+     the tabs' icons (card from 14px, 1px edge, 5px in: the tile's
+     middle is the rail's, 36px). */
   .friends-ui-card {
     background: transparent !important;
     border-color: transparent !important;
-    padding-left: 4px !important;
-    transition: padding-left 0.22s cubic-bezier(0.4, 0, 0.2, 1), background 0.16s ease, border-color 0.16s ease;
+    padding-left: 5px !important;
+    padding-right: 4px !important;
+    transition: padding 0.22s cubic-bezier(0.4, 0, 0.2, 1), background 0.16s ease, border-color 0.16s ease;
   }
   /* Same 32px tile, unfilled, in an unselected tab's complexion: no box,
      the glyph in the tabs' muted grey, brightening on hover the way a
@@ -3177,6 +3196,7 @@ body { background: transparent; }
     background: #000 !important;
     border: var(--edge) !important;
     padding-left: 9px !important;
+    padding-right: 8px !important;
   }
   .sidebar:hover .friends-ui-tile,
   .sidebar:has(:focus-visible) .friends-ui-tile,
@@ -3204,10 +3224,12 @@ body { background: transparent; }
    strip sliced off by the rail's edge; it widens with the expansion. */
 @media all {
   .sidebar-link {
-    /* Track the rail so the box keeps the same 9px inset on BOTH sides
-       in every state: 18px = 2×8px nav padding + 2×1px sidebar border.
+    /* Track the rail so the box keeps the same 14px inset on BOTH sides
+       in every state: the rail is --sidebar-width + 12px wide, less its
+       1px right edge and the nav's 14px + 13px padding, which leaves
+       --sidebar-width - 16px (44px collapsed, 224px open).
        (A fixed 208px cap left the expanded pill 9px left / 23px right.) */
-    max-width: calc(var(--sidebar-width, 240px) - 18px);
+    max-width: calc(var(--sidebar-width, 240px) - 16px);
     border-radius: 10px !important;
     /* The width variable is declared on the row itself now (globals.css,
        not inherited), so its easing has to ride this shorthand — the

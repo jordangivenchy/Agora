@@ -2345,7 +2345,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
 
         {/* header — matches the homepage section-title treatment; clicking
             it returns to the All-posts feed */}
-        <div className={`page-head cm-head cm-width${!openPost && !awaitingPost && selected === "all" ? " has-sub" : ""}${tw || awaitingPost ? " cm-tw-head" : ""}`}>
+        <div className={`page-head cm-head cm-width${!openPost && !awaitingPost && selected === "all" ? " has-sub" : ""}${openPost || awaitingPost ? " cm-tw-head" : ""}`}>
           {(openPost || awaitingPost || selected !== "all") && (
             <button
               onClick={() => {
@@ -2456,8 +2456,10 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
 
         {/* Reddit-style split: feed left at a reading width, rail at the
             right (rail first on mobile) — the pair capped and centred, so a
-            wide screen doesn't open a gulf between them. */}
-        <div className={`flex gap-5 items-start flex-col md:flex-row-reverse md:justify-between cm-width${tw || awaitingPost ? " cm-tw" : ""}`}>
+            wide screen doesn't open a gulf between them. An open post,
+            personal or a community's, takes the narrower centred column
+            instead (cm-tw, post-tweet.css; Jordan, 2026-12-08). */}
+        <div className={`flex gap-5 items-start flex-col md:flex-row-reverse md:justify-between cm-width${openPost || awaitingPost ? " cm-tw" : ""}`}>
 
           {/* community rail — right side */}
           {awaitingPost ? (
