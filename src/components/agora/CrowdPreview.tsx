@@ -8,6 +8,9 @@ import Amphitheater from "./Amphitheater";
 import CrowdVoices from "./CrowdVoices";
 import type { AgoraView } from "./AgoraScene3D";
 import { REACTIONS, VoiceBus, type CrowdProbe } from "./crowdTalk";
+import AgoraSidebar from "./AgoraSidebar";
+import RoomFrame from "./RoomFrame";
+import { createClient } from "@/lib/supabase-browser";
 import "@/app/agora/agora.css";
 
 const NAMES = ["Ana", "Ben", "Chidi", "Dara", "Eli", "Farah", "Gus", "Hana", "Ivo", "Jun", "Kemi", "Lior", "Mina", "Noor", "Otis", "Priya"];
@@ -26,7 +29,15 @@ const LINES = [
 
 type Driver = { bus: VoiceBus; react: (person: number, emoji?: string, n?: number) => void; say: (person: number, text?: string, own?: boolean) => void };
 
-export default function CrowdPreview({ people, guests, emoji, chat }: { people: number; guests: number; emoji: number; chat: number }) {
+/* A room that is not in the database: the chat reads nothing for it. */
+const NO_ROOM = "00000000-0000-4000-8000-000000000000";
+const ABOUT_SHORT = "Should cities cap rents? Two economists, twenty minutes each, then your questions.";
+const ABOUT_LONG =
+  "Should cities cap rents? Two economists, twenty minutes each, then your questions.\n\nHouse rules: one question per person, keep it under thirty seconds, and no reading out long quotes.\n\nSources both sides agreed to use are pinned in the community. We will stop on the hour, and the recording goes up tonight for anyone who has to leave early.";
+
+export default function CrowdPreview({ people, guests, emoji, chat, about = "" }: { people: number; guests: number; emoji: number; chat: number; about?: string }) {
+  const [aboutSlot, setAboutSlot] = useState<HTMLDivElement | null>(null);
+  const [supabase] = useState(() => createClient());
   const [bus] = useState(() => new VoiceBus());
   const [probe] = useState<CrowdProbe>(() => ({ locate: null, moving: null }));
   const [view, setView] = useState<AgoraView>("audience");
@@ -82,7 +93,23 @@ export default function CrowdPreview({ people, guests, emoji, chat }: { people: 
           onSwitchView={() => setView((v) => (v === "audience" ? "speaker" : "audience"))}
         />
         <CrowdVoices bus={bus} probe={probe} />
+        {about && (
+          <header className="ag-topbar" style={{ position: "absolute", top: 0, left: 0, right: 0, justifyContent: "flex-end" }}>
+            <div className="ag-topbar-actions">
+              <RoomFrame
+                room={{ id: NO_ROOM, host_id: "host", framing: about === "host" ? null : { about: about === "2" ? ABOUT_LONG : ABOUT_SHORT } }}
+                participants={[]}
+                myRole={about === "host" ? "host" : "audience"}
+                currentUserId={null}
+                supabase={supabase}
+                onChange={() => undefined}
+                dockInto={aboutSlot}
+              />
+            </div>
+          </header>
+        )}
       </div>
+      {about && <AgoraSidebar roomId={NO_ROOM} currentUser={null} aboutSlot={setAboutSlot} />}
     </div>
   );
 }

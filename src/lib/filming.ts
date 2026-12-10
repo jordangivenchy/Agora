@@ -15,6 +15,19 @@
    stage sooner; and the signal waits until the stage is what is on
    screen (stageInView, whenSettled), cameras included. */
 
+/** Can the recorder see this room at all? It opens the room page signed
+    out, and the database shows a signed-out browser only a public room,
+    or an invite-code room that lets spectators in (can_enter_room). Any
+    other private room it is shown the "Private room" screen instead, and
+    filming never starts: on 2026-12-10 three private rooms each ran a
+    recorder for their whole length that recorded nothing ("Start signal
+    not received"), and ended with a recording that had no video. No
+    recorder is started for a room it cannot see (api/egress). */
+export function recorderCanSee(room: { is_private?: boolean | null; access_mode?: string | null; allow_spectators?: boolean | null }): boolean {
+  if (!room.is_private) return true;
+  return room.access_mode === "code" && !!room.allow_spectators;
+}
+
 type Place = { pathname: string; search: string };
 
 /** The room page opened to be filmed, not to be used. */

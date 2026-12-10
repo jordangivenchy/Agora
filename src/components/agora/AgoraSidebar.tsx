@@ -39,6 +39,9 @@ interface Props {
   /** Each line as it arrives, for whatever shows it over its writer in
       the room (CrowdVoices). Not the ones already there on opening. */
   onMessage?: (m: { userId: string; name: string; text: string }) => void;
+  /** Given the place on top of the chat, under its header, where what the
+      call is about goes (RoomFrame puts its card there). */
+  aboutSlot?: (el: HTMLDivElement | null) => void;
 }
 
 /** Lines kept in the list: the newest. */
@@ -88,6 +91,7 @@ export default function AgoraSidebar({
   onToggleCollapsed,
   settings,
   onMessage,
+  aboutSlot,
 }: Props) {
   const { openUserMenu } = useUserMenu();
   const [supabase] = useState(() => createClient());
@@ -249,6 +253,8 @@ export default function AgoraSidebar({
               <Icon name="chevron-down" size={15} />
             </button>
           </div>
+
+          {aboutSlot && <div className="ag-chat-about" ref={aboutSlot} />}
 
           <div className="ag-chat-scroll" ref={scrollRef} onScroll={handleScroll}>
             {messages.length === 0 && (

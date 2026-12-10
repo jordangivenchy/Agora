@@ -507,6 +507,8 @@ function AgoraRoom({ roomId }: { roomId: string }) {
   /* Phone-only: the chat sheet. Desktop ignores it (agora.css). */
   const [chatOpen, setChatOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /* The place on top of the chat for what the call is about (RoomFrame). */
+  const [aboutSlot, setAboutSlot] = useState<HTMLDivElement | null>(null);
   /* Audience overflow: watch the composited HLS stream instead of WebRTC. */
   const [invite, setInvite] = useState<PendingInvite | null>(null);
   /* A new vantage is unsettled until the glide lands on it. */
@@ -1010,7 +1012,7 @@ function AgoraRoom({ roomId }: { roomId: string }) {
           const txt = await res.text();
           /* Host turned VODs off, or their storage allowance is full —
              a choice, not a fault: stay quiet and don't retry. */
-          if (/recording_disabled|storage_full/.test(txt)) return;
+          if (/recording_disabled|storage_full|private_no_broadcast/.test(txt)) return;
           console.warn("[agora] auto HLS start failed:", txt);
           autoHlsRef.current = false; // allow a retry on the next state change
         }
@@ -2358,6 +2360,9 @@ function AgoraRoom({ roomId }: { roomId: string }) {
               currentUserId={currentUser?.id ?? null}
               supabase={supabase}
               onChange={(framing) => setRoom((r) => (r ? { ...r, framing } : r))}
+              dockInto={aboutSlot}
+              railOpen={!railCollapsed}
+              sheetOpen={chatOpen}
             />
             <div className="ag-react-wrap" ref={topMenuRef}>
               {topMenuOpen && (
@@ -3195,6 +3200,7 @@ function AgoraRoom({ roomId }: { roomId: string }) {
           roomId={roomId}
           currentUser={currentUser}
           onMessage={(m) => call.voices.say(m.userId, m.name, m.text, m.userId === currentUser?.id)}
+          aboutSlot={setAboutSlot}
           collapsed={railCollapsed}
           onToggleCollapsed={() => {
             if (isPhoneViewport()) setChatOpen(false);

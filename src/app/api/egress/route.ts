@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase-server";
 import { createAdminClient, hasAdminCredentials } from "@/lib/supabase-admin";
 import { checkRecording, egressClient, isRecording, readHlsEnv, startRecordingPart } from "@/lib/recordingEgress";
 import { OWN_STREAM_HOURS, ownStreamGrant, ownStreamIdentity, ownStreamLink } from "@/lib/ownStream";
+import { recorderCanSee } from "@/lib/filming";
 
 /* The live playlist dies with the stream; the recording (recording_url)
    stays so the ended room can be replayed. recording_ended_at only lands
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest) {
 
     const { data: room } = await supabase
       .from("debate_rooms")
-      .select("host_id, status, is_private, access_mode")
+      .select("host_id, status, is_private, access_mode, allow_spectators")
       .eq("id", roomId)
       .maybeSingle();
     if (!room || room.host_id !== user.id) {
@@ -132,6 +133,12 @@ export async function POST(request: NextRequest) {
          rooms are small by nature (no overflow), so skipping HLS costs
          nothing. */
       if (room.is_private && ["followers", "friends", "community"].includes(room.access_mode)) {
+        return NextResponse.json({ error: "private_no_broadcast" }, { status: 409 });
+      }
+      /* Nor any other room the recorder cannot see: it would sit at the
+         "Private room" screen for the whole call and record nothing
+         (lib/filming recorderCanSee has what happened). */
+      if (!recorderCanSee(room)) {
         return NextResponse.json({ error: "private_no_broadcast" }, { status: 409 });
       }
       /* VOD gating: recording is a host choice (Settings → Recordings),

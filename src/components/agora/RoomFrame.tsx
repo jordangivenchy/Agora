@@ -2,17 +2,20 @@
 
 /* About this room: what the call is about, written by the host.
 
-   Two faces. A docked card under the top bar's actions keeps it on
-   screen the whole time, compact and read-only. The full panel opens on
-   the About button, or on the card, for writing it (the host, with the
-   communities' editor) and for reading all of it. The card can be hidden
-   with its ×, remembered per device; phones start hidden. A dot on the
-   button says it changed while nothing was showing.
+   Two faces. A card on top of the chat keeps it on screen the whole
+   time, compact and read-only (Jordan, 2026-12-10: "put in call
+   description on top of chat"; until then it floated over the stage,
+   under the top bar). The full panel opens on the About button, or on
+   the card, for writing it (the host, with the communities' editor) and
+   for reading all of it. The card can be hidden with its ×, remembered
+   per device. A dot on the button says it changed while nothing was
+   showing.
 
    Changes ride on the room row (framing.about, set_room_frame), so the
    room's realtime subscription brings them to everyone in the room. */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import RichEditor from "@/components/community/RichEditor";
 import RichText from "@/components/community/RichText";
@@ -26,7 +29,7 @@ import { FRAME_MAX_LINES, frameIsEmpty, frameLength, frameLines, frameNewsKey } 
 
 const ABOUT_MAX = 1200;
 
-/* "Keep it on screen": one flag per device. */
+/* "Show it on top of chat": one flag per device. */
 const DOCK_KEY = "agora:frame-docked";
 const dockListeners = new Set<() => void>();
 function readDock(): string | null {
@@ -65,9 +68,16 @@ interface Props {
   supabase: SupabaseClient;
   /** The room row's new framing, so the page shows it before realtime catches up. */
   onChange: (framing: RoomFraming) => void;
+  /** The place on top of the chat where the card goes (AgoraSidebar's
+      aboutSlot); null while the chat isn't there (call settings are). */
+  dockInto?: HTMLElement | null;
+  /** Whether the chat is showing: the rail beside the stage, and on a
+      phone the sheet over it. */
+  railOpen?: boolean;
+  sheetOpen?: boolean;
 }
 
-export default function RoomFrame({ room, participants, myRole, currentUserId, supabase, onChange }: Props) {
+export default function RoomFrame({ room, participants, myRole, currentUserId, supabase, onChange, dockInto = null, railOpen = true, sheetOpen = false }: Props) {
   const framing = room.framing ?? null;
   const key = frameNewsKey(framing);
 
@@ -82,7 +92,7 @@ export default function RoomFrame({ room, participants, myRole, currentUserId, s
 
   const phone = useMediaQuery("(max-width: 639px)");
   const storedDock = useSyncExternalStore(subscribeDock, readDock, noDock);
-  const docked = storedDock === null ? !phone : storedDock === "1";
+  const docked = storedDock !== "0";
 
   const canWrite = isHostRole(myRole);
   const serverAbout = framing?.about ?? "";
@@ -97,8 +107,12 @@ export default function RoomFrame({ room, participants, myRole, currentUserId, s
 
   /* The card shows while there's something to read, or the host still has
      to write it. Nothing showing → the button carries the dot. */
-  const showCard = docked && !open && (canWrite || !empty);
-  const hasNews = !open && !showCard && key !== seenKey;
+  /* It stays while the panel is open too: the chat under it doesn't jump. */
+  const showCard = docked && (canWrite || !empty) && !!dockInto;
+  const cardSeen = showCard && (phone ? sheetOpen : railOpen);
+  /* What the card showed has been looked at, as much as what the panel did. */
+  if (cardSeen && seenKey !== key) setSeenKey(key);
+  const hasNews = !open && !cardSeen && key !== seenKey;
   const openPanel = () => {
     setSeenKey(key);
     setOpen(true);
@@ -157,7 +171,7 @@ export default function RoomFrame({ room, participants, myRole, currentUserId, s
         {hasNews && <span className="ag-about-dot" aria-label="Updated" />}
       </button>
 
-      {showCard && (
+      {showCard && dockInto && createPortal(
         <div className="ag-frame-dock" role="region" aria-label="About this room">
           <div className="ag-frame-dock-head">
             <span className="ag-frame-label">About this room</span>
@@ -179,7 +193,8 @@ export default function RoomFrame({ room, participants, myRole, currentUserId, s
               Say what this room is about.
             </button>
           )}
-        </div>
+        </div>,
+        dockInto
       )}
 
       {open && (
@@ -191,9 +206,9 @@ export default function RoomFrame({ room, participants, myRole, currentUserId, s
                 type="button"
                 className={`ag-frame-mini ${docked ? "on" : ""}`}
                 onClick={() => writeDock(!docked)}
-                title={docked ? "Kept on screen. Click to hide it when this closes." : "Keep it on screen when this closes"}
+                title={docked ? "Shown on top of chat. Click to hide it there." : "Show it on top of chat"}
                 aria-pressed={docked}
-                aria-label="Keep it on screen"
+                aria-label="Show it on top of chat"
               >
                 <Icon name={docked ? "pin" : "pin-off"} size={12} />
               </button>

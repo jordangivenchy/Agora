@@ -1186,8 +1186,8 @@
    (.ag-lt[data-talking] has the how). */
 .ag-cast-pane[data-talking] {
   --pane-lift: -6px;
-  box-shadow: 0 0 0 calc(2px + var(--voice, 0) * 4px) var(--ag-voice), var(--ag-glass-drop-lit);
-  transition: transform 0.25s ease;
+  box-shadow: 0 0 0 var(--ag-voice-w) var(--ag-voice), var(--ag-glass-drop-lit);
+  transition: transform 0.25s ease, box-shadow var(--ag-voice-in);
 }
 
 .ag-cast-pane[data-talking]::after {
@@ -1367,8 +1367,8 @@
 .ag-cast-thumb[data-talking],
 .ag-cast-thumb[data-talking]:hover,
 .ag-cast-thumb[data-talking]:focus-visible {
-  box-shadow: 0 0 0 calc(2px + var(--voice, 0) * 3px) var(--ag-voice), var(--ag-glass-drop-lit);
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 0 0 var(--ag-voice-w) var(--ag-voice), var(--ag-glass-drop-lit);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow var(--ag-voice-in);
 }
 
 .ag-cast-thumb:active { transform: translateY(-1px) scale(0.985); }
@@ -1813,7 +1813,7 @@
    it, which is where the old pulsing ring sat, unseen. */
 .ag-strip-chip .ag-strip-avatar[data-talking] {
   border-color: var(--ag-voice);
-  box-shadow: 0 0 0 calc(1px + var(--voice, 0) * 3px) var(--ag-voice);
+  box-shadow: 0 0 0 2px var(--ag-voice);
 }
 
 .ag-crown {
@@ -2729,7 +2729,7 @@
 
 .ag-video-tile[data-talking] {
   border-color: var(--ag-voice);
-  box-shadow: 0 0 0 calc(2px + var(--voice, 0) * 3px) var(--ag-voice), 0 10px 28px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 0 0 var(--ag-voice-w) var(--ag-voice), 0 10px 28px rgba(0, 0, 0, 0.45);
 }
 
 .ag-video-host video {
@@ -2848,23 +2848,23 @@
   transition: box-shadow 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
 }
 
-/* The gold ring: who is talking, and how loudly. `data-talking` and
-   `--voice` (0..1) are written frame by frame from each microphone
-   (useVoiceOutlines), so the ring widens and narrows with the voice
-   itself. That loop is the animation: nothing here eases the ring while
-   it is up (an eased ring trails the voice), and it fades when it goes.
-   A solid line, never a glow. Everything that draws a person in a call
-   wears it: these windows, the stage's panes and thumbs, the round
-   faces, the audience dock, the discussion strip. */
-:root { --ag-voice: #e2b96b; }
+/* The gold ring: who is talking. `data-talking` is written while a
+   person talks (useVoiceOutlines: they say so themselves, as Discord's
+   speakers do), and that is all there is to it: a switch. One width,
+   never wider for louder (for a morning on 2026-12-10 it followed
+   loudness, and wobbled). Up at once, down with a short fade. A solid
+   line, never a glow. Everything that draws a person in a call wears
+   it: these windows, the stage's panes and thumbs, the round faces, the
+   audience dock, the discussion strip. */
+:root {
+  --ag-voice: #e2b96b;
+  --ag-voice-w: 3px;
+  --ag-voice-in: 0.06s linear;
+}
 .ag-lt[data-talking] {
   border-color: var(--ag-voice);
-  box-shadow: 0 0 0 calc(2px + var(--voice, 0) * 4px) var(--ag-voice), 0 10px 28px rgba(0, 0, 0, 0.45);
-  transition: border-color 0.15s ease, transform 0.15s ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  /* Still ringed while talking, at one width. */
-  [data-talking] { --voice: 0 !important; }
+  box-shadow: 0 0 0 var(--ag-voice-w) var(--ag-voice), 0 10px 28px rgba(0, 0, 0, 0.45);
+  transition: box-shadow var(--ag-voice-in), border-color var(--ag-voice-in), transform 0.15s ease;
 }
 
 .ag-lt-video {
@@ -3018,7 +3018,7 @@
 }
 
 .ag-lt-more-face[data-talking] {
-  box-shadow: 0 0 0 calc(2px + var(--voice, 0) * 2px) var(--ag-voice), 0 0 0 calc(4px + var(--voice, 0) * 2px) #0a0a10;
+  box-shadow: 0 0 0 2px var(--ag-voice), 0 0 0 4px #0a0a10;
 }
 
 /* The faces behind "+N" and in its list: the windows' face (CameraOffFace)
@@ -3067,8 +3067,8 @@ button.ag-lgal-face { cursor: pointer; }
 button.ag-lgal-face:hover { box-shadow: 0 0 0 1px #4a4a56; }
 .ag-lgal-face[data-talking],
 button.ag-lgal-face[data-talking]:hover {
-  box-shadow: 0 0 0 calc(2px + var(--voice, 0) * 3px) var(--ag-voice);
-  transition: none;
+  box-shadow: 0 0 0 var(--ag-voice-w) var(--ag-voice);
+  transition: box-shadow var(--ag-voice-in);
 }
 .ag-lgal-face .ag-pane-avatar { border-width: 2px; }
 .ag-lgal-face .ag-pane-initial { background: #1c1c22; }
@@ -3991,21 +3991,19 @@ button.ag-lgal-face[data-talking]:hover {
   }
 }
 
-/* ── The docked card: the frame on screen the whole time ─────────── */
+/* ── The card on top of the chat: what the call is about, on screen
+   the whole time. Part of the chat card, under its header and over the
+   messages: no box of its own, a line under it. (It floated over the
+   stage, under the top bar, until 2026-12-10.) ── */
+.ag-chat-about {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--ag-solid-line);
+}
+.ag-chat-about:empty { display: none; }
+
 .ag-frame-dock {
-  position: absolute;
-  top: 46px;
-  right: 0;
-  width: 360px;
-  max-height: 44vh;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
-  background: #0b0b0d;
-  border: 1px solid #23232b;
-  border-radius: 12px;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
-  z-index: 30;
   text-align: left;
 }
 
@@ -4014,7 +4012,7 @@ button.ag-lgal-face[data-talking]:hover {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 9px 8px 6px 12px;
+  padding: 10px 10px 5px 14px;
 }
 
 .ag-frame-dock-tools {
@@ -4046,7 +4044,7 @@ button.ag-lgal-face[data-talking]:hover {
   display: block;
   width: 100%;
   margin: 0;
-  padding: 0 12px 10px;
+  padding: 0 14px 12px;
   border: 0;
   background: none;
   color: #e7e9ee;
@@ -4054,13 +4052,26 @@ button.ag-lgal-face[data-talking]:hover {
   font-size: 13px;
   line-height: 1.45;
   text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
+/* Four lines; a longer one fades out on its fifth, and opens in full on
+   a click. The fade sits a fixed way down, so a short one never reaches it. */
 .ag-frame-dock-body {
-  max-height: 150px;
+  position: relative;
+  max-height: 104px;
   overflow: hidden;
-  mask-image: linear-gradient(#000 74%, transparent);
+}
+.ag-frame-dock-body::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 77px;
+  height: 27px;
+  background: linear-gradient(transparent, var(--ag-solid));
+  pointer-events: none;
 }
 
 .ag-frame-dock-body .rich-text > :first-child { margin-top: 0; }
@@ -4100,15 +4111,10 @@ button.ag-lgal-face[data-talking]:hover {
   text-overflow: ellipsis;
 }
 
+/* A phone's chat is a short sheet: three lines. */
 @media (max-width: 639px) {
-  .ag-frame-dock {
-    position: fixed;
-    top: 58px;
-    left: 8px;
-    right: 8px;
-    width: auto;
-    max-height: 40vh;
-  }
+  .ag-frame-dock-body { max-height: 85px; }
+  .ag-frame-dock-body::after { top: 58px; }
 }
 
 /* ── Solid controls ──

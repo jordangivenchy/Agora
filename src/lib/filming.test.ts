@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FILMED_VIEW_JS, filmedView, stageInView, whenSettled } from "./filming";
+import { FILMED_VIEW_JS, filmedView, stageInView, whenSettled, recorderCanSee } from "./filming";
 
 const inline = (loc: { pathname: string; search: string }) =>
   new Function("location", `return ${FILMED_VIEW_JS};`)(loc) as boolean;
@@ -115,5 +115,22 @@ describe("whenSettled", () => {
     cancel();
     vi.advanceTimersByTime(5000);
     expect(go).not.toHaveBeenCalled();
+  });
+});
+
+describe("which rooms the recorder can see", () => {
+  it("is every public room", () => {
+    expect(recorderCanSee({ is_private: false, access_mode: "code", allow_spectators: true })).toBe(true);
+    expect(recorderCanSee({ is_private: false, access_mode: "followers", allow_spectators: false })).toBe(true);
+    expect(recorderCanSee({})).toBe(true);
+  });
+
+  it("is a private room only when it is by invite code and lets spectators in", () => {
+    expect(recorderCanSee({ is_private: true, access_mode: "code", allow_spectators: true })).toBe(true);
+    expect(recorderCanSee({ is_private: true, access_mode: "code", allow_spectators: false })).toBe(false);
+    expect(recorderCanSee({ is_private: true, access_mode: "code", allow_spectators: null })).toBe(false);
+    for (const mode of ["followers", "friends", "community"]) {
+      expect(recorderCanSee({ is_private: true, access_mode: mode, allow_spectators: true })).toBe(false);
+    }
   });
 });
