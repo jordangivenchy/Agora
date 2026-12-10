@@ -36,6 +36,18 @@ interface Props {
   onToggleCollapsed?: () => void;
   /** Call settings take the chat's place in the rail while open. */
   settings?: CallSettingsProps | null;
+  /** Each line as it arrives, for whatever shows it over its writer in
+      the room (CrowdVoices). Not the ones already there on opening. */
+  onMessage?: (m: { userId: string; name: string; text: string }) => void;
+}
+
+/** Lines kept in the list: the newest. */
+const KEPT = 200;
+/** A list from the server and what arrived while it was on its way. */
+export function mergeMessages<T extends { id: string; created_at: string }>(fetched: T[], have: T[]): T[] {
+  const ids = new Set(fetched.map((m) => m.id));
+  const last = fetched.length ? fetched[fetched.length - 1].created_at : "";
+  return [...fetched, ...have.filter((m) => !ids.has(m.id) && m.created_at >= last)].slice(-KEPT);
 }
 
 function fmtTime(iso: string): string {
@@ -75,6 +87,7 @@ export default function AgoraSidebar({
   collapsed = false,
   onToggleCollapsed,
   settings,
+  onMessage,
 }: Props) {
   const { openUserMenu } = useUserMenu();
   const [supabase] = useState(() => createClient());
@@ -90,31 +103,72 @@ export default function AgoraSidebar({
   const scrollRef = useRef<HTMLDivElement>(null);
   const userScrolled = useRef(false);
 
+  /* Who has written here, so a new line needs no second request. */
+  const writersRef = useRef(new Map<string, NonNullable<Message["user"]>>());
+  const onMessageRef = useRef(onMessage);
+  useEffect(() => {
+    onMessageRef.current = onMessage;
+  });
+
+  /* The newest hundred. (Until 2026-12-10 this asked for the oldest
+     hundred, so a chat past a hundred lines stopped showing new ones.) */
   const fetchMessages = useCallback(
     () =>
       supabase
         .from("room_messages")
         .select("*, user:users(username, display_name, avatar_url)")
         .eq("room_id", roomId)
-        .order("created_at", { ascending: true })
+        .order("created_at", { ascending: false })
         .limit(100)
         .then(({ data }) => {
-          if (data) setMessages(data);
+          if (!data) return;
+          const rows = (data as Message[]).slice().reverse();
+          rows.forEach((m) => m.user && writersRef.current.set(m.user_id, m.user));
+          setMessages((have) => mergeMessages(rows, have));
         }),
     [roomId, supabase]
   );
 
   useEffect(() => {
-    fetchMessages();
+    let over = false;
+    /* A new line is added as it arrives. It used to make every person
+       in the room ask for the whole list again: a hundred rows each,
+       for each line anyone wrote. The list is read whole only on
+       joining the channel, and again whenever the connection is made
+       anew, which is when lines can have been missed. */
+    const add = (row: Message, user: Message["user"]) => {
+      if (over) return;
+      setMessages((have) => (have.some((m) => m.id === row.id) ? have : [...have, { ...row, user }].slice(-KEPT)));
+      onMessageRef.current?.({ userId: row.user_id, name: displayName(user) || "User", text: row.content });
+    };
     const channel = supabase
       .channel(`agora-chat-${roomId}`)
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "room_messages", filter: `room_id=eq.${roomId}` },
-        () => fetchMessages()
+        (payload) => {
+          const row = payload.new as Message;
+          if (!row?.id || typeof row.content !== "string") return;
+          const known = writersRef.current.get(row.user_id);
+          if (known) return add(row, known);
+          supabase
+            .from("users")
+            .select("username, display_name, avatar_url")
+            .eq("id", row.user_id)
+            .maybeSingle()
+            .then(({ data }) => {
+              const user = (data as Message["user"] | null) ?? undefined;
+              if (user) writersRef.current.set(row.user_id, user);
+              add(row, user);
+            });
+        }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") fetchMessages();
+      });
+    fetchMessages();
     return () => {
+      over = true;
       supabase.removeChannel(channel);
     };
   }, [fetchMessages, roomId, supabase]);

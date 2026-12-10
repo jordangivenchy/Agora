@@ -8,6 +8,7 @@
 import { useEffect } from "react";
 import { Icon } from "@/components/icons";
 import AgoraScene3D, { type AgoraView } from "./AgoraScene3D";
+import type { CrowdProbe } from "./crowdTalk";
 import { useUserMenu } from "../userMenuContext";
 
 export interface StagePerson {
@@ -41,6 +42,8 @@ interface Props {
   stageStrip: StagePerson[];
   audience: SeatedPerson[];
   viewerCount: number;
+  /** Passed through to the scene, which fills it in (CrowdVoices). */
+  probe?: CrowdProbe;
   view: AgoraView;
   onSwitchView: () => void;
   /** A flat 2D layout is up — the 3D vantage toggle doesn't apply. */
@@ -101,14 +104,13 @@ function StripChip({ person }: { person: StagePerson }) {
       style={{ cursor: "pointer" }}
       onClick={(e) => openUserMenu({ x: e.clientX, y: e.clientY }, { userId: person.id, username: person.username })}
     >
-      <div className="ag-strip-avatar" style={{ background: colorFor(person.id), overflow: "hidden" }}>
+      <div className="ag-strip-avatar" data-voice={person.id} style={{ background: colorFor(person.id), overflow: "hidden" }}>
         {person.avatarUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={person.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         ) : (
           (person.name || "?").charAt(0).toUpperCase()
         )}
-        {person.speaking && <span className="ag-speaking-ring" />}
         {(role === "host" || role === "cohost") && (
           <span className={`ag-crown ${role}`} aria-label={role}>
             <Icon name="crown" size={10} strokeWidth={role === "host" ? 3 : 2} />
@@ -138,6 +140,7 @@ export default function Amphitheater({
   flat = false,
   background = false,
   moving = false,
+  probe,
 }: Props) {
   const inSpeaker = view === "speaker";
   /* Flat: no 3D scene at all (phones — a full Three.js bowl with shadow
@@ -167,6 +170,7 @@ export default function Amphitheater({
           micLive={micLive}
           background={background}
           moving={moving}
+          probe={probe}
         />
       )}
 

@@ -309,6 +309,7 @@ export default function AgoraStage({ tiles, panes, view, speaking, anchored }: P
               <button
                 key={item.key}
                 className={`ag-cast-thumb${item.tile ? " ag-cast-thumb--live" : ""}${isSpeaking(item.id) ? " ag-cast-thumb--speaking" : ""}`}
+                data-voice={item.isScreen ? undefined : item.id}
                 disabled={!pinnable}
                 onClick={pinnable ? () => setPinKey(item.key) : undefined}
                 aria-label={
@@ -364,6 +365,7 @@ export default function AgoraStage({ tiles, panes, view, speaking, anchored }: P
               }${pane && isSpeaking(pane.id) ? " ag-cast-pane--speaking" : ""}${
                 pinnable ? " ag-cast-pane--pinnable" : ""
               }`}
+              data-voice={pane?.id}
               role={pinnable ? "button" : undefined}
               tabIndex={pinnable ? 0 : undefined}
               aria-label={pinnable ? `Pin ${pane!.username}` : undefined}

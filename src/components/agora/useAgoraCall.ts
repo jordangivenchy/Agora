@@ -32,6 +32,7 @@ import {
   type TrackPublishOptions,
 } from "livekit-client";
 import { countGuests } from "./roomPresence";
+import { FLUSH_MS, ReactionOutbox, SenderGate, VoiceBus, isEmoji, type ReactionMsg } from "./crowdTalk";
 
 /* iOS unlocks audio without LiveKit's startAudio(). LiveKit's iOS path
    builds a silent MediaStream track out of a Web Audio oscillator and
@@ -41,7 +42,7 @@ import { countGuests } from "./roomPresence";
    touch anywhere, which is the same unlock). A plain silent <audio>
    element played in the gesture unlocks the audio session just as well,
    with no Web Audio at all. */
-const IOS_TOUCH =
+export const IOS_TOUCH =
   typeof navigator !== "undefined" &&
   (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
@@ -94,12 +95,6 @@ const NO_RECONNECT = new Set<DisconnectReason>([
   DisconnectReason.USER_UNAVAILABLE,
 ]);
 
-export interface Reaction {
-  id: number;
-  emoji: string;
-  username: string;
-}
-
 export interface VideoTile {
   identity: string;
   username: string;
@@ -136,9 +131,7 @@ interface Options {
   external?: { serverUrl: string; token: string } | null;
 }
 
-type DataMsg = { t: "reaction"; e: string; u: string };
-
-let reactionSeq = 1;
+type DataMsg = ReactionMsg;
 
 export function useAgoraCall({ roomId, userId, username, canPublish, ready, highQuality = false, external = null }: Options) {
   const [connected, setConnected] = useState(false);
@@ -176,7 +169,12 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
   const retriesRef = useRef(0);
   const [reconnects, setReconnects] = useState(0);
   const [lastDropAt, setLastDropAt] = useState<number | null>(null);
-  const [reactions, setReactions] = useState<Reaction[]>([]);
+  /* Reactions as they happen, to whatever draws them (CrowdVoices), and
+     never through this hook's state: each one used to redraw the room
+     page twice. The room's chat speaks on the same bus. */
+  const [voices] = useState(() => new VoiceBus());
+  const [senderGate] = useState(() => new SenderGate());
+  const outboxRef = useRef<{ box: ReactionOutbox; sentAt: number; timer: ReturnType<typeof setTimeout> | null } | null>(null);
   const [videoTiles, setVideoTiles] = useState<VideoTile[]>([]);
   const hqRef = useRef(highQuality);
   const roomRef = useRef<Room | null>(null);
@@ -211,15 +209,6 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     hqRef.current = highQuality;
     usernameRef.current = username;
   }, [highQuality, username]);
-
-  const pushReaction = useCallback((emoji: string, who: string) => {
-    const id = reactionSeq++;
-    setReactions((prev) => [...prev.slice(-30), { id, emoji, username: who }]);
-    // Reactions are ephemeral: drop each one after its float animation.
-    setTimeout(() => {
-      setReactions((prev) => prev.filter((r) => r.id !== id));
-    }, 3200);
-  }, []);
 
   /* Rebuild the tile list from every live video track in the room.
 
@@ -415,11 +404,15 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
           .on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
             setSpeakingIds(new Set(speakers.map((s) => s.identity)));
           })
-          .on(RoomEvent.DataReceived, (payload) => {
+          .on(RoomEvent.DataReceived, (payload, from) => {
             try {
               const msg = JSON.parse(new TextDecoder().decode(payload)) as DataMsg;
-              if (msg.t === "reaction" && typeof msg.e === "string") {
-                pushReaction(msg.e.slice(0, 8), String(msg.u ?? "").slice(0, 40));
+              /* Who sent it is the call's word (`from`), never the
+                 packet's: it is what finds their seat, and what holds
+                 one sender to a few packets a second. */
+              const sender = from?.identity ?? `name:${String(msg.u ?? "").slice(0, 40)}`;
+              if (msg.t === "reaction" && isEmoji(msg.e) && senderGate.allow(sender, performance.now())) {
+                voices.react(sender, msg.e, typeof msg.n === "number" ? msg.n : 1);
               }
             } catch {
               /* forwarded garbage — ignore */
@@ -542,7 +535,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     };
     // `external` is stable for the life of a broadcast page load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, roomId, userId, guestId, canPublish, pushReaction, refreshTiles, external?.token, connectNonce]);
+  }, [ready, roomId, userId, guestId, canPublish, voices, senderGate, refreshTiles, external?.token, connectNonce]);
 
   /* Back on screen (unlocked, foregrounded, restored from the back-forward
      cache): if the call died while we were away, reconnect. */
@@ -775,20 +768,47 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     }
   }, [camOn, mediaBusy, refreshTiles, refreshCameras]);
 
+  /* A tap on an emoji: on your own screen at once, every one. To the
+     room in packets: the first tap after a pause goes straight out, and
+     taps after it travel together every FLUSH_MS, so tapping as fast as
+     you like is a few packets a second (crowdTalk.ts). */
   const sendReaction = useCallback(
     (emoji: string) => {
       const room = roomRef.current;
-      pushReaction(emoji, username); // show my own instantly
+      voices.react(room?.localParticipant.identity || userId || guestId, emoji);
       if (!room || room.state !== ConnectionState.Connected) return;
-      const msg: DataMsg = { t: "reaction", e: emoji, u: username };
-      room.localParticipant
-        .publishData(new TextEncoder().encode(JSON.stringify(msg)), { reliable: false })
-        .catch(() => {});
+      const out = (outboxRef.current ??= { box: new ReactionOutbox(), sentAt: -Infinity, timer: null });
+      out.box.add(emoji);
+      const flush = () => {
+        out.timer = null;
+        out.sentAt = performance.now();
+        const live = roomRef.current;
+        const packets = out.box.flush();
+        if (!live || live.state !== ConnectionState.Connected) return;
+        for (const { e, n } of packets) {
+          const msg: DataMsg = { t: "reaction", e, u: usernameRef.current, n };
+          live.localParticipant
+            .publishData(new TextEncoder().encode(JSON.stringify(msg)), { reliable: false })
+            .catch(() => {});
+        }
+      };
+      const wait = out.sentAt + FLUSH_MS - performance.now();
+      if (wait <= 0) flush();
+      else out.timer ??= setTimeout(flush, wait);
     },
-    [pushReaction, username]
+    [voices, userId, guestId]
+  );
+  useEffect(
+    () => () => {
+      if (outboxRef.current?.timer) clearTimeout(outboxRef.current.timer);
+    },
+    []
   );
 
   const sid = useCallback(() => sidRef.current, []);
+  /* The call itself, for what reads it frame by frame without a render
+     (useVoiceOutlines); null between calls. */
+  const liveRoom = useCallback(() => roomRef.current, []);
 
   /* For the recorder (lib/filming.ts): is a camera or a shared screen
      that someone has on still on its way here? The people in a call and
@@ -815,6 +835,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     /* Our own connection to the call, the last one if it has ended; null
        if there never was one. */
     sid,
+    liveRoom,
     videoWaiting,
     /* Non-null → the audience-overflow broadcast view is in effect. */
     hlsMode,
@@ -871,7 +892,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     screenOn,
     toggleScreenShare,
     sendReaction,
-    reactions,
+    voices,
     speakingIds,
     videoTiles,
   };

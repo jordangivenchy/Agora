@@ -111,8 +111,10 @@ export const TileVideo = memo(function TileVideo({
   return <div ref={hostRef} className="ag-lt-video" />;
 });
 
-/* ── One tile: picture + chrome (name tag, mute badge, speaking ring,
-      pin affordance). Shared by grid, featured row, and filmstrip. ── */
+/* ── One tile: picture + chrome (name tag, mute badge, pin affordance).
+      Shared by grid, featured row, and filmstrip. The ring around
+      whoever is talking is drawn from `data-voice`, by their voice
+      (useVoiceOutlines); a shared screen has no voice of its own. ── */
 const CallTile = memo(function CallTile({
   tile,
   speaking,
@@ -135,6 +137,7 @@ const CallTile = memo(function CallTile({
       className={`ag-lt${small ? " ag-lt--small" : ""}${speaking ? " ag-lt--speaking" : ""}${
         tile.source === "screen" ? " ag-lt--screen" : ""
       }${off ? " ag-lt--off" : ""}`}
+      data-voice={tile.source === "screen" ? undefined : tile.identity}
       onDoubleClick={handlePin}
       title={tile.source === "screen" ? `${tile.username} — screen` : tile.username}
     >
@@ -344,17 +347,18 @@ export function CallGallery({
             );
             const cls = `ag-lgal-face${talking ? " is-speaking" : ""}`;
             return onKeepInView ? (
-              <button key={t.key} type="button" className={cls} title={`${who} · camera off — click for a window`} onClick={() => onKeepInView(t.key)}>
+              <button key={t.key} type="button" className={cls} data-voice={t.identity} title={`${who} · camera off — click for a window`} onClick={() => onKeepInView(t.key)}>
                 {body}
               </button>
             ) : (
-              <span key={t.key} className={cls} title={who}>{body}</span>
+              <span key={t.key} className={cls} data-voice={t.identity} title={who}>{body}</span>
             );
           })}
           {faces.more.length > 0 && (
             <button
               type="button"
               className={`ag-lgal-face ag-lgal-face--more${faces.more.some((t) => speaking.has(t.identity)) ? " is-speaking" : ""}`}
+              data-voice={faces.more.map((t) => t.identity).join(" ")}
               style={{ minWidth: face, fontSize: Math.round(Math.max(12, face * 0.34)) }}
               aria-haspopup="menu"
               aria-expanded={menu === "quiet"}
@@ -452,11 +456,12 @@ function useGallerySlots(tiles: LayoutTile[], speaking: ReadonlySet<string>, pin
 /* The last window past nine: the first faces behind it, how many, and the gold ring when one of them is talking. */
 function MoreTile({ people, speaking, height, open, onToggle }: { people: LayoutTile[]; speaking: ReadonlySet<string>; height: number; open: boolean; onToggle: () => void }) {
   const talking = people.some((t) => speaking.has(t.identity));
-  const face = Math.round(Math.max(24, Math.min(56, height * 0.26)));
+  const face = Math.round(Math.max(28, Math.min(72, height * 0.34)));
   return (
     <button
       type="button"
       className={`ag-lt ag-lt--more${talking ? " ag-lt--speaking" : ""}`}
+      data-voice={people.filter((t) => t.source !== "screen").map((t) => t.identity).join(" ")}
       onClick={onToggle}
       aria-haspopup="menu"
       aria-expanded={open}
@@ -464,7 +469,7 @@ function MoreTile({ people, speaking, height, open, onToggle }: { people: Layout
     >
       <span className="ag-lt-more-faces">
         {people.slice(0, 3).map((t, i) => (
-          <span key={t.key} className={`ag-lt-more-face${speaking.has(t.identity) ? " is-speaking" : ""}`} style={{ zIndex: 3 - i, marginLeft: i ? -Math.round(face * 0.3) : 0 }}>
+          <span key={t.key} className={`ag-lt-more-face${speaking.has(t.identity) ? " is-speaking" : ""}`} data-voice={t.identity} style={{ zIndex: 3 - i, marginLeft: i ? -Math.round(face * 0.3) : 0 }}>
             <CameraOffFace name={t.username} avatarUrl={t.avatarUrl ?? null} side={t.side ?? null} size={face} />
           </span>
         ))}

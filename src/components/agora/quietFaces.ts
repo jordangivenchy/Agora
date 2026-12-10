@@ -46,8 +46,9 @@ export function quietFaces<T extends { identity: string }>(quiet: T[], speaking:
   return { shown, more };
 }
 
-/** How big a face is, for the box the windows share: small, but never a
-    speck in a large picture nor a crowd in a small one. */
+/** How big a face is, for the box the windows share: small beside a
+    window, but a face you can recognise — never a speck in a large
+    picture nor a crowd in a small one. (40–72 at 9% until 2026-12-10.) */
 export function quietFaceSize(width: number, height: number): number {
-  return Math.round(Math.max(40, Math.min(72, Math.min(width, height) * 0.09)));
+  return Math.round(Math.max(48, Math.min(96, Math.min(width, height) * 0.12)));
 }

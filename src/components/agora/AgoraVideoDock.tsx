@@ -33,7 +33,7 @@ function Tile({ tile }: { tile: DockTile }) {
   }, [tile.track]);
 
   return (
-    <div className="ag-video-tile" title={tile.username}>
+    <div className="ag-video-tile" data-voice={tile.source === "screen" ? undefined : tile.identity} title={tile.username}>
       <div ref={hostRef} className="ag-video-host" />
       <span
         className="ag-video-name"

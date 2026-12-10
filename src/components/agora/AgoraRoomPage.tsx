@@ -30,9 +30,12 @@ import AgoraAssistant from "@/components/AgoraAssistant";
 import { AGORA_AI } from "@/lib/features";
 import AgoraVideoDock from "@/components/agora/AgoraVideoDock";
 import AgoraStage from "@/components/agora/AgoraStage";
-import ReactionOverlay from "@/components/agora/ReactionOverlay";
+import CrowdVoices from "@/components/agora/CrowdVoices";
+import ReactionPicker from "@/components/agora/ReactionPicker";
+import type { CrowdProbe } from "@/components/agora/crowdTalk";
 import { useAgoraCall, tileKey } from "@/components/agora/useAgoraCall";
 import { useRecorderSpeech } from "@/components/agora/useRecorderSpeech";
+import { useVoiceOutlines } from "@/components/agora/useVoiceOutlines";
 import { CallGallery, CallMultiSpeaker, type LayoutTile } from "@/components/agora/CallLayouts";
 import HostControls from "@/components/agora/HostControls";
 import { HlsBroadcastSurface, turnSoundOn, useBroadcastSound } from "@/components/agora/HlsPlayer";
@@ -1060,6 +1063,9 @@ function AgoraRoom({ roomId }: { roomId: string }) {
     };
   }, [broadcast]);
   useRecorderSpeech({ roomId, pass: recorderPass, connected: call.connected, speaking: call.speakingIds });
+  /* The ring around whoever is talking follows their voice. Not while
+     LiveKit's recorder films: a recording draws no rings (agora.css). */
+  useVoiceOutlines(call.liveRoom, call.connected && (!broadcast || ownStream));
   /* Filming begins on a log line (LiveKit's contract for a page it
      films), so the line waits until the stage is what is on screen: the
      room loaded, the call up, no loading screen left over it, and the
@@ -1080,6 +1086,10 @@ function AgoraRoom({ roomId }: { roomId: string }) {
     );
   }, [readyToFilm, videoWaiting]);
   const [reactOpen, setReactOpen] = useState(false);
+  useEscapeClose(reactOpen, () => setReactOpen(false));
+  /* Where each person in the bowl is drawn: the scene fills it in, and
+     what is drawn over them reads it (CrowdVoices). */
+  const [crowdProbe] = useState<CrowdProbe>(() => ({ locate: null, moving: null }));
 
   /* ── Stage composition ─────────────────────────────────────────────
      Debaters keep their PRO/CON panels. Everyone else on stage (hosts,
@@ -1668,10 +1678,17 @@ function AgoraRoom({ roomId }: { roomId: string }) {
      listening without an account, who hold no seat and are known only to
      the call. (viewer_count is everyone who has been in the room while it
      was live, the host and the speakers among them, so on its own a host
-     read as their own audience; it still sizes the amphitheatre's crowd.) */
+     read as their own audience.) */
   const audienceCount = room
     ? participants.filter((p) => !p.left_at && deriveStageRole(p, room) === "audience" && p.user_id !== room.mic_user_id).length + call.guests
     : 0;
+  /* Who is in the seats now: the amphitheatre's crowd. The same people,
+     less whoever has stepped out of a seat (a raised hand waits in the
+     aisle, the mic holder stands at the medallion). viewer_count sized
+     the crowd until 2026-12-10, which sat the host, every speaker and
+     everyone who had since left down in the audience as extra figures
+     (Jordan: "counting people in the audience who are also speakers"). */
+  const seatedCount = audience.length + call.guests;
 
   /* ── Minimized: the call carries on while you browse ─────────────
      Another page showing (CallSlot keeps this room mounted through
@@ -2435,7 +2452,8 @@ function AgoraRoom({ roomId }: { roomId: string }) {
           conSpeakers={view === "speaker" && layout !== "stage" ? [] : conSpeakers}
           stageStrip={view === "speaker" && layout !== "stage" ? [] : paneStrip}
           audience={audience}
-          viewerCount={room.viewer_count ?? 0}
+          viewerCount={seatedCount}
+          probe={crowdProbe}
           view={view}
           onSwitchView={() => setView((v) => (v === "audience" ? "speaker" : "audience"))}
           onViewSettled={() => setViewSettled(true)}
@@ -2613,7 +2631,10 @@ function AgoraRoom({ roomId }: { roomId: string }) {
         {!hlsAudience && (layout === "stage" || view === "audience") && (
           <AgoraVideoDock tiles={dockTiles} />
         )}
-        <ReactionOverlay reactions={call.reactions} />
+        {/* What the room says, over it: an emoji out of whoever sent it
+            and a chat line over whoever wrote it. The recording keeps
+            the emoji and leaves the chat out, as it always has. */}
+        <CrowdVoices bus={call.voices} probe={crowdProbe} lines={!broadcast} />
 
         {/* ── Above the controls, one column: a prompt (closing the stage,
               a community note, an invitation to the stage, the browser's
@@ -2992,22 +3013,7 @@ function AgoraRoom({ roomId }: { roomId: string }) {
 
           {/* ── React ── */}
           <div className="ag-react-wrap">
-            {reactOpen && (
-              <div className="ag-react-picker">
-                {["👏", "❤️", "😂", "🔥", "👍", "🤯"].map((e) => (
-                  <button
-                    key={e}
-                    className="ag-react-emoji"
-                    onClick={() => {
-                      call.sendReaction(e);
-                      setReactOpen(false);
-                    }}
-                  >
-                    {e}
-                  </button>
-                ))}
-              </div>
-            )}
+            {reactOpen && <ReactionPicker onPick={call.sendReaction} onClose={() => setReactOpen(false)} />}
             <button
               className={`ag-ctl ${reactOpen ? "ag-ctl--reacting" : ""}`}
               title={call.connected || hlsAudience ? "Send a reaction" : "Connecting…"}
@@ -3188,6 +3194,7 @@ function AgoraRoom({ roomId }: { roomId: string }) {
         <AgoraSidebar
           roomId={roomId}
           currentUser={currentUser}
+          onMessage={(m) => call.voices.say(m.userId, m.name, m.text, m.userId === currentUser?.id)}
           collapsed={railCollapsed}
           onToggleCollapsed={() => {
             if (isPhoneViewport()) setChatOpen(false);

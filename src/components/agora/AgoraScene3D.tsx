@@ -23,6 +23,8 @@ import {
 } from "./queueLayout";
 import { GROUND, LANTERN_ANGLES, SCREEN, SKY, STAGE_LIGHT, STARS, STONE } from "./sceneTokens";
 import { softwareWebGL } from "@/lib/stageQuality";
+import type { CrowdProbe, Spot } from "./crowdTalk";
+import { isGuest } from "./roomPresence";
 
 export interface SeatedPerson {
   id: string;
@@ -35,7 +37,12 @@ export type AgoraView = "audience" | "speaker";
 interface Props {
   roomId: string;
   audience: SeatedPerson[];
+  /** How many are in the seats now: `audience`, and those listening
+      without an account, who are drawn as figures with no face. */
   viewerCount: number;
+  /** Filled in while the scene is up: answers where a person is drawn,
+      for what is drawn over them (CrowdVoices: emoji, chat lines). */
+  probe?: CrowdProbe;
   view: AgoraView;
   /** Egress compositor (software WebGL, no GPU): start at the quality
       floor — 1x buffer, no shadows, no MSAA — instead of discovering it
@@ -1486,6 +1493,7 @@ export default function AgoraScene3D({
   onViewSettled,
   background = false,
   moving = false,
+  probe,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   /* The view lives in a ref so switching cameras never rebuilds the
@@ -1616,6 +1624,11 @@ export default function AgoraScene3D({
   const backgroundRef = useRef(background);
   const movingRef = useRef(moving);
   const viewerCountRef = useRef(viewerCount);
+  /* Who sits where, as the crowd was last built: members by id, and the
+     figures with no name (people listening without an account). */
+  const seatOfRef = useRef<Map<string, Seat3D>>(new Map());
+  const namelessSeatsRef = useRef<Seat3D[]>([]);
+  const probeRef = useRef(probe);
   /* The render loop and the effects read the latest props through these
      refs. They are written after every commit — before any effect or
      frame runs — never during render. */
@@ -1629,6 +1642,7 @@ export default function AgoraScene3D({
     backgroundRef.current = background;
     movingRef.current = moving;
     viewerCountRef.current = viewerCount;
+    probeRef.current = probe;
   });
 
   useEffect(() => {
@@ -1835,6 +1849,49 @@ export default function AgoraScene3D({
        so it moves at the same speed on a 60Hz laptop, a 120Hz display, or
        through a dropped-frame stutter — the fixed 0.045/frame lerp it
        replaces ran twice as fast at 120Hz and jerked when frames dropped. */
+    /* Where a person is drawn, for what is drawn over them: the top of
+       their head in the picture as it was last drawn. Someone waiting in
+       the aisle is where they stand; a member is in their seat; someone
+       with no account is given one of the nameless figures, the same
+       one each time. Nobody else (a host or speaker is on the stage,
+       not in the bowl), and nobody behind the camera or off the
+       picture. */
+    const headAt = new THREE.Vector3();
+    const feetAt = new THREE.Vector3();
+    /* On its way between the two vantages (the same half a unit that
+       counts as having arrived, below). */
+    const onTheMove = () => camPos.distanceToSquared(CAMS[viewRef.current].pos) > 0.25;
+    const locate = (id: string, out: Spot): boolean => {
+      /* Only the bowl at rest: see CrowdProbe. Nor while the scene is a
+         backdrop behind a gallery of windows or the call's small card. */
+      if (viewRef.current !== "audience" || backgroundRef.current || onTheMove()) return false;
+      const standing = queueMembersRef.current.get(id);
+      if (standing) {
+        feetAt.copy(standing.position);
+        headAt.copy(standing.position);
+        headAt.y += 1.54;
+      } else {
+        const nameless = namelessSeatsRef.current;
+        const seat = seatOfRef.current.get(id) ?? (nameless.length && isGuest(id) ? nameless[hashString(id) % nameless.length] : undefined);
+        if (!seat) return false;
+        // The figure sits on the cushion's top; its head ends 1.4 above that.
+        feetAt.set(seat.x, seat.y + 0.32 * seat.scale, seat.z);
+        headAt.set(seat.x, seat.y + (0.32 + 1.4) * seat.scale, seat.z);
+      }
+      headAt.project(camera);
+      if (headAt.z < -1 || headAt.z > 1 || Math.abs(headAt.x) > 1 || Math.abs(headAt.y) > 1) return false;
+      feetAt.project(camera);
+      out.x = headAt.x * 0.5 + 0.5;
+      out.y = 0.5 - headAt.y * 0.5;
+      out.size = Math.abs(headAt.y - feetAt.y) * 0.5;
+      return true;
+    };
+    const probed = probeRef.current;
+    if (probed) {
+      probed.locate = locate;
+      probed.moving = onTheMove;
+    }
+
     let raf = 0;
     const t0 = performance.now();
     let lastFrame = t0;
@@ -2055,6 +2112,7 @@ export default function AgoraScene3D({
     /* ── Teardown ── */
     return () => {
       cancelAnimationFrame(raf);
+      if (probed?.locate === locate) probed.locate = probed.moving = null;
       observer.disconnect();
       queueGroupRef.current = null;
       queueMembersRef.current.clear();
@@ -2111,16 +2169,24 @@ export default function AgoraScene3D({
       return undefined;
     };
     const occupancy = new Map<number, SeatedPerson | number>();
+    const seatOf = new Map<string, Seat3D>();
+    const namelessSeats: Seat3D[] = [];
     people.forEach((person, i) => {
       const idx = take(i % 2 === 0 ? "pro" : "con");
-      if (idx !== undefined) occupancy.set(idx, person);
+      if (idx !== undefined) {
+        occupancy.set(idx, person);
+        seatOf.set(person.id, seats[idx]);
+      }
     });
     const remaining = Math.max(0, count - people.length);
     for (let i = 0; i < remaining; i++) {
       const idx = take(i % 2 === 0 ? "pro" : "con");
       if (idx === undefined) break;
       occupancy.set(idx, i);
+      namelessSeats.push(seats[idx]);
     }
+    seatOfRef.current = seatOf;
+    namelessSeatsRef.current = namelessSeats;
 
     crowdTickRef.current = buildChairsAndCrowd(crowd, seats, occupancy, figureTimeRef.current, crowdPrevRef.current);
     crowdPrevRef.current = { seats, layout };

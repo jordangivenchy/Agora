@@ -56,8 +56,8 @@ describe("people without a camera, beside the windows", () => {
   });
 
   it("sizes a face to the picture it sits in", () => {
-    expect(quietFaceSize(366, 500)).toBe(40);
-    expect(quietFaceSize(1126, 470)).toBe(42);
-    expect(quietFaceSize(993, 1340)).toBe(72);
+    expect(quietFaceSize(366, 500)).toBe(48);
+    expect(quietFaceSize(1126, 470)).toBe(56);
+    expect(quietFaceSize(993, 1340)).toBe(96);
   });
 });

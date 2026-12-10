@@ -465,21 +465,11 @@
   flex-shrink: 0;
 }
 
-/* `.ag-speaking-ring` stays: the discussion strip (StripChip) still uses
-   it to ring a talking avatar. The participant panels no longer do — a
-   speaking debater is shown by the halo around their 3D box instead.
-
-   Removed with the speaker panels: .ag-stage-panel(+--pro/--con/-head/
+/* Removed with the speaker panels: .ag-stage-panel(+--pro/--con/-head/
    -count), .ag-stage-avatars, .ag-stage-avatar(--empty), .ag-wave and its
-   ag-wave-bounce keyframes. All were SpeakerPanel-only. */
-
-.ag-speaking-ring {
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  border: 2px solid #34d399;
-  animation: ag-pulse 1.4s ease-in-out infinite;
-}
+   ag-wave-bounce keyframes. All were SpeakerPanel-only. And since
+   2026-12-10 .ag-speaking-ring: a talking avatar in the discussion strip
+   wears the ring of its voice (.ag-strip-avatar[data-talking]). */
 
 /* Center button: the speaker-view toggle */
 
@@ -1192,12 +1182,15 @@
 .ag-cast-pane--pro { --pane-rot: 9deg; }
 .ag-cast-pane--con { --pane-rot: -9deg; }
 
-.ag-cast-pane--speaking {
+/* Talking: the pane lifts and lights inside the ring of its voice
+   (.ag-lt[data-talking] has the how). */
+.ag-cast-pane[data-talking] {
   --pane-lift: -6px;
-  box-shadow: var(--ag-glass-drop-lit);
+  box-shadow: 0 0 0 calc(2px + var(--voice, 0) * 4px) var(--ag-voice), var(--ag-glass-drop-lit);
+  transition: transform 0.25s ease;
 }
 
-.ag-cast-pane--speaking::after {
+.ag-cast-pane[data-talking]::after {
   box-shadow: var(--ag-glass-rim-inset);
 }
 
@@ -1210,15 +1203,19 @@
 }
 
 /* The face in any window — a stage pane or thumb, a gallery or
-   multi-speaker window (CameraOffFace.tsx): a quarter of the window's
-   width, 64–132px, and never taller than about half a small window. */
+   multi-speaker window (CameraOffFace.tsx): a little over half the
+   window's height, so with the camera off the person still fills their
+   window the way their picture would. A third of the width at most (a
+   tall phone window), 280px at most (one person alone on a big screen).
+   Until 2026-12-10 it stopped at 132px, a third of a large window's
+   height (Jordan: "make people's profiles bigger in the call"). */
 .ag-pane-fill,
 .ag-lt-video--off { container-type: size; }
 .ag-pane-fill > .ag-pane-avatar,
-.ag-lt-video--off > .ag-pane-avatar { width: min(clamp(64px, 26cqw, 132px), 46cqh); }
+.ag-lt-video--off > .ag-pane-avatar { width: min(clamp(72px, 36cqw, 280px), 56cqh); }
 
 .ag-pane-avatar {
-  width: clamp(64px, 26%, 132px);
+  width: clamp(72px, 36%, 280px);
   flex-shrink: 0;
   aspect-ratio: 1;
   border-radius: 50%;
@@ -1252,7 +1249,7 @@
 /* Unclaimed side — same dashed ring and "?" the rail's open-seat chip
    uses, same as the old empty panel. */
 .ag-pane-empty {
-  width: clamp(64px, 26%, 132px);
+  width: clamp(72px, 36%, 280px);
   aspect-ratio: 1;
   border-radius: 50%;
   border: 3px dashed rgba(255, 255, 255, 0.28);
@@ -1354,7 +1351,7 @@
    way "this is clickable" already did. */
 .ag-cast-thumb:hover,
 .ag-cast-thumb:focus-visible,
-.ag-cast-thumb--speaking {
+.ag-cast-thumb[data-talking] {
   box-shadow: var(--ag-glass-drop-lit);
   transform: translateY(-3px);
   outline: none;
@@ -1362,8 +1359,16 @@
 
 .ag-cast-thumb:hover::after,
 .ag-cast-thumb:focus-visible::after,
-.ag-cast-thumb--speaking::after {
+.ag-cast-thumb[data-talking]::after {
   box-shadow: var(--ag-glass-rim-inset);
+}
+
+/* …inside the ring of its voice, hovered or not. */
+.ag-cast-thumb[data-talking],
+.ag-cast-thumb[data-talking]:hover,
+.ag-cast-thumb[data-talking]:focus-visible {
+  box-shadow: 0 0 0 calc(2px + var(--voice, 0) * 3px) var(--ag-voice), var(--ag-glass-drop-lit);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ag-cast-thumb:active { transform: translateY(-1px) scale(0.985); }
@@ -1788,13 +1793,13 @@
 
 .ag-strip-avatar {
   position: relative;
-  width: 42px;
-  height: 42px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
+  font-size: 21px;
   font-weight: 700;
   color: #fff;
   border: 2px solid rgba(255, 255, 255, 0.25);
@@ -1803,6 +1808,13 @@
 /* Role rings: gold for host, silver outline for co-host */
 .ag-strip-chip.role-host .ag-strip-avatar { border-color: #e2b96b; box-shadow: 0 0 10px rgba(226, 185, 107, 0.35); }
 .ag-strip-chip.role-cohost .ag-strip-avatar { border-color: #b9c2d0; }
+/* Talking: the ring of their voice (.ag-lt[data-talking]), whatever
+   their role's own ring. On the avatar itself: it clips what is inside
+   it, which is where the old pulsing ring sat, unseen. */
+.ag-strip-chip .ag-strip-avatar[data-talking] {
+  border-color: var(--ag-voice);
+  box-shadow: 0 0 0 calc(1px + var(--voice, 0) * 3px) var(--ag-voice);
+}
 
 .ag-crown {
   position: absolute;
@@ -1816,10 +1828,10 @@
 .ag-crown.cohost { color: #b9c2d0; }
 
 .ag-strip-name {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   color: #cfd3dc;
-  max-width: 64px;
+  max-width: 84px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2506,12 +2518,10 @@
   .ag-theater::after { height: clamp(150px, 30vh, 300px); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  /* The scene's own motion (camera breathe, star twinkle, warm-pool
-     flicker, and the speaking halo's breathing) is disabled in the render
-     loop; this covers what's left in the DOM. */
-  .ag-speaking-ring { animation: none; }
-}
+/* The scene's own motion (camera breathe, star twinkle, warm-pool
+   flicker, and the speaking halo's breathing) is disabled in the render
+   loop under prefers-reduced-motion; the voice ring holds one width
+   (.ag-lt[data-talking]). */
 
 /* ── Live call: reactions, emoji picker, video dock ─────────────── */
 
@@ -2604,29 +2614,97 @@
   font-size: 20px;
   cursor: pointer;
   transition: transform 0.12s, background 0.12s;
+  /* Held down to keep sending: no text selection, no long-press menu. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 }
+.ag-react-emoji:active { transform: scale(0.9); }
 .ag-react-emoji:hover { transform: scale(1.25); background: rgba(255, 255, 255, 0.1); }
 
-.ag-reactions {
+/* ── What the crowd says, over the room (CrowdVoices.tsx) ──
+   The emoji are drawn on the canvas: nothing to style. Until 2026-12-10
+   each was an element 30px tall that crossed half the screen from a
+   random place (.ag-reaction), and the tray closed after one. */
+.ag-voices {
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
   z-index: 15;
 }
-
-.ag-reaction {
+.ag-voices-canvas {
   position: absolute;
-  bottom: 18%;
-  font-size: 30px;
-  animation: agReactionFloat 3s ease-out forwards;
-  will-change: transform, opacity;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
+.ag-voices-lines { position: absolute; inset: 0; }
 
-@keyframes agReactionFloat {
-  0% { transform: translateY(0) scale(0.6); opacity: 0; }
-  12% { opacity: 1; transform: translateY(-6vh) scale(1.1); }
-  100% { transform: translateY(-52vh) scale(1); opacity: 0; }
+/* A line of chat over its writer. The anchor is the top of their head,
+   moved there every frame; the box stands above it on a short stem,
+   nudged sideways to stay in the picture (--say-shift) and up to clear
+   another line (--say-lift). Black with a hairline, like every other
+   surface; two lines of text at most. */
+.ag-say {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  will-change: transform;
+}
+.ag-say::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 2px;
+  width: 1px;
+  height: calc(9px + var(--say-lift, 0px));
+  background: rgba(255, 255, 255, 0.3);
+  transition: opacity 0.18s ease;
+}
+.ag-say-box {
+  position: absolute;
+  left: 0;
+  bottom: calc(11px + var(--say-lift, 0px));
+  transform: translateX(calc(-50% + var(--say-shift, 0px)));
+  width: max-content;
+  max-width: min(240px, 62vw);
+  padding: 6px 10px 7px;
+  border-radius: 12px;
+  background: #000;
+  border: var(--edge-strong);
+  color: #f5f5f0;
+  font-size: 12.5px;
+  line-height: 1.3;
+  animation: ag-say-in 0.16s ease-out;
+  transition: opacity 0.18s ease;
+}
+/* Two lines at most. On its own element: clamped on the padded box, the
+   top of a third line showed in the padding. */
+.ag-say-words {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.ag-say-name {
+  margin-right: 6px;
+  font-weight: 700;
+  color: #b9bdc7;
+}
+.ag-say.is-leaving .ag-say-box,
+.ag-say.is-leaving::after { opacity: 0; }
+@keyframes ag-say-in {
+  from { opacity: 0; translate: 0 5px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ag-say-box { animation: none; }
 }
 
 .ag-video-dock {
@@ -2647,6 +2725,11 @@
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: #0a0a10;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.ag-video-tile[data-talking] {
+  border-color: var(--ag-voice);
+  box-shadow: 0 0 0 calc(2px + var(--voice, 0) * 3px) var(--ag-voice), 0 10px 28px rgba(0, 0, 0, 0.45);
 }
 
 .ag-video-host video {
@@ -2765,10 +2848,23 @@
   transition: box-shadow 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
 }
 
-/* The gold ring: who is actually talking. */
-.ag-lt--speaking {
-  border-color: #e2b96b;
-  box-shadow: 0 0 0 2px #e2b96b, 0 10px 28px rgba(0, 0, 0, 0.45);
+/* The gold ring: who is talking, and how loudly. `data-talking` and
+   `--voice` (0..1) are written frame by frame from each microphone
+   (useVoiceOutlines), so the ring widens and narrows with the voice
+   itself. That loop is the animation: nothing here eases the ring while
+   it is up (an eased ring trails the voice), and it fades when it goes.
+   A solid line, never a glow. Everything that draws a person in a call
+   wears it: these windows, the stage's panes and thumbs, the round
+   faces, the audience dock, the discussion strip. */
+:root { --ag-voice: #e2b96b; }
+.ag-lt[data-talking] {
+  border-color: var(--ag-voice);
+  box-shadow: 0 0 0 calc(2px + var(--voice, 0) * 4px) var(--ag-voice), 0 10px 28px rgba(0, 0, 0, 0.45);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Still ringed while talking, at one width. */
+  [data-talking] { --voice: 0 !important; }
 }
 
 .ag-lt-video {
@@ -2910,7 +3006,7 @@
 }
 
 .ag-lt--more:hover { border-color: rgba(255, 255, 255, 0.3); }
-.ag-lt--more.ag-lt--speaking:hover { border-color: #e2b96b; }
+.ag-lt--more[data-talking]:hover { border-color: var(--ag-voice); }
 
 .ag-lt-more-faces { display: flex; align-items: center; }
 
@@ -2921,7 +3017,9 @@
   box-shadow: 0 0 0 3px #0a0a10;
 }
 
-.ag-lt-more-face.is-speaking { box-shadow: 0 0 0 2px #e2b96b, 0 0 0 4px #0a0a10; }
+.ag-lt-more-face[data-talking] {
+  box-shadow: 0 0 0 calc(2px + var(--voice, 0) * 2px) var(--ag-voice), 0 0 0 calc(4px + var(--voice, 0) * 2px) #0a0a10;
+}
 
 /* The faces behind "+N" and in its list: the windows' face (CameraOffFace)
    at a small size, on an opaque disc so overlapping faces don't show
@@ -2967,8 +3065,11 @@
 }
 button.ag-lgal-face { cursor: pointer; }
 button.ag-lgal-face:hover { box-shadow: 0 0 0 1px #4a4a56; }
-.ag-lgal-face.is-speaking,
-button.ag-lgal-face.is-speaking:hover { box-shadow: 0 0 0 2px #e2b96b; }
+.ag-lgal-face[data-talking],
+button.ag-lgal-face[data-talking]:hover {
+  box-shadow: 0 0 0 calc(2px + var(--voice, 0) * 3px) var(--ag-voice);
+  transition: none;
+}
 .ag-lgal-face .ag-pane-avatar { border-width: 2px; }
 .ag-lgal-face .ag-pane-initial { background: #1c1c22; }
 .ag-lgal-face-name {
@@ -3562,8 +3663,7 @@ button.ag-lgal-face.is-speaking:hover { box-shadow: 0 0 0 2px #e2b96b; }
    and then two rims meet in the middle of a vertical clip and read as a
    seam across someone's waist. Filmed, the panels are just picture, and
    they touch. */
-.ag-root--recording:not(.ag-root--own) .ag-lt,
-.ag-root--recording:not(.ag-root--own) .ag-lt--speaking {
+.ag-root--recording:not(.ag-root--own) .ag-lt {
   border: 0;
   border-radius: 0;
   box-shadow: none;

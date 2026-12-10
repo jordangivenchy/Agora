@@ -1,0 +1,243 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import CrowdVoices from "./CrowdVoices";
+import { VoiceBus, type CrowdProbe } from "./crowdTalk";
+
+/* What is drawn over the crowd, against a stand-in screen: a canvas that
+   counts what it is asked to draw, a picture 1000 by 600, a scene that
+   says where people sit, and a clock the test turns a frame at a time. */
+const SEATS: Record<string, { x: number; y: number }> = { ana: { x: 0.3, y: 0.5 }, ben: { x: 0.6, y: 0.4 }, cy: { x: 0.05, y: 0.5 } };
+for (let i = 0; i < 12; i++) SEATS[`p${i}`] = { x: 0.1 + i * 0.07, y: 0.3 + (i % 3) * 0.2 };
+
+let now = 0;
+let frames: Map<number, FrameRequestCallback>;
+let handle = 0;
+let drawn: number[];
+const run = (ms: number) => {
+  for (let at = 0; at < ms; at += 16) {
+    now += 16;
+    vi.advanceTimersByTime(16);
+    const due = [...frames.values()];
+    frames.clear();
+    drawn = [];
+    due.forEach((cb) => cb(now));
+  }
+};
+
+let host: HTMLDivElement;
+let root: Root;
+let bus: VoiceBus;
+let probe: CrowdProbe;
+/** The picture is on its way to the other vantage. */
+let swinging = false;
+const mount = (lines = true) => act(async () => root.render(createElement(CrowdVoices, { bus, probe, lines })));
+const lines = () => [...host.querySelectorAll<HTMLElement>(".ag-say:not(.is-leaving)")];
+const textOf = (el: Element) => el.querySelector(".ag-say-text")?.textContent;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers();
+  now = 5000;
+  frames = new Map();
+  handle = 0;
+  drawn = [];
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => { frames.set(++handle, cb); return handle; });
+  vi.stubGlobal("cancelAnimationFrame", (h: number) => { frames.delete(h); });
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(120);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(30);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => ({
+    setTransform() {}, clearRect() {}, fillText() {}, beginPath() {}, roundRect() {}, fill() {}, stroke() {}, arc() {},
+    drawImage(_s: unknown, _x: number, y: number) { drawn.push(y); },
+    globalAlpha: 1,
+  })) as unknown as HTMLCanvasElement["getContext"]);
+  bus = new VoiceBus();
+  swinging = false;
+  probe = {
+    moving: () => swinging,
+    locate: (id, out) => {
+      const seat = SEATS[id];
+      if (!seat || swinging) return false;
+      out.x = seat.x;
+      out.y = seat.y;
+      out.size = 0.03;
+      return true;
+    },
+  };
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe("emoji out of whoever sent them", () => {
+  it("rises from the sender's own figure, then is gone and the loop rests", async () => {
+    await mount();
+    expect(frames.size).toBe(0); // nothing up: nothing running
+    bus.react("ana", "🔥");
+    run(32);
+    expect(drawn).toHaveLength(1);
+    const start = drawn[0];
+    expect(start).toBeGreaterThan(0.5 * 600 - 60); // at their head (y 0.5 of 600)
+    expect(start).toBeLessThan(0.5 * 600);
+    run(800);
+    expect(drawn[0]).toBeLessThan(start - 20); // climbing
+    run(2000);
+    expect(drawn).toHaveLength(0);
+    expect(frames.size).toBe(0);
+  });
+
+  it("comes up from the bottom of the picture for someone with no place in it", async () => {
+    await mount();
+    bus.react("host-on-stage", "👏");
+    run(32);
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]).toBeGreaterThan(0.75 * 600);
+  });
+
+  it("draws a few for a burst of taps, and never more than the screen is given", async () => {
+    await mount();
+    bus.react("ana", "🔥", 8);
+    run(400);
+    expect(drawn).toHaveLength(3);
+    for (let i = 0; i < 3000; i++) bus.react(`p${i % 12}`, "😂", 8);
+    run(400);
+    expect(drawn.length).toBeLessThanOrEqual(240);
+    expect(drawn.length).toBeGreaterThan(200);
+  });
+
+  it("still draws them where no scene is up (a phone's flat stage)", async () => {
+    probe.locate = probe.moving = null;
+    await mount();
+    bus.react("ana", "❤️");
+    run(32);
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]).toBeGreaterThan(0.75 * 600);
+  });
+});
+
+describe("switching between the two views", () => {
+  it("lets go of what came out of a figure, and of every chat line, as the picture starts to move", async () => {
+    await mount();
+    bus.react("ana", "🔥", 3);
+    bus.react("host-on-stage", "👏"); // up from the bottom edge: not pinned to anyone
+    bus.say("ben", "Ben", "hello");
+    run(400);
+    expect(drawn).toHaveLength(4);
+    expect(lines()).toHaveLength(1);
+    const lineAt = lines()[0].style.transform;
+    swinging = true;
+    run(16);
+    expect(lines()).toHaveLength(0); // fading where it stood, not dragged along
+    expect(host.querySelector<HTMLElement>(".ag-say")?.style.transform).toBe(lineAt);
+    run(200);
+    expect(drawn).toHaveLength(1); // only the one from the bottom edge is left
+    expect(drawn[0]).toBeGreaterThan(0.5 * 600);
+  });
+
+  it("sends emoji up from the bottom, and no lines, until the bowl is back at rest", async () => {
+    await mount();
+    swinging = true;
+    bus.react("ana", "🔥");
+    bus.say("ana", "Ana", "hello");
+    run(32);
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]).toBeGreaterThan(0.75 * 600);
+    expect(lines()).toHaveLength(0);
+    swinging = false;
+    run(3000);
+    bus.react("ana", "🔥");
+    bus.say("ana", "Ana", "back");
+    run(32);
+    expect(drawn[0]).toBeLessThan(0.5 * 600);
+    expect(lines()).toHaveLength(1);
+  });
+});
+
+describe("a chat line over its writer", () => {
+  it("stands over the writer with their name, as text and never as markup", async () => {
+    await mount();
+    bus.say("ana", "Ana", `<img src=x onerror="alert(1)"> hi`);
+    run(32);
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0].querySelector(".ag-say-name")?.textContent).toBe("Ana");
+    expect(textOf(lines()[0])).toBe(`<img src=x onerror="alert(1)"> hi`);
+    expect(host.querySelector("img")).toBeNull();
+    expect(lines()[0].style.transform).toContain("300.0px, 300.0px");
+  });
+
+  it("is replaced by the writer's next line, and leaves once it has been read", async () => {
+    await mount();
+    bus.say("ana", "Ana", "first");
+    run(500);
+    bus.say("ana", "Ana", "second");
+    run(32);
+    expect(lines()).toHaveLength(1);
+    expect(textOf(lines()[0])).toBe("second");
+    run(4000);
+    expect(lines()).toHaveLength(0);
+    run(400);
+    expect(host.querySelector(".ag-say")).toBeNull();
+    expect(frames.size).toBe(0);
+  });
+
+  it("is left to the chat when the writer has no figure in the picture, or lines are off", async () => {
+    await mount();
+    bus.say("host-on-stage", "Host", "welcome");
+    run(32);
+    expect(lines()).toHaveLength(0);
+    await mount(false);
+    bus.say("ana", "Ana", "hello");
+    run(32);
+    expect(lines()).toHaveLength(0);
+  });
+
+  it("shows a few at once in a busy chat and marks the rest over their writers", async () => {
+    await mount();
+    for (let i = 0; i < 12; i++) bus.say(`p${i}`, `P${i}`, `line ${i}`);
+    run(32);
+    expect(lines()).toHaveLength(6);
+    expect(drawn).toHaveLength(6); // the other six: a mark each, no words
+  });
+
+  it("always shows your own line, in place of the oldest", async () => {
+    await mount();
+    for (let i = 0; i < 12; i++) bus.say(`p${i}`, `P${i}`, `line ${i}`);
+    bus.say("ana", "Ana", "mine", true);
+    run(32);
+    expect(lines()).toHaveLength(6);
+    expect(lines().some((l) => textOf(l) === "mine")).toBe(true);
+    expect(lines().some((l) => textOf(l) === "line 0")).toBe(false);
+  });
+
+  it("is kept inside the picture at its edge", async () => {
+    await mount();
+    bus.say("cy", "Cy", "at the left edge");
+    run(32);
+    // The writer is 50px in; half the 120px box would hang off, so it is moved right by 18.
+    expect(lines()[0].style.getPropertyValue("--say-shift")).toBe("18.0px");
+  });
+
+  it("goes when its writer leaves their seat", async () => {
+    await mount();
+    bus.say("ben", "Ben", "brb");
+    run(32);
+    expect(lines()).toHaveLength(1);
+    delete SEATS.ben;
+    run(32);
+    expect(lines()).toHaveLength(0);
+    SEATS.ben = { x: 0.6, y: 0.4 };
+  });
+});
