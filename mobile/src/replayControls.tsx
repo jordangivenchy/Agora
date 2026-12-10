@@ -61,6 +61,13 @@ const SKIP_S = 10;
 const DOUBLE_MS = 280;
 /* How long the count of a double-tap skip stays up after the last tap. */
 const JUMP_MS = 650;
+/* The least time a seek's target stays on the clock and the dot. */
+const LAND_MS = 1500;
+/* A stop to load shorter than this isn't said with a spinner (a skip
+   inside what has loaded stops the player for a blink too), and once it
+   is up the spinner stays through a blink the other way. */
+const SPIN_AFTER_MS = 250;
+const SPIN_KEEP_MS = 150;
 
 function clock(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "0:00";
@@ -171,26 +178,45 @@ export function ReplayControls({ player, viewRef, currentTime, range, onSeek, on
      does play or pause as it was (a seek stops the player while it
      loads). */
   const [landing, setLanding] = useState<{ at: number; playing: boolean } | null>(null);
+  /* It has shown its least time. It still stays while the player is
+     loading the place: a far jump in a long recording takes longer than
+     that, and the player's own time meanwhile is wherever the drag last
+     had it (the clock fell back to 28:40 on the way to 35:20). */
+  const [landDue, setLandDue] = useState(false);
   const landTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const land = (to: number, playing: boolean) => {
     setLanding({ at: to, playing });
+    setLandDue(false);
     if (landTimer.current) clearTimeout(landTimer.current);
-    landTimer.current = setTimeout(() => setLanding(null), 1500);
+    landTimer.current = setTimeout(() => setLandDue(true), LAND_MS);
   };
   useEffect(() => {
-    if (landing && isPlaying === landing.playing && Math.abs(currentTime - landing.at) < 1.5) setLanding(null);
-  }, [landing, currentTime, isPlaying]);
+    if (!landing) return;
+    if (isPlaying === landing.playing && Math.abs(currentTime - landing.at) < 1.5) setLanding(null);
+    else if (landDue && status !== "loading") setLanding(null);
+  }, [landing, landDue, status, currentTime, isPlaying]);
   /* Read from the bar itself: its line and dot take no touches, so the
      finger's place is never measured from the dot under it (which threw
      a drag that began on the dot back to the start). */
   const at = (e: GestureResponderEvent) => from + Math.max(0, Math.min(1, e.nativeEvent.locationX / barW)) * span;
   const [playingBefore, setPlayingBefore] = useState(false);
   const shownTime = scrub ?? landing?.at ?? currentTime;
-  const showsPlaying = scrub !== null ? playingBefore : landing ? landing.playing : isPlaying;
   /* Stopped because more of the recording has to load (a seek, a slow
      connection), not because it was paused: the middle button says so
      with a spinner, where it used to offer Play. */
-  const waiting = status === "loading" && !isPlaying && scrub === null;
+  const stalled = status === "loading" && !isPlaying && scrub === null;
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (stalled === waiting) return;
+    const t = setTimeout(() => setWaiting(stalled), stalled ? SPIN_AFTER_MS : SPIN_KEEP_MS);
+    return () => clearTimeout(t);
+  }, [stalled, waiting]);
+  /* Until the spinner is up the button keeps the face it had: the player
+     says "not playing" from the moment it stops to load. */
+  const playingNow = scrub !== null ? playingBefore : landing ? landing.playing : isPlaying;
+  const [playingWas, setPlayingWas] = useState(playingNow);
+  useEffect(() => { if (!stalled) setPlayingWas(playingNow); }, [stalled, playingNow]);
+  const showsPlaying = stalled && !landing ? playingWas : playingNow;
   const pct = span > 0 ? Math.max(0, Math.min(1, (shownTime - from) / span)) : 0;
 
   /* A skip, kept inside what plays. Untrimmed, it is the player's own

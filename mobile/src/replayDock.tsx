@@ -66,6 +66,9 @@ interface Opening {
   /** Where it starts, video seconds, and whether that takes a seek. */
   from: number;
   seek: boolean;
+  /** The place last asked of the player, and whether a start short of it was put right. */
+  asked: number | null;
+  checked: boolean;
   /** Waiting for `begin`. */
   hold: boolean;
   /** The player has it; then, it can play. */
@@ -139,6 +142,17 @@ export function ReplayDockProvider({ children }: { children: ReactNode }) {
     });
   }, [player]);
 
+  /* The player is asked for an opening's place once. Asking again for the
+     same place while that seek is loading starts the load over: a trimmed
+     recording, asked in turn by the load, the ready check, the trim
+     keeper below and `begin`, sat under its picture for up to four
+     seconds. */
+  const seek = useCallback((o: Opening) => {
+    if (!o.seek || o.asked === o.from) return;
+    o.asked = o.from;
+    player.currentTime = o.from;
+  }, [player]);
+
   const claim = useCallback((item: DockItem, at?: number, opts?: { hold?: boolean }) => {
     const cur = nowRef.current;
     if (cur?.id === item.id) {
@@ -149,7 +163,7 @@ export function ReplayDockProvider({ children }: { children: ReactNode }) {
       const o = opening.current;
       if (trimmed && o && o.id === item.id && !startedRef.current) {
         const kept = playWindow(item.range, 0).start;
-        if (kept > o.from) { o.from = kept; o.seek = true; if (o.loaded) player.currentTime = kept; }
+        if (kept > o.from) { o.from = kept; o.seek = true; if (o.loaded) seek(o); }
       }
       return;
     }
@@ -158,7 +172,7 @@ export function ReplayDockProvider({ children }: { children: ReactNode }) {
     /* A trimmed recording opens where the part kept starts, and `at` counts only inside it. */
     const win = playWindow(item.range, 0);
     const from = at !== undefined && at > win.start && (win.end === null || at < win.end) ? at : win.start;
-    const o: Opening = { id: item.id, from, seek: from > 1 || (from > 0 && from === win.start), hold: !!opts?.hold, loaded: false, ready: false };
+    const o: Opening = { id: item.id, from, seek: from > 1 || (from > 0 && from === win.start), asked: null, checked: false, hold: !!opts?.hold, loaded: false, ready: false };
     opening.current = o;
     /* Held: what was playing stops now, not when the new one has loaded. */
     if (o.hold) player.pause();
@@ -166,16 +180,15 @@ export function ReplayDockProvider({ children }: { children: ReactNode }) {
       if (opening.current !== o || nowRef.current?.id !== item.id) return;
       o.loaded = true;
       /* Asked for at once, so it loads there and not at the start first. */
-      if (o.seek) player.currentTime = o.from;
+      seek(o);
       whenReady(item.id, () => {
         if (opening.current !== o) return;
         o.ready = true;
-        if (o.seek && Math.abs(player.currentTime - o.from) > 1) player.currentTime = o.from;
         if (!o.hold) player.play();
         look.current();
       });
     }, () => undefined);
-  }, [player, set, setStarted, whenReady]);
+  }, [player, set, setStarted, whenReady, seek]);
 
   const begin = useCallback((id: string, at?: number) => {
     const o = opening.current;
@@ -189,10 +202,10 @@ export function ReplayDockProvider({ children }: { children: ReactNode }) {
     if (at !== undefined && at > o.from) { o.from = at; o.seek = true; }
     /* Still loading: it goes there and plays as it arrives (claim). */
     if (!o.loaded) return;
-    if (o.seek && Math.abs(player.currentTime - o.from) > 0.5) player.currentTime = o.from;
+    seek(o);
     if (o.ready) player.play();
     look.current();
-  }, [player, whenReady]);
+  }, [player, whenReady, seek]);
 
   /* Started: the player says it is playing the room it has. A stale
      "playing" from the room before can't count, since nothing does until
@@ -205,7 +218,13 @@ export function ReplayDockProvider({ children }: { children: ReactNode }) {
       if (wait) { clearTimeout(wait); wait = null; }
       const o = opening.current;
       if (!o || !o.loaded || startedRef.current || nowRef.current?.id !== o.id) return;
-      if (player.playing) { setStarted(true); return; }
+      if (player.playing) {
+        /* Playing, but short of its place (a seek the player dropped): put
+           right once, and the picture stays on until it plays there. */
+        if (o.seek && !o.checked && player.currentTime < o.from - 1.5) { o.checked = true; player.currentTime = o.from; return; }
+        setStarted(true);
+        return;
+      }
       if (o.hold || !o.ready || player.status !== "readyToPlay") return;
       wait = setTimeout(() => {
         wait = null;
@@ -249,7 +268,8 @@ export function ReplayDockProvider({ children }: { children: ReactNode }) {
     };
     const onTime = player.addListener("timeUpdate", ({ currentTime: t }) => {
       if (!mine()) return;
-      if (t < rStart - 0.25) { player.currentTime = rStart; return; }
+      /* Before it has started, its place is the opening's to ask for (`seek`). */
+      if (t < rStart - 0.25) { if (startedRef.current) player.currentTime = rStart; return; }
       if (rEnd === null) return;
       if (restartUntil) {
         if (t < rEnd - 0.5 || Date.now() > restartUntil) restartUntil = 0;
