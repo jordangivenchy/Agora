@@ -11,6 +11,8 @@
      ensure_debate_discussion(p_room)   — lazily creates the discussion post */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { preconnect } from "react-dom";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import { replayPath, roomPath, userPath } from "@/lib/urls";
@@ -25,7 +27,7 @@ import RecordingPostScreen from "./RecordingPostScreen";
 import { keptLength, readTrim, trimRange } from "@/lib/recordingTrim";
 import "./debate-replay.css";
 import { sessionUser } from "@/lib/session";
-import { navigateTo } from "@/lib/progress";
+import { navigateTo, progressOnClick } from "@/lib/progress";
 import { BODY_MIN, cleanTextError } from "@/lib/cleanText";
 import { fmtAgo, fmtViews, replayLength } from "@/lib/duration";
 import VerifiedMark from "@/components/VerifiedMark";
@@ -35,6 +37,7 @@ import RichEditor from "@/components/community/RichEditor";
 import RichText from "@/components/community/RichText";
 import { FACT_CHECK_SELECT, VERDICT_COLOR, VERDICT_LABEL, currentCheck, readFactChecks, type FactCheck } from "@/lib/factCheck/verdicts";
 import { firstSpeechAt } from "@/lib/recordingStart";
+import { timelineText } from "@/lib/recordingTimeline";
 import { EXPIRY_NOTE, deletedNote, expiryLabel } from "@/lib/recordingExpiry";
 import { FACT_CHECK_NOTE, FactCheckItem, FactCheckOverlay, InlineCheck, MarkedLine } from "./FactChecks";
 import { checksByLine } from "@/lib/factCheck/inline";
@@ -174,6 +177,43 @@ function highlight(text: string, q: string) {
 
 type Client = ReturnType<typeof createClient>;
 
+/* The page's first read: the recording, its transcript (the live lines
+   and the full one), its views and description, and what was checked. */
+function readReplay(supabase: Client, roomId: string) {
+  return Promise.all([
+    supabase.rpc("get_debate_replay", { p_room: roomId }),
+    supabase.rpc("get_debate_transcript", { p_room: roomId, p_limit: 2000 }),
+    supabase.from("replay_transcripts").select("status, lines").eq("room_id", roomId).maybeSingle(),
+    supabase.from("debate_rooms").select("replay_views, framing").eq("id", roomId).maybeSingle(),
+    /* Only checked claims are readable (RLS); none before the table exists. */
+    supabase.from("recording_fact_checks").select(FACT_CHECK_SELECT).eq("room_id", roomId).order("offset_seconds", { ascending: true }).limit(200),
+  ]);
+}
+
+/* That read, begun before the page is up. Pressing a recording's card
+   shows the route's loading state at once (replays/[id]/loading.tsx),
+   but React then holds the page itself back for about a third of a
+   second, so a stand-in never flashes by. The loading state starts the
+   read (and the playlist's) the moment it appears, and the page picks
+   the same one up when it mounts, with most of the wait already spent. */
+const earlyReads = new Map<string, { at: number; read: ReturnType<typeof readReplay> }>();
+const EARLY_READ_MS = 10_000;
+
+export function startReplayRead(roomId: string): void {
+  const had = earlyReads.get(roomId);
+  if (had && Date.now() - had.at < EARLY_READ_MS) return;
+  const read = readReplay(createClient(), roomId);
+  read.catch(() => { /* the page's own read reports it */ });
+  earlyReads.set(roomId, { at: Date.now(), read });
+  void timelineText(roomId);
+}
+
+function takeReplayRead(supabase: Client, roomId: string): ReturnType<typeof readReplay> {
+  const early = earlyReads.get(roomId);
+  earlyReads.delete(roomId);
+  return early && Date.now() - early.at < EARLY_READ_MS ? early.read : readReplay(supabase, roomId);
+}
+
 async function loadFallback(supabase: Client, roomId: string): Promise<{ room: ReplayRoom | null; lines: Line[] }> {
   const { data: row } = await supabase.from("debate_rooms").select("*").eq("id", roomId).maybeSingle();
   if (!row) return { room: null, lines: [] };
@@ -284,11 +324,25 @@ function MoreSkeleton() {
   );
 }
 
+/** What the card that was clicked already had (lib/urls knownRecording):
+    shown at once, while the page's own data is on its way. */
+export interface ReplayPreview {
+  title?: string | null;
+  poster?: string | null;
+}
+
+/* Where the videos are kept, remembered on this browser from the last
+   recording opened, so the next one can open a connection there as the
+   page opens and not when the player finally asks for the video. */
+const RECORDINGS_ORIGIN_KEY = "agora:recordings-origin";
+
 /* The replay page's own shape, painted instantly while the recording and
    transcript load — replaces the old centered spinner so there's no
    blocking "loading" screen. Shared by the /replays route (prefix
-   resolution) and DebateReplay's own initial load. */
-export function ReplaySkeleton() {
+   resolution) and DebateReplay's own initial load. Opened from a card,
+   it starts as YouTube's does: the card's picture in the player's place
+   with a spinner over it, and the title under it (Jordan, 2026-12-09). */
+export function ReplaySkeleton({ title, poster }: ReplayPreview = {}) {
   const theater = useSyncExternalStore(subscribeTheater, readTheater, () => false);
   return (
     <div className={`dr-root${theater ? " is-theater" : ""}`}>
@@ -298,10 +352,20 @@ export function ReplaySkeleton() {
             fills in. */}
         <div className="dr-watch">
           <div className="dr-stage">
-            <div className="dr-skel-player dr-skel-block" />
+            {poster ? (
+              <div className="dr-player">
+                <div className="rp-cover" aria-hidden>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={poster} alt="" />
+                </div>
+                <span className="rp-spinner" role="status" aria-label="Loading" />
+              </div>
+            ) : (
+              <div className="dr-skel-player dr-skel-block" />
+            )}
           </div>
           <div className="dr-head dr-skel-head">
-            <div className="dr-skel-line dr-skel-motion" />
+            {title ? <h1 className="dr-motion">{title}</h1> : <div className="dr-skel-line dr-skel-motion" />}
             <div className="dr-skel-line dr-skel-metaline" />
             <div className="dr-skel-people">
               <div className="dr-skel-line dr-skel-chip" />
@@ -324,10 +388,18 @@ export function ReplaySkeleton() {
 export default function DebateReplay({
   roomId,
   initialRoom,
+  preview,
+  eager = false,
 }: {
   roomId: string;
   /** Optional: pass the already-loaded room row to skip the header flash. */
   initialRoom?: { motion: string; topic_key: string; ended_at: string | null } | null;
+  /** What the card this was opened from already had. */
+  preview?: ReplayPreview | null;
+  /** A recording's own page (/replays/…): ask for its playlist as the
+      page opens. Not where this shows an ended room that may never have
+      been recorded (/agora/…), which would be asking for nothing. */
+  eager?: boolean;
 }) {
   const router = useRouter();
   const [supabase] = useState(() => createClient());
@@ -368,21 +440,17 @@ export default function DebateReplay({
 
   const load = useCallback(async () => {
     try {
-      supabase.auth
-        .getUser()
+      /* Who is watching, from the session the browser already holds
+         (lib/session). auth.getUser() asks the auth server, and supabase-js
+         makes every other request wait behind that one: a quarter of a
+         second with nothing else moving, each time a recording opened. */
+      sessionUser(supabase)
         .then(({ data }) => {
           setSignedIn(!!data.user);
           setViewerId(data.user?.id ?? null);
         })
         .catch(() => setSignedIn(false));
-      const [{ data: replay, error: rErr }, { data: tx }, { data: polishedRow }, { data: viewsRow }, { data: checkRows }] = await Promise.all([
-        supabase.rpc("get_debate_replay", { p_room: roomId }),
-        supabase.rpc("get_debate_transcript", { p_room: roomId, p_limit: 2000 }),
-        supabase.from("replay_transcripts").select("status, lines").eq("room_id", roomId).maybeSingle(),
-        supabase.from("debate_rooms").select("replay_views, framing").eq("id", roomId).maybeSingle(),
-        /* Only checked claims are readable (RLS); none before the table exists. */
-        supabase.from("recording_fact_checks").select(FACT_CHECK_SELECT).eq("room_id", roomId).order("offset_seconds", { ascending: true }).limit(200),
-      ]);
+      const [{ data: replay, error: rErr }, { data: tx }, { data: polishedRow }, { data: viewsRow }, { data: checkRows }] = await takeReplayRead(supabase, roomId);
       setChecks(readFactChecks(checkRows));
       const roomRow = viewsRow as { replay_views?: number | null; framing?: { about?: string | null } | null } | null;
       const views = roomRow?.replay_views;
@@ -523,20 +591,39 @@ export default function DebateReplay({
      printed timestamp. The playlist comes through our own origin: the
      bucket sends no CORS headers, so the browser can't read it there.
      No tags → offsets are video time. */
-  const [loadedTimeline, setLoadedTimeline] = useState<{ url: string; spans: TimelineSpan[] } | null>(null);
+  /* `spans` is null when the playlist couldn't be read: an answer too. */
+  const [loadedTimeline, setLoadedTimeline] = useState<{ url: string; spans: TimelineSpan[] | null } | null>(null);
   const startedAt = room?.recording_started_at ?? null;
+  /* As the page opens, alongside its own data and not after it: a
+     connection to where the videos are kept, and, on a recording's own
+     page, the playlist (lib/recordingTimeline). */
+  useEffect(() => {
+    if (eager) void timelineText(roomId);
+    try {
+      const origin = localStorage.getItem(RECORDINGS_ORIGIN_KEY);
+      if (origin) preconnect(origin);
+    } catch { /* private mode */ }
+  }, [eager, roomId]);
+  useEffect(() => {
+    if (!recordingUrl) return;
+    try { localStorage.setItem(RECORDINGS_ORIGIN_KEY, new URL(recordingUrl).origin); } catch { /* private mode */ }
+  }, [recordingUrl]);
   useEffect(() => {
     if (!recordingUrl || !startedAt) return;
     let alive = true;
-    fetch(`/api/recordings/${roomId}/timeline`)
-      .then((r) => (r.ok ? r.text() : null))
-      .then((txt) => {
-        if (alive && txt) setLoadedTimeline({ url: recordingUrl, spans: parseTimeline(txt) });
-      })
-      .catch(() => {});
+    void timelineText(roomId).then((txt) => {
+      if (alive) setLoadedTimeline({ url: recordingUrl, spans: txt ? parseTimeline(txt) : null });
+    });
     return () => { alive = false; };
   }, [recordingUrl, startedAt, roomId]);
-  const timeline = loadedTimeline?.url === recordingUrl ? loadedTimeline.spans : NO_SPANS;
+  const timelineIn = loadedTimeline?.url === recordingUrl;
+  const timeline = (timelineIn && loadedTimeline?.spans) || NO_SPANS;
+  /* Where the recording opens (openAt, below) isn't known until the
+     playlist is in: the player holds its start for it, so the video
+     never begins at 0:00 only to jump to the first words a moment later
+     (ReplayPlayer's startPending; it stops waiting after a couple of
+     seconds). */
+  const startPending = !!recordingUrl && !!startedAt && !timelineIn;
   const startedAtMs = startedAt ? Date.parse(startedAt) : NaN;
   /** A line's position in the VIDEO's own timeline. */
   const videoOffset = useCallback(
@@ -843,7 +930,7 @@ export default function DebateReplay({
   }, [selfId, topicKey, supabase]);
 
   if (!loaded) {
-    return <ReplaySkeleton />;
+    return <ReplaySkeleton {...preview} />;
   }
 
   if (!room) {
@@ -931,6 +1018,7 @@ export default function DebateReplay({
                     marks={marks}
                     range={range}
                     startAt={openAt}
+                    startPending={startPending}
                     autoPlay
                     overlay={
                       overlayCheck ? (
@@ -1293,7 +1381,7 @@ export default function DebateReplay({
                   {more.map((m) => {
                     const length = replayLength(m);
                     return (
-                      <a key={m.id} className="dr-more-card" href={replayPath(m)}>
+                      <Link key={m.id} className="dr-more-card" href={replayPath(m)} onClick={progressOnClick}>
                         <div className="dr-more-thumb">
                           {m.thumbnail_url || m.host?.avatar_url ? (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -1314,7 +1402,7 @@ export default function DebateReplay({
                           )}
                           <span>{fmtViews(m.replay_views)} · {fmtAgo(m.ended_at ?? m.started_at)}</span>
                         </div>
-                      </a>
+                      </Link>
                     );
                   })}
                 </div>

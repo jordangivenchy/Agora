@@ -33,7 +33,6 @@ import { useUserMenu } from "@/components/userMenuContext";
 import { sessionUser } from "@/lib/session";
 import { useRouter } from "next/navigation";
 import { navigateTo } from "@/lib/progress";
-import { goTo } from "@/lib/softNav";
 import { layoutFeed } from "@/lib/feedLayout";
 import { useMediaQuery } from "@/lib/media";
 import useScrollMemory from "@/lib/useScrollMemory";
@@ -468,7 +467,11 @@ export default function FeedPage({ open = true, onClose, initialFilter }: Props)
       <VideoCard
         key={it.item_id}
         href={replayPath(r)}
-        onOpen={() => goTo(replayPath(r))}
+        /* In place, as a post opens (navigateTo): this was goTo, which
+           with no call on reloads the whole site first, so every
+           recording opened from the feed began with a fresh page load
+           (Jordan, 2026-12-09: "a massive delay… it takes forever"). */
+        onOpen={() => navigateTo(router, replayPath({ ...r, thumbnail_url: r.thumbnail_url ?? r.host?.avatar_url }))}
         title={r.motion}
         thumbnail={r.thumbnail_url}
         face={r.host?.avatar_url}

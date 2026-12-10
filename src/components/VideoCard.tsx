@@ -5,7 +5,8 @@
    whole, nothing laid over it but its length — or, for a room on now, a
    LIVE mark). The card is the /replays page's (rp-* in globals.css). */
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import VerifiedMark from "@/components/VerifiedMark";
 import "./video-card.css";
 
@@ -28,9 +29,20 @@ export interface VideoCardProps {
 }
 
 export default function VideoCard({ href, onOpen, title, thumbnail, face, corner, badge, host, community, meta }: VideoCardProps) {
+  /* The page behind the card is fetched ahead once the pointer, a finger
+     or the keyboard is on it, so opening it has nothing to wait for
+     (Jordan, 2026-12-09: a recording should open as a YouTube video
+     does). Not for every card on screen: only the one about to be
+     pressed (Next's own hover-triggered pattern: false until then). */
+  const [intent, setIntent] = useState(false);
+  const want = () => setIntent(true);
   return (
-    <a
+    <Link
       href={href}
+      prefetch={intent ? null : false}
+      onPointerEnter={want}
+      onTouchStart={want}
+      onFocus={want}
       onClick={onOpen ? (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); onOpen(); } : undefined}
       className="rp-card-link vc-card"
     >
@@ -60,6 +72,6 @@ export default function VideoCard({ href, onOpen, title, thumbnail, face, corner
         )}
         <span>{meta}</span>
       </span>
-    </a>
+    </Link>
   );
 }

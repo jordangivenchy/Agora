@@ -10,7 +10,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase-server";
 import { countReplays, fetchReplays, fieldLabel, REPLAY_FIELDS } from "@/lib/replaysData";
-import { replayPath } from "@/lib/urls";
+import RecordingLink from "@/components/RecordingLink";
 import { fmtAgo, fmtViews, replayLength } from "@/lib/duration";
 import VerifiedMark from "@/components/VerifiedMark";
 // The video cards' hover (shared with VideoCard).
@@ -86,7 +86,7 @@ export default async function ReplaysIndex({ searchParams }: Props) {
             const who = r.host ? displayName(r.host) || r.host.username : null;
             return (
               <li key={r.id} className="rp-card">
-                <Link href={replayPath(r)} className="rp-card-link">
+                <RecordingLink room={{ id: r.id, motion: r.motion, thumbnail_url: r.thumbnail_url ?? r.host?.avatar_url }} className="rp-card-link">
                   <span className="rp-thumb">
                     {/* The room's own still, or the host's face — a wall of
                         empty rectangles tells a newcomer nothing. */}
@@ -108,7 +108,7 @@ export default async function ReplaysIndex({ searchParams }: Props) {
                     {who && <span className="rp-host">{who}<VerifiedMark id={r.host?.id} username={r.host?.username} /></span>}
                     <span>{fmtViews(r.replay_views)} · {fmtAgo(r.ended_at ?? r.started_at)}</span>
                   </span>
-                </Link>
+                </RecordingLink>
               </li>
             );
           })}

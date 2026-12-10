@@ -1190,12 +1190,15 @@ export default function ProfileView({
                   const href = live
                     ? roomPath({ id: d.id, motion: d.motion })
                     : hasReplay
-                      ? replayPath({ id: d.id, motion: d.motion })
+                      ? replayPath({ id: d.id, motion: d.motion, thumbnail_url: d.thumbnail_url })
                       : roomPath({ id: d.id, motion: d.motion });
                   return (
                     <a
                       key={d.id}
                       href={href}
+                      /* A recording opens in place, as it does from the
+                         feed: a plain link reloaded the whole site first. */
+                      onClick={hasReplay ? (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); navigateTo(router, href); } : undefined}
                       className="no-underline flex flex-col"
                       style={{
                         borderRadius: 14,

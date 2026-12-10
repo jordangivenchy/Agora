@@ -37,6 +37,8 @@ function fmtTime(s: number): string {
 }
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+/** The longest a ready video waits to learn where it opens (startPending). */
+const START_WAIT_MS = 2500;
 const RATE_KEY = "agora:replay-rate";
 
 type CastableVideo = HTMLVideoElement & {
@@ -65,6 +67,11 @@ export interface ReplayPlayerProps {
       per source; the whole recording stays on the seek bar. With a
       range, only when it falls inside it (otherwise the range's start). */
   startAt?: number | null;
+  /** `startAt` isn't known yet (the page is still working it out): an
+      autoplay waits for it, so the video never starts at 0:00 and then
+      jumps. Not for long: after START_WAIT_MS with the video ready it
+      plays from the start, and startAt applies if it turns up. */
+  startPending?: boolean;
   /** Start playing as soon as it can (a recording or clip opened on its
       own page; not one embedded in a post). Where the browser won't play
       sound before a click, it starts muted with a "Click for sound". */
@@ -86,7 +93,7 @@ export interface ReplayPlayerProps {
 }
 
 const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
-  function ReplayPlayer({ src, poster, onTimeUpdate, onSeeking, errorFallback, onError, range, startAt, autoPlay = false, clipRoomId, theater = false, onTheaterChange, marks, overlay, style }, fwdRef) {
+  function ReplayPlayer({ src, poster, onTimeUpdate, onSeeking, errorFallback, onError, range, startAt, startPending = false, autoPlay = false, clipRoomId, theater = false, onTheaterChange, marks, overlay, style }, fwdRef) {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const wrapRef = useRef<HTMLDivElement | null>(null);
     const barRef = useRef<HTMLDivElement | null>(null);
@@ -139,23 +146,53 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
        be pressed, and never flashes up before an autoplay begins. */
     const [started, setStarted] = useState(false);
     const [awaitingAuto, setAwaitingAuto] = useState(autoPlay);
+    /* The video can be played (its length and size are in), a picture
+       has actually moved on screen, and whether playback has stopped to
+       load more. Until the first moving picture an autoplaying video is
+       covered by its still with a spinner, and the controls stay away:
+       it used to show a black box with a 0:00 control bar, then the
+       opening frame, then jump to the first words and freeze while that
+       part loaded (Jordan, 2026-12-09: "super delayed… very choppy up
+       until the video playing… showing up with the video controls"). */
+    const [ready, setReady] = useState(false);
+    const [firstFrame, setFirstFrame] = useState(false);
+    const [buffering, setBuffering] = useState(false);
+    const [waitedOut, setWaitedOut] = useState(false);
     const [seenSrc, setSeenSrc] = useState(src);
     if (src !== seenSrc) {
       setSeenSrc(src);
       setStarted(false);
       setAwaitingAuto(autoPlay);
+      setReady(false);
+      setFirstFrame(false);
+      setBuffering(false);
+      setWaitedOut(false);
     }
+    /* Waiting to learn where it opens, but not past START_WAIT_MS of a
+       video that could already be playing. */
+    const holding = startPending && !waitedOut;
+    useEffect(() => {
+      if (!ready || !startPending || waitedOut) return;
+      const t = setTimeout(() => setWaitedOut(true), START_WAIT_MS);
+      return () => clearTimeout(t);
+    }, [ready, startPending, waitedOut]);
     const autoplayedRef = useRef<string | null>(null);
     const startPlaying = useCallback(() => {
       const v = videoRef.current;
-      if (!autoPlay || !v || !src || autoplayedRef.current === src) return;
+      if (!autoPlay || !v || !src || holding || v.readyState < 1 || autoplayedRef.current === src) return;
       autoplayedRef.current = src;
+      /* To where it opens first, then play: the other way round shows
+         the opening frame, then stalls on the jump. */
+      openAtStart();
       v.play().catch((err: unknown) => {
         if (!(err instanceof DOMException) || err.name !== "NotAllowedError") { setAwaitingAuto(false); return; }
         v.muted = true;
         v.play().then(() => setSoundBlocked(true)).catch(() => setAwaitingAuto(false));
       });
-    }, [autoPlay, src]);
+    }, [autoPlay, src, holding, openAtStart]);
+    /* The wait ending (the moment arrived, or it was given up on) starts
+       a video that was ready and holding. */
+    useEffect(() => { startPlaying(); }, [startPlaying]);
 
     /* The seek bar: how far the video has loaded, where the pointer is
        over it (its time shows there), and whether it's being dragged. */
@@ -325,6 +362,8 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
       return <>{errorFallback ?? null}</>;
     }
 
+    /* An autoplay on its way (or begun) with no moving picture yet. */
+    const covering = autoPlay && !firstFrame && (awaitingAuto || playing);
     const shownTime = Math.max(0, time - rStart);
     const pct = eDur > 0 ? Math.min(100, (shownTime / eDur) * 100) : 0;
 
@@ -363,14 +402,19 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
           ref={videoRef}
           playsInline
           x-webkit-airplay="allow"
-          preload="metadata"
+          /* One that plays by itself loads ahead from the start; one that
+             waits to be pressed (in a post) only finds out what it is. */
+          preload={autoPlay ? "auto" : "metadata"}
           poster={poster}
           onClick={toggle}
           onDoubleClick={toggleFs}
           onPlay={() => { setPlaying(true); setStarted(true); setAwaitingAuto(false); poke(); }}
+          onPlaying={() => { setFirstFrame(true); setBuffering(false); }}
+          onWaiting={() => setBuffering(true)}
+          onCanPlay={() => setBuffering(false)}
           onProgress={(e) => readBuffered(e.currentTarget)}
           onPause={() => { setPlaying(false); setChrome(true); }}
-          onEnded={() => { setPlaying(false); setChrome(true); }}
+          onEnded={() => { setPlaying(false); setChrome(true); setBuffering(false); }}
           onTimeUpdate={(e) => {
             const v = e.currentTarget;
             // clip playback stops at the range's end
@@ -389,7 +433,7 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
             // a recording opens where someone first speaks
             openAtStart();
           }}
-          onLoadedMetadata={startPlaying}
+          onLoadedMetadata={() => { setReady(true); startPlaying(); }}
           onSeeking={onSeeking}
           onVolumeChange={(e) => {
             setMuted(e.currentTarget.muted);
@@ -399,7 +443,22 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
           style={{ display: "block", width: "100%", height: fs ? "100%" : undefined, aspectRatio: fs ? undefined : "16 / 9", objectFit: "contain" }}
         />
 
-        {overlay && editorAt === null && overlay}
+        {/* Until an autoplaying video's first moving picture: its still
+            (or plain black) over whatever the element is showing. */}
+        {covering && (
+          <div className="rp-cover" aria-hidden>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {poster && <img src={poster} alt="" />}
+          </div>
+        )}
+        {/* Loading: before the first picture, and whenever playback
+            stops for more of the video (it fades in after a beat, so a
+            quick start or a short hiccup shows nothing). */}
+        {(covering || (buffering && playing)) && editorAt === null && (
+          <span className="rp-spinner" role="status" aria-label="Loading" />
+        )}
+
+        {overlay && editorAt === null && !covering && overlay}
 
         {/* Autoplay had to start muted: the sound is a click away. Solid
             black, top right, clear of the fact-check card on the left. */}
@@ -432,8 +491,8 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
         <div
           className="rp-bar"
           style={{
-            opacity: chrome && editorAt === null ? 1 : 0,
-            pointerEvents: chrome && editorAt === null ? "auto" : "none",
+            opacity: chrome && editorAt === null && !covering ? 1 : 0,
+            pointerEvents: chrome && editorAt === null && !covering ? "auto" : "none",
           }}
         >
           {/* Seek: thin until the pointer is over it, then thicker, with
