@@ -2,7 +2,8 @@
 
 /* The hero carousel, React (phase 3 of retiring the home shell's
    scripts): the busiest live rooms interleaved with the day's major
-   news stories, one wide slide each, with the news ticker underneath.
+   news stories, one wide slide each, then what's new on the site
+   (UpdatesSlide), with the news ticker underneath.
    It portals into the shell's #carouselHost at the top of the home
    feed. The rooms come from the page's data pass (app/page.tsx, live
    rooms ranked by viewers); the stories are fetched here from /api/news
@@ -40,7 +41,10 @@ import { roomPath } from "@/lib/urls";
 import { enterRoom } from "@/lib/enterRoom";
 import NewsTicker, { type TickerStory } from "./NewsTicker";
 import VerifiedMark from "@/components/VerifiedMark";
+import UpdatesSlide from "@/components/UpdatesSlide";
+import { latestUpdate, pathStops } from "@/lib/updates";
 import "@/components/community/post-list.css";
+import "@/components/updates.css";
 
 /** A live room as the page's data pass shapes it (the shell's keys). */
 export type HeroRoom = {
@@ -76,7 +80,13 @@ type NewsStory = TickerStory & {
 
 type Slide =
   | { kind: "room"; key: string; room: HeroRoom }
-  | { kind: "news"; key: string; story: NewsStory; gradient: string };
+  | { kind: "news"; key: string; story: NewsStory; gradient: string }
+  | { kind: "updates"; key: string };
+
+/* The "What's new" slide's path and where it stands today (lib/updates:
+   part of the code, so the same on every visit). */
+const PATH_STOPS = pathStops();
+const PATH_LATEST = latestUpdate();
 
 /* The shell's topic chips: its keys (the page maps the database's
    `ethics` to `politics-ethics`) with its labels and accents. */
@@ -171,6 +181,9 @@ export default function HeroCarousel({ container, rooms }: {
   const [phone, setPhone] = useState(false);
   const [cur, setCur] = useState(0);
   const [, setTick] = useState(0);
+  /* The stop picked on the "What's new" slide: held here because the
+     strip draws that slide twice when it loops. */
+  const [pickedStop, setPickedStop] = useState<string | null>(null);
 
   /* The stories, once. Sample feeds are invented headlines — never in
      the hero. The major ones (ranked server-side) take the slides and
@@ -212,7 +225,8 @@ export default function HeroCarousel({ container, rooms }: {
 
   /* The page answers a queue request with the button's state. */
 
-  /* Rooms and stories take turns: room, story, room, story… */
+  /* Rooms and stories take turns: room, story, room, story… and what's
+     new on the site comes last, after what is happening now. */
   const slides = useMemo<Slide[]>(() => {
     const out: Slide[] = [];
     const n = Math.max(rooms.length, news.length);
@@ -220,6 +234,7 @@ export default function HeroCarousel({ container, rooms }: {
       if (rooms[i]) out.push({ kind: "room", key: `r:${rooms[i].roomId}`, room: rooms[i] });
       if (news[i]) out.push({ kind: "news", key: `n:${news[i].id}`, story: news[i], gradient: NEWS_GRADIENTS[i % NEWS_GRADIENTS.length] });
     }
+    if (PATH_LATEST) out.push({ kind: "updates", key: "updates" });
     return out;
   }, [rooms, news]);
   const N = slides.length;
@@ -381,9 +396,19 @@ export default function HeroCarousel({ container, rooms }: {
     leaveTo(id ? `/news?story=${encodeURIComponent(id)}` : "/news");
   };
 
+  /* Phones: a tap on the "What's new" slide, off its dots, opens the page. */
+  const tapUpdates = (e: ReactMouseEvent) => {
+    const t = e.target as HTMLElement | null;
+    if (t?.closest?.("button, a")) return;
+    if (Date.now() - swipedAt.current < 500) return; // the tap that ended a swipe
+    leaveTo("/updates");
+  };
+
   if (!container) return null;
-  /* Nothing to show yet and the stories still coming: hold the place. */
-  if (!settled && N === 0) return createPortal(<HeroSkeleton />, container);
+  /* No room to show yet and the stories still coming: hold the place
+     (the "What's new" slide waits with them, so it never leads the
+     strip for a moment and is then pushed to the end). */
+  if (!settled && rooms.length === 0 && news.length === 0) return createPortal(<HeroSkeleton />, container);
 
   const strip: { slide: Slide; i: number; clone?: string }[] = N > 1
     ? [
@@ -406,6 +431,22 @@ export default function HeroCarousel({ container, rooms }: {
           thumb={c.thumbnailUrl && !broken[`thumb:${c.roomId}`] ? c.thumbnailUrl : null}
           onThumbBroken={() => markBroken(`thumb:${c.roomId}`)}
           onWatch={() => enterRoom(roomPath({ id: c.roomId, motion: c.motion }))}
+        />
+      );
+    }
+    if (slide.kind === "updates") {
+      if (!PATH_LATEST) return null;
+      return (
+        <UpdatesSlide
+          key={key}
+          stops={PATH_STOPS}
+          shown={PATH_STOPS.find((u) => u.id === pickedStop) ?? PATH_LATEST}
+          i={i}
+          total={N}
+          phone={phone}
+          onPick={(id) => { setPickedStop(id); startAuto(); /* a fresh nine seconds to read it */ }}
+          onOpen={() => leaveTo("/updates")}
+          onTap={tapUpdates}
         />
       );
     }

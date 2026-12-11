@@ -1,0 +1,150 @@
+/* What has been added to AgoraSphere, and what is on the way: the list
+   behind the home carousel's "What's new" slide (UpdatesSlide) and the
+   /updates page.
+
+   It lives in the code so an update is written in the same change that
+   ships it: add an entry at the top of UPDATES (newest first), dated the
+   day it goes live, in the words a visitor would use. An entry that is
+   `next` has no date; give it one and make it `shipped` when it lands.
+
+   `milestone` marks the big ones: they are the stops on the carousel's
+   path. Everything, big or small, is on the page.
+
+   The site never says "replay" or "vod": a recording is a recording or
+   a past discussion (updates.test.ts holds this list to that). */
+
+export type ShippedUpdate = {
+  id: string;
+  state: "shipped";
+  /** The day it went live, YYYY-MM-DD. */
+  date: string;
+  title: string;
+  text: string;
+  milestone?: boolean;
+};
+
+export type NextUpdate = {
+  id: string;
+  state: "next";
+  title: string;
+  text: string;
+  milestone?: boolean;
+};
+
+export type Update = ShippedUpdate | NextUpdate;
+
+export const UPDATES: Update[] = [
+  {
+    id: "post-together",
+    state: "next",
+    title: "Post a recording together",
+    text: "Invite the people who spoke with you to post the recording alongside you, so it shows up for their followers too.",
+    milestone: true,
+  },
+  {
+    id: "audience-beside-recordings",
+    state: "shipped",
+    date: "2026-12-10",
+    title: "The audience beside a recording",
+    text: "A recording now shows the amphitheater next to the video: the people who watched, in their seats, with what they wrote in chat. Click it to make it larger. Hosts choose whether to show it before they post.",
+    milestone: true,
+  },
+  {
+    id: "voice-rings",
+    state: "shipped",
+    date: "2026-12-10",
+    title: "See who is speaking",
+    text: "A ring lights up around whoever is talking. Emoji and chat messages rise from your own seat in the amphitheater, and everyone's face is bigger.",
+    milestone: true,
+  },
+  {
+    id: "delete-recording",
+    state: "shipped",
+    date: "2026-12-10",
+    title: "Delete your recording",
+    text: "Hosts can delete a recording of their own discussion, for good.",
+  },
+  {
+    id: "recordings-open-at-once",
+    state: "shipped",
+    date: "2026-12-10",
+    title: "Recordings open at once",
+    text: "A recording starts playing as soon as you open it, from the moment someone first speaks.",
+  },
+  {
+    id: "host-posts-recording",
+    state: "shipped",
+    date: "2026-12-08",
+    title: "Hosts decide what happens to a recording",
+    text: "When a live discussion ends, the host posts the recording, keeps it private, or trims the start and the end first.",
+    milestone: true,
+  },
+  {
+    id: "report-posts",
+    state: "shipped",
+    date: "2026-12-08",
+    title: "Report a post or a comment",
+    text: "Tell the moderators about a post or a comment that breaks the rules.",
+  },
+  {
+    id: "edit-posts",
+    state: "shipped",
+    date: "2026-12-08",
+    title: "Edit your posts",
+    text: "Change a post after it is up. The feed is now in two columns.",
+  },
+  {
+    id: "fact-checks",
+    state: "shipped",
+    date: "2026-12-06",
+    title: "Fact checks on recordings",
+    text: "Claims made in a discussion are checked against Wikipedia, and every verdict is shown with the recording. Recordings are deleted after 30 days.",
+    milestone: true,
+  },
+  {
+    id: "videos-in-rows",
+    state: "shipped",
+    date: "2026-12-06",
+    title: "Videos in rows of three",
+    text: "The feed and past discussions show videos in rows of three, Trending follows what people are watching now, and the player is bigger and starts on its own.",
+  },
+];
+
+/** What has gone live, newest first. */
+export function shippedUpdates(list: Update[] = UPDATES): ShippedUpdate[] {
+  return list
+    .filter((u): u is ShippedUpdate => u.state === "shipped")
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+/** What is on the way, in the order written. */
+export function upcomingUpdates(list: Update[] = UPDATES): NextUpdate[] {
+  return list.filter((u): u is NextUpdate => u.state === "next");
+}
+
+/** The carousel's path, left to right: the last few milestones, oldest
+    first, then the next thing on the way (if there is one). */
+export function pathStops(list: Update[] = UPDATES, behind = 4): Update[] {
+  const done = shippedUpdates(list).filter((u) => u.milestone).slice(0, behind).reverse();
+  const ahead = upcomingUpdates(list).filter((u) => u.milestone).slice(0, 1);
+  return [...done, ...ahead];
+}
+
+/** The newest thing that has gone live: where the path stands today. */
+export function latestUpdate(list: Update[] = UPDATES): ShippedUpdate | null {
+  const stops = pathStops(list).filter((u): u is ShippedUpdate => u.state === "shipped");
+  return stops[stops.length - 1] ?? shippedUpdates(list)[0] ?? null;
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** "Dec 10", or "December 10, 2026" in full. Read from the text itself,
+    not through a Date: the day must not move with the reader's time
+    zone, nor differ between the server's HTML and the browser's. */
+export function dayLabel(date: string, full = false): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
+  if (!m || !month) return date;
+  const day = Number(m[3]);
+  return full ? `${month} ${day}, ${m[1]}` : `${month.slice(0, 3)} ${day}`;
+}

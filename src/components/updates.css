@@ -1,0 +1,204 @@
+/* The home carousel's "What's new" slide (UpdatesSlide) and the /updates
+   page (UpdatesPage): a path of stops. The ones behind you are filled,
+   the one ahead is hollow on a dashed stretch, and the one picked is
+   the brand yellow. Pure black with the faint edges; no tint, no glow. */
+
+/* ── The slide ── */
+.carousel-item.updates {
+  background: #000;
+  border: var(--edge);
+  box-sizing: border-box;
+}
+.upd-main {
+  position: absolute;
+  top: 0; bottom: 0; left: 0; right: 250px;
+  display: flex;
+  flex-direction: column;
+  /* 56px at the sides: the carousel's arrows lie over the slide's first
+     and last 40px at mid-height, where the path runs. */
+  padding: 30px 56px;
+  box-sizing: border-box;
+}
+.upd-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #fff;
+}
+.upd-sub { margin-top: 6px; font-size: 14px; line-height: 1.4; color: #8b8b94; }
+
+/* The path: one column a stop, each with its day, its dot and its name,
+   and a line from its dot to the next one's. */
+.upd-path {
+  list-style: none;
+  margin: auto 0;
+  padding: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.upd-stop { position: relative; min-width: 0; }
+.upd-stop::after {
+  content: "";
+  position: absolute;
+  left: 11px; right: 0;
+  top: 33px; /* the day's 16px line + the 12px gap + half the 11px dot */
+  border-top: 1px solid rgba(255,255,255,0.2);
+  pointer-events: none;
+}
+.upd-stop:last-child::after { display: none; }
+.upd-stop.to-next::after { border-top-style: dashed; }
+.upd-stop-btn {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 0 20px 0 0;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.upd-stop-btn:focus-visible { outline: 2px solid #ffb700; outline-offset: 6px; }
+.upd-stop-when { font-size: 12px; line-height: 16px; color: #8b8b94; white-space: nowrap; }
+.upd-stop-dot {
+  width: 11px; height: 11px;
+  border-radius: 50%;
+  background: #f5f5f0;
+  box-sizing: border-box;
+  transition: background 0.15s, border-color 0.15s;
+}
+.upd-stop.next .upd-stop-dot { background: #000; border: 1.5px solid #8b8b94; }
+.upd-stop.on .upd-stop-dot { background: #ffb700; }
+.upd-stop.next.on .upd-stop-dot { background: #000; border-color: #ffb700; }
+.upd-stop-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #a8a8b3;
+  transition: color 0.15s;
+}
+.upd-stop.on .upd-stop-name,
+.upd-stop-btn:hover .upd-stop-name { color: #fff; }
+
+/* The column beside the path: the picked stop, in the place and the
+   shape of a news slide's column. */
+.carousel-item.updates .carousel-panel.upd-panel {
+  top: 0; right: 0; bottom: 0;
+  width: 250px;
+  border: none;
+  border-left: var(--edge);
+  border-radius: 0;
+  background: #000 !important;
+  backdrop-filter: none;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  padding: 22px 42px 22px 22px; /* the right arrow lies over the last 40px */
+  gap: 10px;
+}
+.upd-panel-when { font-size: 12px; color: #8b8b94; }
+.upd-panel-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #fff;
+}
+.upd-panel-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: rgba(238,238,245,0.9);
+  display: -webkit-box;
+  -webkit-line-clamp: 10; /* what the column's height holds under a two-line title */
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.carousel-item.updates .upd-all { margin-top: 8px; align-self: flex-start; font-size: 13px; padding: 10px 16px; }
+
+/* Written under the path where the column has no room. */
+.upd-picked { display: none; }
+
+@media (max-width: 900px) {
+  .carousel-item.updates .carousel-panel.upd-panel { display: none; }
+  .upd-main { right: 0; padding: 26px 52px; }
+  .upd-path { margin: auto 0 0; }
+  .upd-stop-name { font-size: 13px; }
+  .upd-picked { display: block; margin-top: 22px; }
+  .upd-picked-name { display: none; } /* the stop's own name is lit on the path */
+  .upd-picked-text {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: #c9c9d2;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .upd-more {
+    display: inline-block;
+    margin-top: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #f5f5f0;
+    text-decoration: none;
+    border-bottom: 1px solid rgba(255,255,255,0.3);
+  }
+  .upd-more:hover { border-bottom-color: #f5f5f0; }
+}
+
+/* Phones (the stage is 260px tall): the path is its dots, each a full
+   finger's target, and the picked stop is named under it. */
+@media (max-width: 639px) {
+  .upd-main { padding: 18px 18px 16px; }
+  .upd-title { font-size: 19px; }
+  .upd-sub { display: none; }
+  .upd-path { margin: 6px 0 0; }
+  .upd-stop-when, .upd-stop-name { display: none; }
+  .upd-stop-btn { gap: 0; padding: 17px 0; min-height: 44px; }
+  .upd-stop::after { top: 22px; }
+  .upd-picked { margin-top: 4px; }
+  .upd-picked-name { display: block; font-size: 15px; font-weight: 600; line-height: 1.35; color: #fff; }
+  .upd-picked-name span { color: #8b8b94; font-weight: 500; }
+  .upd-picked-text { margin-top: 6px; font-size: 13.5px; -webkit-line-clamp: 3; }
+  .upd-more { margin-top: 8px; }
+}
+
+/* ── The page ── */
+/* The updates sit in the middle of the page, as one column no wider
+   than a comfortable line. */
+.upd-page-col { max-width: 600px; margin: 0 auto; }
+.upd-page-sub { margin: 4px 0 30px; font-size: 13.5px; line-height: 1.5; color: #8b8b94; }
+.upd-list { list-style: none; margin: 0; padding: 0; }
+.upd-entry { position: relative; padding: 0 0 28px 30px; }
+/* The path down to the next entry. */
+.upd-entry::before {
+  content: "";
+  position: absolute;
+  left: 5px; top: 16px; bottom: -5px;
+  border-left: 1px solid rgba(255,255,255,0.2);
+}
+.upd-entry:last-child::before { display: none; }
+.upd-entry.next::before { border-left-style: dashed; }
+.upd-entry-dot {
+  position: absolute;
+  left: 0; top: 5px;
+  width: 11px; height: 11px;
+  border-radius: 50%;
+  background: #f5f5f0;
+  box-sizing: border-box;
+}
+.upd-entry.next .upd-entry-dot { background: #000; border: 1.5px solid #8b8b94; }
+.upd-entry-when { font-size: 12.5px; line-height: 20px; color: #8b8b94; }
+.upd-entry-title { margin: 2px 0 4px; font-size: 16.5px; font-weight: 600; line-height: 1.35; color: #f5f5f0; }
+.upd-entry-text { margin: 0; font-size: 14.5px; line-height: 1.55; color: #c9c9d2; }
