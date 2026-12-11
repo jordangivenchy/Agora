@@ -19,6 +19,7 @@ import type { DebateRoom, RoomFraming } from "@/types/database";
 import { TOPICS } from "@/types/database";
 import LoadingScreen from "@/components/LoadingScreen";
 import { stageInView, whenSettled } from "@/lib/filming";
+import { recordRetryDelay } from "@/lib/askAgain";
 import RouteLoading from "@/components/RouteLoading";
 import Amphitheater from "@/components/agora/Amphitheater";
 import type { AgoraView } from "@/components/agora/AgoraScene3D";
@@ -35,6 +36,7 @@ import ReactionPicker from "@/components/agora/ReactionPicker";
 import type { CrowdProbe } from "@/components/agora/crowdTalk";
 import { useAgoraCall, tileKey } from "@/components/agora/useAgoraCall";
 import { useRecorderSpeech } from "@/components/agora/useRecorderSpeech";
+import { useRecorderReactions } from "@/components/agora/useRecorderReactions";
 import { useVoiceOutlines } from "@/components/agora/useVoiceOutlines";
 import { CallGallery, CallMultiSpeaker, type LayoutTile } from "@/components/agora/CallLayouts";
 import HostControls from "@/components/agora/HostControls";
@@ -1005,32 +1007,69 @@ function AgoraRoom({ roomId }: { roomId: string }) {
         (the egress route reuses an active stream) and best-effort —
         the debate never blocks on it. Cron/close-stage stop it. ── */
   const autoHlsRef = useRef(false);
+  /* A start that fails is asked for again, by itself. It used to wait for
+     something else in the room to change, and in a quiet room nothing
+     did: on 2026-12-10 three public rooms went their whole length
+     unrecorded after one failed start in their first second (the route
+     reached LiveKit's API and got no further). Now it asks again after a
+     second and a half, then at growing gaps for about a minute and a
+     half (lib/askAgain), gives a start that never answers 20 s, and
+     leaves each failure in the room's diagnostics with its reason. */
+  const [hlsTry, setHlsTry] = useState(0);
+  const hlsRetryTimer = useRef<number | null>(null);
+  /* Failed starts so far, sent along with each: past a dozen they stop
+     being written down (a fault that lasts would fill the diagnostics). */
+  const hlsFails = useRef(0);
+  useEffect(() => () => {
+    if (hlsRetryTimer.current != null) clearTimeout(hlsRetryTimer.current);
+  }, []);
   useEffect(() => {
     if (broadcast || autoHlsRef.current) return;
     if (!room || room.status !== "live" || room.hls_url) return;
     if (!currentUser || currentUser.id !== room.host_id || !call.connected) return;
     autoHlsRef.current = true;
+    const startingRoom = room.id;
+    const attempt = hlsFails.current;
+    const failed = (why: string) => {
+      console.warn("[agora] auto HLS start failed:", why);
+      hlsFails.current = attempt + 1;
+      if (attempt < 12) logRoomEvent(startingRoom, "recording_start_failed", why.slice(0, 280), { attempt, from: "page" });
+      autoHlsRef.current = false; // a change in the room asks again, and so does the timer below
+      const wait = recordRetryDelay(hlsTry);
+      if (wait == null) return;
+      if (hlsRetryTimer.current != null) clearTimeout(hlsRetryTimer.current);
+      hlsRetryTimer.current = window.setTimeout(() => {
+        hlsRetryTimer.current = null;
+        setHlsTry((n) => n + 1);
+      }, wait);
+    };
     (async () => {
+      const giveUp = new AbortController();
+      const limit = window.setTimeout(() => giveUp.abort(), 20_000);
       try {
         const res = await fetch("/api/egress", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ roomId: room.id, action: "start_hls" }),
+          body: JSON.stringify({ roomId: startingRoom, action: "start_hls", attempt }),
+          signal: giveUp.signal,
         });
         if (!res.ok) {
           const txt = await res.text();
           /* Host turned VODs off, or their storage allowance is full —
-             a choice, not a fault: stay quiet and don't retry. */
-          if (/recording_disabled|storage_full|private_no_broadcast/.test(txt)) return;
-          console.warn("[agora] auto HLS start failed:", txt);
-          autoHlsRef.current = false; // allow a retry on the next state change
+             a choice, not a fault: stay quiet and don't retry. Nor where
+             there is no storage to record to (a dev server without it). */
+          if (/recording_disabled|storage_full|private_no_broadcast|hls_not_configured/.test(txt)) return;
+          failed(`${res.status} ${txt}`);
+        } else if (attempt > 0) {
+          logRoomEvent(startingRoom, "recording_started_on_retry", null, { attempt });
         }
       } catch (e) {
-        console.warn("[agora] auto HLS start failed:", e);
-        autoHlsRef.current = false;
+        failed(giveUp.signal.aborted ? "no answer in 20 s" : e instanceof Error ? e.message : String(e));
+      } finally {
+        clearTimeout(limit);
       }
     })();
-  }, [broadcast, room, currentUser, call.connected]);
+  }, [broadcast, room, currentUser, call.connected, hlsTry]);
 
   /* While a recorded call runs, the host's page checks on the recorder
      every 20 s: LiveKit's machines can let it go ("CPU exhausted" in
@@ -1074,6 +1113,9 @@ function AgoraRoom({ roomId }: { roomId: string }) {
     };
   }, [broadcast]);
   useRecorderSpeech({ roomId, pass: recorderPass, connected: call.connected, speaking: call.speakingIds });
+  /* And notes the emoji people send, for the room cam beside the
+     recording to play from each sender's seat. */
+  useRecorderReactions({ roomId, pass: recorderPass, bus: call.voices });
   /* The ring around whoever is talking follows their voice. Not while
      LiveKit's recorder films: a recording draws no rings (agora.css). */
   useVoiceOutlines(call.liveRoom, call.connected && (!broadcast || ownStream));
@@ -2647,9 +2689,14 @@ function AgoraRoom({ roomId }: { roomId: string }) {
           <AgoraVideoDock tiles={dockTiles} />
         )}
         {/* What the room says, over it: an emoji out of whoever sent it
-            and a chat line over whoever wrote it. The recording keeps
-            the emoji and leaves the chat out, as it always has. */}
-        <CrowdVoices bus={call.voices} probe={crowdProbe} lines={!broadcast} />
+            and a chat line over whoever wrote it. Not in the picture
+            LiveKit films for a recording: there the emoji could only
+            come up along the bottom of the frame ("just kind of bubbling
+            up from the bottom", Jordan, 2026-12-10), so they are noted
+            instead (useRecorderReactions) and the room cam beside the
+            recording plays each from its sender's seat. A host's own
+            stream out to another site has no cam, and keeps them. */}
+        {!recorderPass && <CrowdVoices bus={call.voices} probe={crowdProbe} lines={!broadcast} />}
 
         {/* ── Above the controls, one column: a prompt (closing the stage,
               a community note, an invitation to the stage, the browser's

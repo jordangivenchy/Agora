@@ -1,11 +1,13 @@
 /* What the room cam is drawn from (components/agora/roomCamPlan.ts): who
-   was in the audience of a recorded discussion and when, and what was
-   written in chat and when. Reads of tables that anyone who can open the
-   room can already read (debate_participants, room_messages) and of the
+   was in the audience of a recorded discussion and when, what was
+   written in chat and when, and the emoji people sent. Reads of tables
+   that anyone who can open the room can already read
+   (debate_participants, room_messages, recording_reactions) and of the
    writers' public names (users). */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { audienceOf, sortNotes, type CamNote, type CamPerson, type ParticipantRow } from "@/components/agora/roomCamPlan";
+import { audienceOf, sortNotes, type CamNote, type CamPerson, type CamReaction, type ParticipantRow } from "@/components/agora/roomCamPlan";
+import { MAX_PER_PACKET, isEmoji } from "@/components/agora/crowdTalk";
 
 export interface RoomCamData {
   /** Everyone who sat in the audience while it was recorded, by arrival. */
@@ -14,6 +16,9 @@ export interface RoomCamData {
   notes: CamNote[];
   /** The name a writer's lines are shown under. */
   names: Map<string, string>;
+  /** The emoji sent while it was recorded, by time: the audience's and
+      the stage's. None for a recording made before they were kept. */
+  reactions: CamReaction[];
 }
 
 /** Rows asked for at a time (the database hands over no more than a
@@ -26,6 +31,28 @@ const MAX_SEAT_PAGES = 10;
 /** Writers' names asked for at a time, and the most requests for them. */
 const NAMES_AT_ONCE = 200;
 const MAX_NAME_PAGES = 8;
+
+/** The emoji sent between two moments. Nothing when they cannot be read:
+    a cam without them is still the cam. */
+async function readReactions(supabase: SupabaseClient, roomId: string, since: string, until: string | null): Promise<CamReaction[]> {
+  const out: CamReaction[] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    let q = supabase.from("recording_reactions").select("sender, emoji, n, at").eq("room_id", roomId).gte("at", since);
+    if (until) q = q.lte("at", until);
+    const { data, error } = await q
+      .order("at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(page * PAGE, page * PAGE + PAGE - 1);
+    if (error || !data) break;
+    for (const r of data as Array<{ sender: string | null; emoji: string | null; n: number | null; at: string }>) {
+      const at = Date.parse(r.at);
+      if (!r.sender || !isEmoji(r.emoji) || !Number.isFinite(at)) continue;
+      out.push({ id: r.sender, at, e: r.emoji, n: Math.max(1, Math.min(MAX_PER_PACKET, Math.floor(Number(r.n)) || 1)) });
+    }
+    if (data.length < PAGE) break;
+  }
+  return out;
+}
 
 /** `fromMs`/`toMs`: the recording's own span on the wall clock (the end
     may not be known). Chat written outside it is not read. With nobody
@@ -57,13 +84,14 @@ export async function readRoomCam(
   const end = toMs !== null && Number.isFinite(toMs) ? toMs : null;
   /* Only people who were there while it was being recorded. */
   const audience = audienceOf(rows, hostId).filter((p) => (end === null || p.from < end) && (p.to === null || p.to > fromMs));
-  /* Chat is shown over its writer's seat: with no seats taken there is
-     none to read. */
-  if (!audience.length) return { audience, notes: [], names: new Map() };
-
-  const notes: CamNote[] = [];
   const since = new Date(fromMs - 5000).toISOString();
   const until = end === null ? null : new Date(end + 5000).toISOString();
+  const reactions = await readReactions(supabase, roomId, since, until).catch(() => []);
+  /* Chat is shown over its writer's seat: with no seats taken there is
+     none to read. (Emoji still are: the stage sends them too.) */
+  if (!audience.length) return { audience, notes: [], names: new Map(), reactions };
+
+  const notes: CamNote[] = [];
   for (let page = 0; page < MAX_PAGES; page++) {
     let q = supabase.from("room_messages").select("user_id, content, created_at").eq("room_id", roomId).gte("created_at", since);
     if (until) q = q.lte("created_at", until);
@@ -87,5 +115,5 @@ export async function readRoomCam(
       if (name) names.set(u.id, name);
     }
   }
-  return { audience, notes: sortNotes(notes), names };
+  return { audience, notes: sortNotes(notes), names, reactions };
 }

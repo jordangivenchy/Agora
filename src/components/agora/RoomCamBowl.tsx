@@ -10,15 +10,21 @@
    box of CAM_W × CAM_H and scaled with the video by its parent, so it is
    the same picture at every size of player.
 
-   Seats and messages are worked out from the moment the video is at:
-   four looks a second while it plays, one when it is moved. Played past,
-   a message goes up once; skipped over, it does not. */
+   Seats, messages and emoji are worked out from the moment the video is
+   at: four looks a second while it plays, one when it is moved. Played
+   past, a message or an emoji goes up once; skipped over, it does not.
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+   The vantage comes down to the front rows while only they are filled
+   (the scene's `closeUp`), and a line's writer is ringed (CrowdVoices):
+   from above the whole bowl a handful of people were specks, and Jordan
+   could not tell whose line was whose (2026-12-10). An emoji rises from
+   its sender's seat, or from the stage for the people on it. */
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import AgoraScene3D, { type SeatedPerson } from "./AgoraScene3D";
 import CrowdVoices from "./CrowdVoices";
 import { VoiceBus, type CrowdProbe } from "./crowdTalk";
-import { notesBetween, presentAt } from "./roomCamPlan";
+import { notesBetween, playedBetween, presentAt, reactionFrom } from "./roomCamPlan";
 import type { RoomCamData } from "@/lib/roomCamData";
 import "@/app/agora/agora.css";
 
@@ -45,6 +51,7 @@ export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount
   const [bus] = useState(() => new VoiceBus());
   const [probe] = useState<CrowdProbe>(() => ({ locate: null, moving: null }));
   const [seated, setSeated] = useState(NOBODY);
+  const inAudience = useMemo(() => new Set(data.audience.map((p) => p.id)), [data]);
   const nowRef = useRef(now);
   const countRef = useRef(onCount);
   useLayoutEffect(() => {
@@ -77,19 +84,20 @@ export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount
       );
       countRef.current?.(arrived - gone);
       for (const n of notesBetween(data.notes, last, t)) bus.say(n.id, data.names.get(n.id) ?? "", n.text);
+      for (const r of playedBetween(data.reactions, last, t)) bus.react(reactionFrom(r.id, inAudience), r.e, r.n);
       last = t;
     };
     queueMicrotask(look);
     if (!running) return;
     const timer = window.setInterval(look, LOOK_MS);
     return () => window.clearInterval(timer);
-  }, [data, running, stamp, bus]);
+  }, [data, inAudience, running, stamp, bus]);
 
   return (
     <>
       {/* Not the scene's `background` mode, cheap as it is: in it nobody
           has a place in the picture, and a chat line needs its writer's. */}
-      <AgoraScene3D roomId={roomId} audience={seated.people} viewerCount={seated.people.length} view="audience" probe={probe} />
+      <AgoraScene3D roomId={roomId} audience={seated.people} viewerCount={seated.people.length} view="audience" probe={probe} closeUp />
       <CrowdVoices bus={bus} probe={probe} most={SAY_AT_ONCE} />
     </>
   );

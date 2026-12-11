@@ -11,9 +11,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { layoutSince, type StageLayout } from "./roomCamPlan";
 import { readRoomCam, type RoomCamData } from "@/lib/roomCamData";
 
-/** ?sample=audience(&n=40&chat=2) on a dev server: a made-up audience on
-    any recording, as if it had been filmed with room for the cam. n=0 is
-    a recording nobody sat in. Null anywhere else. */
+/** ?sample=audience(&n=40&chat=2&emoji=3) on a dev server: a made-up
+    audience on any recording, as if it had been filmed with room for the
+    cam. n=0 is a recording nobody sat in. Null anywhere else. */
 function sampleAsked(): URLSearchParams | null {
   if (process.env.NODE_ENV === "production" || typeof window === "undefined") return null;
   const q = new URLSearchParams(window.location.search);
@@ -50,7 +50,7 @@ export function useRoomCam(
     const layout = camLayoutFor(startedAt);
     const asked: Promise<RoomCamData | null> = sample
       ? import("@/lib/roomCamSample").then((m) =>
-          m.sampleRoomCam(from, to ? (to - from) / 1000 : 600, sample.get("n") ? Math.max(0, Number(sample.get("n")) || 0) : 18, Number(sample.get("chat")) || undefined)
+          m.sampleRoomCam(from, to ? (to - from) / 1000 : 600, sample.get("n") ? Math.max(0, Number(sample.get("n")) || 0) : 18, Number(sample.get("chat")) || undefined, Number(sample.get("emoji")) || undefined)
         )
       : layout === "left"
         ? readRoomCam(supabase, roomId, hostId, from, to)

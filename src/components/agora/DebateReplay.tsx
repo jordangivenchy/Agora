@@ -440,6 +440,12 @@ export default function DebateReplay({
      server with ?sample=ended, as it opens over the room when the host
      ends the live: to look at it without ending one. */
   const [postFrom, setPostFrom] = useState<"page" | "ended" | null>(null);
+  /* Opened by the page's Delete button: the screen starts on its
+     "Delete this recording?" question. */
+  const [postDelete, setPostDelete] = useState(false);
+  /* ?sample=host on a dev server: the page as the recording's host sees
+     it (Edit, Delete), without being signed in as them. */
+  const [sampleHost, setSampleHost] = useState(false);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const [sideTab, setSideTab] = useState<"transcript" | "checks">("transcript");
   const [comments, setComments] = useState<Comment[]>([]);
@@ -526,6 +532,9 @@ export default function DebateReplay({
       }
       setRoom(r);
       setLines(txLines.filter((l) => l && l.content));
+      if (process.env.NODE_ENV !== "production" && new URLSearchParams(window.location.search).getAll("sample").includes("host")) {
+        setSampleHost(true);
+      }
       /* ?sample=factchecks on a dev server: sample checks on this
          recording's moments, to look at the fact-check UI. */
       if (process.env.NODE_ENV !== "production" && new URLSearchParams(window.location.search).get("sample") === "factchecks") {
@@ -829,6 +838,13 @@ export default function DebateReplay({
   /* The post screen has a player of its own: this one waits. */
   const openPost = () => {
     videoRef.current?.pause();
+    setPostDelete(false);
+    setPostFrom("page");
+  };
+  /* The same screen, straight on its "Delete this recording?" question. */
+  const openDelete = () => {
+    videoRef.current?.pause();
+    setPostDelete(true);
     setPostFrom("page");
   };
 
@@ -1007,6 +1023,7 @@ export default function DebateReplay({
   const motion = room.motion || initialRoom?.motion || "Discussion";
   const topic = TOPICS.find((t) => t.key === (room.topic_key ?? initialRoom?.topic_key));
   const recorded = !!room.recording_url;
+  const isHost = (!!viewerId && viewerId === room.host?.id) || sampleHost;
   const startMs = room.recording_started_at ?? room.started_at;
   const endMs = room.recording_ended_at ?? room.ended_at;
   const fullMs = startMs && endMs ? new Date(endMs).getTime() - new Date(startMs).getTime() : null;
@@ -1221,9 +1238,16 @@ export default function DebateReplay({
                   />
                 )}
                 {/* The host changes what's posted: title, description, trim. */}
-                {recorded && !unposted && !!viewerId && viewerId === room.host?.id && (
+                {recorded && !unposted && isHost && (
                   <button className="dr-btn" onClick={openPost} title="Change the title, description or trim">
                     <Icon name="pencil" size={13} /> Edit
+                  </button>
+                )}
+                {/* And deletes it, posted or not, from where they'd look
+                    for that: it asks first (the post screen's question). */}
+                {recorded && isHost && (
+                  <button className="dr-btn" onClick={openDelete} title="Delete this recording for good" aria-haspopup="dialog">
+                    <Icon name="trash" size={13} /> Delete
                   </button>
                 )}
                 {recorded && hasChecks && (
@@ -1483,12 +1507,17 @@ export default function DebateReplay({
           room={room}
           about={about}
           from={postFrom}
-          onClose={() => setPostFrom(null)}
+          startAt={postDelete ? "delete" : undefined}
+          onClose={() => { setPostFrom(null); setPostDelete(false); }}
           onDeleted={() => {
-            /* Gone for good: the page says so where the video was. */
+            /* Gone for good: the page says so where the video was, and
+               the transcript and fact checks that went with it leave
+               the page too (they were only still here in memory). */
             setRoom((cur) =>
               cur ? { ...cur, recording_url: null, has_recording: false, recording_deleted_at: new Date().toISOString() } : cur
             );
+            setLines([]);
+            setChecks([]);
             setToast("Recording deleted");
           }}
           onSaved={(r) => {

@@ -14,7 +14,13 @@
    - the loop runs only while something is up.
    - a fixed number of emoji and of chat lines at once, whatever the
      size of the room. A line past the budget is a small mark over its
-     writer; the chat itself has the words. */
+     writer; the chat itself has the words.
+
+   A line's writer is ringed (2026-12-10, Jordan: "the chats are not
+   connected to the individual in the crowd"): the line stood over the
+   right figure on a hairline at a third strength, which among small
+   figures read as a line floating over the room. The ring is sized to
+   the figure, and the stem runs from it to the line. */
 
 import { useEffect, useRef } from "react";
 import { SayBudget, clipSay, edgeX, sayMs, shownFor, type CrowdProbe, type Spot, type VoiceBus, type VoiceEvent } from "./crowdTalk";
@@ -46,6 +52,16 @@ interface Mote {
   seated: boolean;
   /** When the picture began to move under it: it fades from then. */
   cut: number;
+}
+
+/** The ring round a line's writer, for a figure this tall on screen:
+    how wide it is, and how far its top stands above the figure's head
+    (where the stem starts). Never smaller than a ring can be seen at,
+    never so large it reaches the line. */
+export function ringFor(figure: number): { d: number; up: number } {
+  const f = Math.max(0, figure);
+  const d = Math.max(12, Math.min(f * 1.5, f + 12));
+  return { d, up: Math.max(0, (d - f) / 2) };
 }
 
 interface Line {
@@ -189,6 +205,13 @@ export default function CrowdVoices({
       }, 200);
     };
 
+    const ring = (el: HTMLElement, figure: number) => {
+      const { d, up } = ringFor(figure);
+      el.style.setProperty("--who-d", `${d.toFixed(1)}px`);
+      el.style.setProperty("--who-y", `${(figure / 2).toFixed(1)}px`);
+      el.style.setProperty("--who-up", `${up.toFixed(1)}px`);
+    };
+
     /* A line over its writer. One per person: a second replaces the
        first. Kept inside the picture, and lifted clear of a line it
        would cover. */
@@ -219,10 +242,13 @@ export default function CrowdVoices({
       both.className = "ag-say-words";
       both.append(name, words);
       box.append(both);
-      el.append(box);
+      const who = document.createElement("i");
+      who.className = "ag-say-who";
+      el.append(box, who);
       const x = spot.x * w;
       const y = spot.y * h;
       el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+      ring(el, spot.size * h);
       layer.append(el);
 
       const bw = box.offsetWidth;

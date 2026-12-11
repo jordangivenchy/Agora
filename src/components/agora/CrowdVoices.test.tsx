@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import CrowdVoices from "./CrowdVoices";
+import CrowdVoices, { ringFor } from "./CrowdVoices";
 import { VoiceBus, type CrowdProbe } from "./crowdTalk";
 
 /* What is drawn over the crowd, against a stand-in screen: a canvas that
@@ -176,6 +176,27 @@ describe("a chat line over its writer", () => {
     expect(textOf(lines()[0])).toBe(`<img src=x onerror="alert(1)"> hi`);
     expect(host.querySelector("img")).toBeNull();
     expect(lines()[0].style.transform).toContain("300.0px, 300.0px");
+  });
+
+  it("rings its writer, sized to their figure, with the stem starting at the ring", async () => {
+    await mount();
+    bus.say("ana", "Ana", "hello");
+    run(32);
+    const line = lines()[0];
+    expect(line.querySelector(".ag-say-who")).not.toBeNull();
+    /* A figure 18 px tall (3% of 600): a ring 27 across, centred half a
+       figure below the head, its top 4.5 above it. */
+    expect(line.style.getPropertyValue("--who-d")).toBe("27.0px");
+    expect(line.style.getPropertyValue("--who-y")).toBe("9.0px");
+    expect(line.style.getPropertyValue("--who-up")).toBe("4.5px");
+  });
+
+  it("keeps the ring visible round a speck and clear of the line round a large figure", () => {
+    expect(ringFor(5)).toEqual({ d: 12, up: 3.5 });
+    expect(ringFor(0).d).toBe(12);
+    expect(ringFor(20)).toEqual({ d: 30, up: 5 });
+    expect(ringFor(60)).toEqual({ d: 72, up: 6 });
+    for (const f of [0, 3, 8, 16, 24, 40, 90]) expect(ringFor(f).up).toBeLessThanOrEqual(6);
   });
 
   it("is replaced by the writer's next line, and leaves once it has been read", async () => {

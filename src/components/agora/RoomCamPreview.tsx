@@ -27,6 +27,7 @@ function Frame({
   screens,
   audience,
   chat,
+  emoji,
   layout,
   now,
   live,
@@ -35,6 +36,7 @@ function Frame({
   screens: number;
   audience: number;
   chat: number;
+  emoji: number;
   layout: StageLayout;
   now: () => number;
   live: boolean;
@@ -43,7 +45,7 @@ function Frame({
   const cam = planCam(W, H, layout);
   const kinds: GridKind[] = [...Array.from({ length: screens }, () => "screen" as const), ...Array.from({ length: people }, () => "camera" as const)].slice(0, 9);
   const plan = planGrid(kinds, stage.w, stage.h, 0, 16 / 9);
-  const data = useMemo(() => sampleRoomCam(FROM, SECONDS, audience, chat), [audience, chat]);
+  const data = useMemo(() => sampleRoomCam(FROM, SECONDS, audience, chat, emoji), [audience, chat, emoji]);
   const pct = (v: number, of: number) => `${(v / of) * 100}%`;
   return (
     <figure style={{ margin: 0 }}>
@@ -119,6 +121,7 @@ function Frame({
 export default function RoomCamPreview({
   audience,
   chat,
+  emoji,
   people,
   screens,
   cols,
@@ -127,6 +130,7 @@ export default function RoomCamPreview({
 }: {
   audience: number;
   chat: number;
+  emoji: number;
   people: number[];
   screens: number;
   cols: number;
@@ -145,7 +149,7 @@ export default function RoomCamPreview({
       )}
       <div style={big ? { width: W } : { display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 18 }}>
         {(big ? people.slice(0, 1) : people).map((n) => (
-          <Frame key={n} people={n} screens={screens} audience={audience} chat={chat} layout={layout} now={now} live={big} />
+          <Frame key={n} people={n} screens={screens} audience={audience} chat={chat} emoji={emoji} layout={layout} now={now} live={big} />
         ))}
       </div>
     </main>

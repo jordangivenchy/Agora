@@ -1,9 +1,10 @@
 /* The recorder's pass for telling us who is speaking. When a recording
    part starts (lib/recordingEgress) its page address carries `rk`, and
-   the page LiveKit films posts what it sees with it
-   (/api/internal/recording-speech). The pass is good for one room, for a
-   day and a half; it lets its holder do that one thing. Server-only
-   (node:crypto). */
+   the page LiveKit films posts what it sees with it: who is speaking
+   (/api/internal/recording-speech) and, from 2026-12-10, which emoji
+   people send (/api/internal/recording-reactions). The pass is good for
+   one room, for a day and a half; it lets its holder do those two
+   things. Server-only (node:crypto). */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 

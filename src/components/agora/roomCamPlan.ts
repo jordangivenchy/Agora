@@ -34,6 +34,8 @@
    One piece of logic for the website and, when it gets one, the phone
    app (Metro watches this folder). */
 
+import { STAGE_SPOT } from "./crowdTalk";
+
 export interface Box { x: number; y: number; w: number; h: number }
 
 /** Windows in the middle of the frame (every recording before the cam),
@@ -184,9 +186,9 @@ export const SKIP_MS = 3000;
     played from one to the other. Nothing when it went backwards or
     jumped: a viewer who skips ten minutes does not get ten minutes of
     chat in one burst. `sorted`: by time. */
-export function notesBetween(sorted: readonly CamNote[], from: number | null, to: number): CamNote[] {
+export function playedBetween<T extends { at: number }>(sorted: readonly T[], from: number | null, to: number): T[] {
   if (from === null || to <= from || to - from > SKIP_MS) return [];
-  /* The first note after `from`. */
+  /* The first one after `from`. */
   let lo = 0;
   let hi = sorted.length;
   while (lo < hi) {
@@ -194,7 +196,26 @@ export function notesBetween(sorted: readonly CamNote[], from: number | null, to
     if (sorted[mid].at <= from) lo = mid + 1;
     else hi = mid;
   }
-  const out: CamNote[] = [];
+  const out: T[] = [];
   for (let i = lo; i < sorted.length && sorted[i].at <= to; i++) out.push(sorted[i]);
   return out;
+}
+export const notesBetween: (sorted: readonly CamNote[], from: number | null, to: number) => CamNote[] = playedBetween;
+
+/* ── What they sent ── */
+
+/** Emoji someone sent during the recording: who (their id in the call),
+    when (epoch ms), which, and how many taps it stands for. Noted by the
+    page that was filmed (useRecorderReactions) and kept in
+    recording_reactions, because a reaction is otherwise gone the moment
+    it is drawn. Played with `playedBetween`, like the chat. */
+export interface CamReaction { id: string; at: number; e: string; n: number }
+
+/** Whose place in the cam an emoji rises from. Someone who sat in the
+    audience: their own (their seat while they are in it). Someone
+    listening without an account has no figure in the cam: their own id,
+    which finds no place, and the emoji comes up along the bottom. Anyone
+    else was on the stage (the host, a speaker): the stage. */
+export function reactionFrom(id: string, inAudience: ReadonlySet<string>): string {
+  return inAudience.has(id) || id.startsWith("guest-") ? id : STAGE_SPOT;
 }

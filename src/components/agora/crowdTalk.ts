@@ -139,6 +139,13 @@ export interface CrowdProbe {
   moving: (() => boolean) | null;
 }
 
+/** Asked of a probe in place of a person: the middle of the stage, at
+    the height of someone standing on it. For what the people on stage
+    send where the picture has no figure of them (the room cam beside a
+    recording: a host's emoji rise from the stage, not from the bottom
+    of the window). Not an id anyone has. */
+export const STAGE_SPOT = "@stage";
+
 export function hashOf(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {

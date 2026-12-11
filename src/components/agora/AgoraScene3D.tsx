@@ -23,7 +23,7 @@ import {
 } from "./queueLayout";
 import { GROUND, LANTERN_ANGLES, SCREEN, SKY, STAGE_LIGHT, STARS, STONE } from "./sceneTokens";
 import { softwareWebGL } from "@/lib/stageQuality";
-import type { CrowdProbe, Spot } from "./crowdTalk";
+import { STAGE_SPOT, type CrowdProbe, type Spot } from "./crowdTalk";
 import { isGuest } from "./roomPresence";
 
 export interface SeatedPerson {
@@ -67,6 +67,20 @@ interface Props {
       scene's picture while it rebuilds the screen's layers, and it must
       be back within a frame. */
   moving?: boolean;
+  /** The audience's vantage comes down to the front rows while only
+      they are filled (`closeUpFor`). For a picture too small to show a
+      handful of people from above the whole bowl: the room cam beside a
+      recording, where a figure was 4 to 8 pixels tall. */
+  closeUp?: boolean;
+}
+
+/** How far the audience's vantage comes in, 0 (the whole bowl) to 1 (the
+    front rows), for the furthest row anyone sits in: all the way while
+    the first two rows hold everyone, then a quarter back out for each
+    row after. Nobody in: the whole bowl. */
+export function closeUpFor(furthestRow: number | null): number {
+  if (furthestRow === null || !Number.isFinite(furthestRow)) return 0;
+  return Math.max(0, Math.min(1, 1 - (furthestRow - 1) / 4));
 }
 
 /* ── Deterministic PRNG ── */
@@ -1494,6 +1508,7 @@ export default function AgoraScene3D({
   background = false,
   moving = false,
   probe,
+  closeUp = false,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   /* The view lives in a ref so switching cameras never rebuilds the
@@ -1628,6 +1643,10 @@ export default function AgoraScene3D({
      figures with no name (people listening without an account). */
   const seatOfRef = useRef<Map<string, Seat3D>>(new Map());
   const namelessSeatsRef = useRef<Seat3D[]>([]);
+  /* How far in the audience's vantage is (closeUpFor), set as the crowd
+     is seated. */
+  const nearRef = useRef(0);
+  const closeUpRef = useRef(closeUp);
   const probeRef = useRef(probe);
   /* The render loop and the effects read the latest props through these
      refs. They are written after every commit — before any effect or
@@ -1643,6 +1662,7 @@ export default function AgoraScene3D({
     movingRef.current = moving;
     viewerCountRef.current = viewerCount;
     probeRef.current = probe;
+    closeUpRef.current = closeUp;
   });
 
   useEffect(() => {
@@ -1708,9 +1728,24 @@ export default function AgoraScene3D({
          boxes and the view toggle with a marble sliver at the foot. */
       speaker: { pos: new THREE.Vector3(0, 3.9, -20.5), look: new THREE.Vector3(0, 9.3, 10) },
     };
+    /* The audience's vantage brought down to the front rows (`closeUp`):
+       lower and nearer, so the few people in them are figures and not
+       specks, with the far half of the stage still in the picture. */
+    const CLOSE = { pos: new THREE.Vector3(0, 14, 12), look: new THREE.Vector3(0, 1.5, -9) };
+    const aimed = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+    /* Where the camera is headed: the view's vantage, or for the
+       audience's a place between it and the close one. */
+    const aim = (): { pos: THREE.Vector3; look: THREE.Vector3 } => {
+      const base = CAMS[viewRef.current];
+      const near = viewRef.current === "audience" ? nearRef.current : 0;
+      if (!near) return base;
+      aimed.pos.lerpVectors(base.pos, CLOSE.pos, near);
+      aimed.look.lerpVectors(base.look, CLOSE.look, near);
+      return aimed;
+    };
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 300);
-    const camPos = CAMS[viewRef.current].pos.clone();
-    const camLook = CAMS[viewRef.current].look.clone();
+    const camPos = aim().pos.clone();
+    const camLook = aim().look.clone();
     camera.position.copy(camPos);
     camera.lookAt(camLook);
 
@@ -1860,13 +1895,16 @@ export default function AgoraScene3D({
     const feetAt = new THREE.Vector3();
     /* On its way between the two vantages (the same half a unit that
        counts as having arrived, below). */
-    const onTheMove = () => camPos.distanceToSquared(CAMS[viewRef.current].pos) > 0.25;
+    const onTheMove = () => camPos.distanceToSquared(aim().pos) > 0.25;
     const locate = (id: string, out: Spot): boolean => {
       /* Only the bowl at rest: see CrowdProbe. Nor while the scene is a
          backdrop behind a gallery of windows or the call's small card. */
       if (viewRef.current !== "audience" || backgroundRef.current || onTheMove()) return false;
-      const standing = queueMembersRef.current.get(id);
-      if (standing) {
+      const standing = id === STAGE_SPOT ? undefined : queueMembersRef.current.get(id);
+      if (id === STAGE_SPOT) {
+        feetAt.set(0, 0.17, 0);
+        headAt.set(0, 1.87, 0);
+      } else if (standing) {
         feetAt.copy(standing.position);
         headAt.copy(standing.position);
         headAt.y += 1.54;
@@ -1896,6 +1934,7 @@ export default function AgoraScene3D({
     const t0 = performance.now();
     let lastFrame = t0;
     const DAMP = 2.8; // ≈ the old 0.045/frame feel at 60fps
+    const SNAP_MS = 1200;
 
     /* Adaptive quality: if a device can't hold ~45fps over a ~3s window,
        step down once per window — first the glass frosting, then a 1×
@@ -1982,7 +2021,7 @@ export default function AgoraScene3D({
          jitter: a wait of exactly 4 frames sometimes lands on the 5th, and
          the rhythm goes 4-5-4, a visible hitch. */
       if (movingRef.current) lastMoving = now;
-      const gliding = camPos.distanceToSquared(CAMS[viewRef.current].pos) > 0.01;
+      const gliding = camPos.distanceToSquared(aim().pos) > 0.01;
       const settling = now - lastMoving < 400;
       const budget = still ? 250 : backgroundRef.current && !settling && !gliding ? 66 : 0;
       if (budget && now - lastDraw < budget - 8) return;
@@ -2026,8 +2065,11 @@ export default function AgoraScene3D({
           m.opacity = base * (1 + Math.sin((t / period) * Math.PI * 2) * STARS.twinkleAmount);
         });
       }
-      const target = CAMS[viewRef.current];
-      const k = 1 - Math.exp(-DAMP * dt);
+      const target = aim();
+      /* In its first moments a close-up has no picture worth gliding
+         from: the crowd is seated just after the scene is built, and a
+         cam that opens on people in the front rows opens there. */
+      const k = closeUpRef.current && now - t0 < SNAP_MS ? 1 : 1 - Math.exp(-DAMP * dt);
       camPos.lerp(target.pos, k);
       camLook.lerp(target.look, k);
       /* Announce arrival once per vantage: the exponential glide never
@@ -2187,6 +2229,9 @@ export default function AgoraScene3D({
     }
     seatOfRef.current = seatOf;
     namelessSeatsRef.current = namelessSeats;
+    let furthest: number | null = null;
+    if (closeUpRef.current) for (const idx of occupancy.keys()) furthest = Math.max(furthest ?? 0, seats[idx].row);
+    nearRef.current = closeUpFor(furthest);
 
     crowdTickRef.current = buildChairsAndCrowd(crowd, seats, occupancy, figureTimeRef.current, crowdPrevRef.current);
     crowdPrevRef.current = { seats, layout };

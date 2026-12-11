@@ -14,7 +14,8 @@ import RoomCamPreview from "@/components/agora/RoomCamPreview";
      big      1 = one frame at the recording's own size (1920×1080), with
               the real cam in it:
      n        people in the audience
-     chat     chat lines a second */
+     chat     chat lines a second
+     emoji    reactions a second (one in five from the stage) */
 export default async function RoomCamPreviewPage({
   searchParams,
 }: {
@@ -35,6 +36,7 @@ export default async function RoomCamPreviewPage({
     <RoomCamPreview
       audience={Math.min(5000, num("n", 40))}
       chat={Math.min(20, num("chat", 0.7))}
+      emoji={Math.min(20, num("emoji", 0))}
       people={people.length ? people : [1]}
       screens={Math.min(2, num("screens", 0))}
       cols={Math.max(1, Math.min(5, num("cols", 3)))}

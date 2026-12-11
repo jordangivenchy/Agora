@@ -11,10 +11,14 @@ import {
   layoutSince,
   notesBetween,
   planCam,
+  playedBetween,
   presentAt,
+  reactionFrom,
   sortNotes,
   type Box,
+  type CamReaction,
 } from "./roomCamPlan";
+import { STAGE_SPOT } from "./crowdTalk";
 
 const W = 1920;
 const H = 1080;
@@ -173,5 +177,30 @@ describe("what was written", () => {
     expect(notesBetween(notes, 0, SKIP_MS + 1)).toEqual([]);
     expect(notesBetween(notes, 9500, 500)).toEqual([]);
     expect(notesBetween(notes, null, 5000)).toEqual([]);
+  });
+});
+
+describe("the emoji people sent", () => {
+  const sent: CamReaction[] = [
+    { id: "ana", at: 1000, e: "🔥", n: 2 },
+    { id: "host", at: 1400, e: "👏", n: 1 },
+    { id: "ana", at: 9000, e: "😂", n: 1 },
+  ];
+
+  it("are played as the video passes them, once, and not after a skip", () => {
+    expect(playedBetween(sent, 500, 1500).map((r) => r.e)).toEqual(["🔥", "👏"]);
+    expect(playedBetween(sent, 1500, 1750)).toEqual([]);
+    expect(playedBetween(sent, 0, SKIP_MS + 1)).toEqual([]);
+    expect(playedBetween(sent, null, 5000)).toEqual([]);
+  });
+
+  it("rise from the sender's seat, or from the stage for someone who was on it", () => {
+    const inAudience = new Set(["ana"]);
+    expect(reactionFrom("ana", inAudience)).toBe("ana");
+    expect(reactionFrom("host", inAudience)).toBe(STAGE_SPOT);
+  });
+
+  it("come up along the bottom for someone listening without an account", () => {
+    expect(reactionFrom("guest-4f9a1c2e", new Set())).toBe("guest-4f9a1c2e");
   });
 });

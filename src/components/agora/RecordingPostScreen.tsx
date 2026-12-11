@@ -244,6 +244,7 @@ export default function RecordingPostScreen({
   room,
   about,
   from,
+  startAt,
   onClose,
   onSaved,
   onView,
@@ -253,6 +254,9 @@ export default function RecordingPostScreen({
   /** The description as it stands (framing.about). */
   about: string;
   from: "ended" | "page";
+  /** "delete": open straight on "Delete this recording?" (the Delete
+      button on the recording's page); Cancel there closes the screen. */
+  startAt?: "delete";
   /** Leaving without (another) answer: "Decide later", Cancel, ×, and
       Back to home once it's decided over the room. */
   onClose: () => void;
@@ -267,9 +271,12 @@ export default function RecordingPostScreen({
   const [supabase] = useState(() => createClient());
   const visibility: Visibility =
     room.recording_visibility === "posted" || room.recording_visibility === "private" ? room.recording_visibility : "pending";
-  const [step, setStep] = useState<"ask" | "details" | "posted" | "private" | "delete" | "deleted">(from === "ended" ? "ask" : "details");
-  /* Where "Delete" was pressed, for Cancel to go back to. */
-  const [deleteFrom, setDeleteFrom] = useState<"ask" | "details">("ask");
+  const [step, setStep] = useState<"ask" | "details" | "posted" | "private" | "delete" | "deleted">(
+    startAt === "delete" ? "delete" : from === "ended" ? "ask" : "details"
+  );
+  /* Where "Delete" was pressed, for Cancel to go back to: a step of this
+     screen, or the page it was opened from. */
+  const [deleteFrom, setDeleteFrom] = useState<"ask" | "details" | "page">(startAt === "delete" ? "page" : "ask");
   const [title, setTitle] = useState(room.motion);
   const [draft, setDraft] = useState(about);
   const [busy, setBusy] = useState<Visibility | "delete" | null>(null);
@@ -456,7 +463,17 @@ export default function RecordingPostScreen({
             <button type="button" className="rps-btn danger" onClick={() => { void remove(); }} disabled={!!busy}>
               {busy === "delete" ? "Deleting…" : "Delete recording"}
             </button>
-            <button type="button" className="rps-btn" autoFocus onClick={() => { setError(null); setStep(deleteFrom); }} disabled={!!busy}>
+            <button
+              type="button"
+              className="rps-btn"
+              autoFocus
+              onClick={() => {
+                setError(null);
+                if (deleteFrom === "page") onClose();
+                else setStep(deleteFrom);
+              }}
+              disabled={!!busy}
+            >
               Cancel
             </button>
           </div>

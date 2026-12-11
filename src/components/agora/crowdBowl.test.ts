@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { MIN_SEAT_SCALE, REST_LAYOUT, ROW_STEP, SEAT_DEPTH, fillOrder, generateSeats, layoutFor, seatCount } from "./AgoraScene3D";
+import { MIN_SEAT_SCALE, REST_LAYOUT, ROW_STEP, SEAT_DEPTH, closeUpFor, fillOrder, generateSeats, layoutFor, seatCount } from "./AgoraScene3D";
 
 /* The bowl's stone never changes; how many sit on it does. */
 describe("the bowl's seats", () => {
@@ -112,5 +112,33 @@ describe("the bowl's seats", () => {
     const rows = order.map((i) => base[i].row);
     for (let i = 1; i < rows.length; i++) expect(rows[i]).toBeGreaterThanOrEqual(rows[i - 1]);
     expect(fillOrder(base)).toEqual(order);
+  });
+});
+
+describe("how far in the room cam's vantage comes", () => {
+  it("shows the whole bowl when nobody is in", () => {
+    expect(closeUpFor(null)).toBe(0);
+  });
+
+  it("is all the way in while the first two rows hold everyone", () => {
+    expect(closeUpFor(0)).toBe(1);
+    expect(closeUpFor(1)).toBe(1);
+  });
+
+  it("backs out a quarter for each row after, to the whole bowl", () => {
+    expect(closeUpFor(2)).toBe(0.75);
+    expect(closeUpFor(3)).toBe(0.5);
+    expect(closeUpFor(4)).toBe(0.25);
+    expect(closeUpFor(5)).toBe(0);
+    expect(closeUpFor(7)).toBe(0);
+  });
+
+  it("is all the way in for as many as the front rows seat", () => {
+    const seats = generateSeats(REST_LAYOUT);
+    const order = fillOrder(seats);
+    const furthest = (n: number) => Math.max(...order.slice(0, n).map((i) => seats[i].row));
+    expect(closeUpFor(furthest(1))).toBe(1);
+    expect(closeUpFor(furthest(12))).toBe(1);
+    expect(closeUpFor(furthest(seats.length))).toBe(0);
   });
 });

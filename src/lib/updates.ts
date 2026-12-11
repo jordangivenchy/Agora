@@ -42,6 +42,20 @@ export const UPDATES: Update[] = [
     milestone: true,
   },
   {
+    id: "emoji-from-seats-in-recordings",
+    state: "shipped",
+    date: "2026-12-10",
+    title: "Emoji and chat from each seat",
+    text: "Beside a recording, emoji now rise from the seat of whoever sent them, and each chat line is ringed to the person who wrote it. With a small audience the view moves in close. In the live amphitheater, chat lines are ringed to their writer too.",
+  },
+  {
+    id: "clearer-mic",
+    state: "shipped",
+    date: "2026-12-10",
+    title: "Less filtering on your microphone",
+    text: "A call no longer runs the heavier background filter on your voice, or stops sending while you are quiet, which could clip the start of a sentence. With a good microphone in a quiet room, turn on Original mic sound in the call's settings to send it as it is.",
+  },
+  {
     id: "audience-beside-recordings",
     state: "shipped",
     date: "2026-12-10",
@@ -62,7 +76,7 @@ export const UPDATES: Update[] = [
     state: "shipped",
     date: "2026-12-10",
     title: "Delete your recording",
-    text: "Hosts can delete a recording of their own discussion, for good.",
+    text: "Hosts can delete a recording of their own discussion, for good: right after the discussion ends, or later with the Delete button on the recording's page.",
   },
   {
     id: "recordings-open-at-once",
