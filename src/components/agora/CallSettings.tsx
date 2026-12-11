@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icons";
 import Restream from "./Restream";
+import { setOriginalMic, useOriginalMic } from "@/lib/micSound";
 
 export interface CallSettingsProps {
   cameras: MediaDeviceInfo[];
@@ -313,6 +314,7 @@ export default function CallSettings({
     setMicTestFailed(message);
   });
   const toneBusy = useRef(false);
+  const originalMic = useOriginalMic();
 
   const body = (key: Section) => {
     switch (key) {
@@ -402,6 +404,22 @@ export default function CallSettings({
                 level follows your system&apos;s microphone volume.
               </div>
             </div>
+
+            <label className="ag-set-row ag-set-row--switch">
+              <span>
+                Original mic sound
+                <small>
+                  Sends your microphone as it is, with no noise removal and no automatic volume. For a good
+                  microphone in a quiet room. Echo cancelling stays on.
+                </small>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={originalMic}
+                onChange={(e) => setOriginalMic(e.target.checked)}
+              />
+            </label>
           </>
         );
       case "display":

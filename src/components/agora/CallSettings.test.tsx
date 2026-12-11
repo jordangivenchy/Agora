@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import CallSettings from "./CallSettings";
+import { micCapture, readOriginalMic, setOriginalMic } from "@/lib/micSound";
 
 /* The call's microphone test. Once you can speak, the call holds your
    microphone muted — a live track switched off, which sounds like
@@ -165,5 +166,27 @@ describe("the call's settings", () => {
     expect(rows()).not.toContain("Restream");
     await open(null, { restreamRoomId: "90dabdf2-c208-46c9-8417-b5070fba44a0" });
     expect(rows()).toContain("Restream");
+  });
+});
+
+describe("original mic sound", () => {
+  const theSwitch = () =>
+    [...host.querySelectorAll<HTMLInputElement>('input[role="switch"]')].find((i) => /Original mic sound/.test(i.closest("label")?.textContent ?? ""))!;
+  afterEach(() => act(() => setOriginalMic(false)));
+
+  it("is off until asked for, and the choice is kept", async () => {
+    await open(null);
+    expect(theSwitch().checked).toBe(false);
+    expect(readOriginalMic()).toBe(false);
+    await act(async () => { theSwitch().click(); });
+    expect(theSwitch().checked).toBe(true);
+    expect(readOriginalMic()).toBe(true);
+    await act(async () => { theSwitch().click(); });
+    expect(readOriginalMic()).toBe(false);
+  });
+
+  it("asks the browser for less cleaning, and never for voice isolation or no echo cancelling", () => {
+    expect(micCapture(false)).toEqual({ echoCancellation: true, noiseSuppression: true, autoGainControl: true, voiceIsolation: false });
+    expect(micCapture(true)).toEqual({ echoCancellation: true, noiseSuppression: false, autoGainControl: false, voiceIsolation: false });
   });
 });

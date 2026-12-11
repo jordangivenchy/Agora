@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { logRoomEvent, noteRoomAction } from "@/lib/roomDiag";
+import { micCapture, readOriginalMic, useOriginalMic } from "@/lib/micSound";
 import {
   ConnectionState,
   createLocalAudioTrack,
@@ -295,7 +296,11 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
          between a call and a tab crash. */
       adaptiveStream: true,
       videoCaptureDefaults: { resolution: (phone ? VideoPresets.h360 : VideoPresets.h720).resolution },
-      publishDefaults: phone ? { simulcast: false, videoCodec: "h264" } : { simulcast: true },
+      /* The microphone, and what is sent of it (lib/micSound has why):
+         no "voice isolation", and sound is sent while the mic is quiet
+         too (`dtx` off), so a word after a pause is not clipped. */
+      audioCaptureDefaults: micCapture(readOriginalMic()),
+      publishDefaults: phone ? { simulcast: false, videoCodec: "h264", dtx: false } : { simulcast: true, dtx: false },
     });
     roomRef.current = room;
     let cancelled = false;
@@ -579,6 +584,31 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
       return "You don't have publish rights in this room — rejoining the stage should fix it.";
     return `Could not start the ${kind}: ${msg || "unknown error"}`;
   };
+
+  /* "Original mic sound" (the call's settings, lib/micSound): what the
+     microphone is opened with from here on, and, changed during a call,
+     the microphone opened again that way. A muted mic stays muted
+     through it (the library keeps a restarted track as it was). Before
+     the warm-up below, so a choice made while the call was connecting is
+     the one the first capture uses. */
+  const originalMic = useOriginalMic();
+  const micAsOpened = useRef<boolean | null>(null);
+  useEffect(() => {
+    const room = roomRef.current;
+    if (!room || !connected || external) return;
+    room.options.audioCaptureDefaults = { ...room.options.audioCaptureDefaults, ...micCapture(originalMic) };
+    const before = micAsOpened.current;
+    micAsOpened.current = originalMic;
+    if (before === null || before === originalMic) return;
+    const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack;
+    if (!track) return;
+    /* A copy: the library writes the device it settles on into what it
+       is handed. */
+    track.restartTrack({ ...room.options.audioCaptureDefaults }).catch((e) => {
+      console.warn("mic restart failed", e);
+      setMediaError(explainMediaError("microphone", e));
+    });
+  }, [originalMic, connected, external]);
 
   /* The mic works like Discord's: once you can speak, it's captured and
      published muted, so the button is an instant mute/unmute rather than
