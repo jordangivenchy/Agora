@@ -32,7 +32,10 @@ import { BODY_MIN, cleanTextError } from "@/lib/cleanText";
 import { fmtAgo, fmtViews, replayLength } from "@/lib/duration";
 import VerifiedMark from "@/components/VerifiedMark";
 import ShareSheet from "@/components/community/ShareSheet";
-import { parseTimeline, timelineEnd, videoTime, type TimelineSpan } from "./hlsTimeline";
+import { parseTimeline, recordingOffset, timelineEnd, videoTime, type TimelineSpan } from "./hlsTimeline";
+import { RoomCamOverVideo } from "./RoomCam";
+import { layoutSince, type StageLayout } from "./roomCamPlan";
+import { readRoomCam, type RoomCamData } from "@/lib/roomCamData";
 import RichEditor from "@/components/community/RichEditor";
 import RichText from "@/components/community/RichText";
 import { FACT_CHECK_SELECT, VERDICT_COLOR, VERDICT_LABEL, currentCheck, readFactChecks, type FactCheck } from "@/lib/factCheck/verdicts";
@@ -63,6 +66,27 @@ function writeTheater(next: boolean) {
 function subscribeTheater(f: () => void) {
   theaterListeners.add(f);
   return () => { theaterListeners.delete(f); };
+}
+
+/* The audience's cam over the picture (RoomCam): showing unless this
+   browser was told otherwise. The same kind of store as theater view. */
+const CAM_KEY = "agora:replay-audience";
+let camNow: boolean | null = null;
+const camListeners = new Set<() => void>();
+function readCam(): boolean {
+  if (camNow === null) {
+    try { camNow = localStorage.getItem(CAM_KEY) !== "0"; } catch { camNow = true; }
+  }
+  return camNow;
+}
+function writeCam(next: boolean) {
+  camNow = next;
+  try { localStorage.setItem(CAM_KEY, next ? "1" : "0"); } catch { /* private window: this visit only */ }
+  camListeners.forEach((f) => f());
+}
+function subscribeCam(f: () => void) {
+  camListeners.add(f);
+  return () => { camListeners.delete(f); };
 }
 
 type Person = {
@@ -680,6 +704,53 @@ export default function DebateReplay({
     [timeline, lines, videoOffset]
   );
 
+  /* ── The room cam: the amphitheater with the audience in it, beside
+     the picture and in step with it (roomCamPlan.ts). Read after the
+     page is up, never in its way. Only a recording filmed with room for
+     it has one (`layout` below); one nobody sat in shows the seats
+     empty, and one this viewer can't watch has none. ── */
+  const camOn = useSyncExternalStore(subscribeCam, readCam, () => true);
+  const [camRead, setCamRead] = useState<{ key: string; data: RoomCamData | null; layout: StageLayout } | null>(null);
+  const [camFits, setCamFits] = useState<{ key: string; fits: boolean } | null>(null);
+  const camHost = room?.host?.id ?? null;
+  const camEnd = room?.recording_ended_at ?? room?.ended_at ?? null;
+  const camKey = recordingUrl && startedAt && !hiddenFromMe ? `${roomId}|${startedAt}|${camEnd ?? ""}` : null;
+  useEffect(() => {
+    if (!camKey || !startedAt) return;
+    let alive = true;
+    const from = Date.parse(startedAt);
+    const to = camEnd ? Date.parse(camEnd) : null;
+    const sample = process.env.NODE_ENV !== "production" ? new URLSearchParams(window.location.search) : null;
+    const made = sample?.get("sample") === "audience";
+    /* ?sample=audience(&n=40&chat=2) on a dev server: a made-up audience,
+       on any recording (as if it had been filmed with room for the cam).
+       n=0 is a recording nobody sat in. */
+    const layout: StageLayout = made ? "left" : layoutSince(from);
+    const read: Promise<RoomCamData | null> = made
+      ? import("@/lib/roomCamSample").then((m) =>
+          m.sampleRoomCam(from, to ? (to - from) / 1000 : 600, sample?.get("n") ? Math.max(0, Number(sample.get("n")) || 0) : 18, Number(sample?.get("chat")) || undefined)
+        )
+      : layout === "left"
+        ? readRoomCam(supabase, roomId, camHost, from, to)
+        : Promise.resolve(null);
+    void read
+      .catch(() => null)
+      .then((data) => {
+        if (alive) setCamRead({ key: camKey, data, layout });
+      });
+    return () => { alive = false; };
+  }, [camKey, startedAt, camEnd, camHost, roomId, supabase]);
+  const cam = camKey && camRead?.key === camKey ? camRead : null;
+  const camWallAt = useCallback(
+    (videoSeconds: number) => (Number.isFinite(startedAtMs) ? startedAtMs + recordingOffset(timeline, startedAtMs, videoSeconds) * 1000 : null),
+    [timeline, startedAtMs]
+  );
+  const noteCamFits = useCallback((fits: boolean) => {
+    if (camKey) setCamFits((had) => (had?.key === camKey && had.fits === fits ? had : { key: camKey, fits }));
+  }, [camKey]);
+  /* Its button, once there is a cam to show or hide. */
+  const camOffered = !!cam?.data && !!camKey && camFits?.key === camKey && camFits.fits;
+
   /* Follow playback: the line whose offset most recently passed is current. */
   const seekable = lines.some((l) => l.offset_seconds !== null);
   const currentId = useMemo(() => {
@@ -1018,21 +1089,29 @@ export default function DebateReplay({
                     onError={setPlayerError}
                     theater={theater}
                     onTheaterChange={writeTheater}
+                    audience={camOn}
+                    onAudienceChange={camOffered ? writeCam : undefined}
                     marks={marks}
                     range={range}
                     startAt={openAt}
                     startPending={startPending}
                     autoPlay
                     overlay={
-                      overlayCheck ? (
-                        <FactCheckOverlay
-                          key={overlayCheck.id}
-                          check={overlayCheck}
-                          speaker={nameFor(overlayCheck.speaker_id)}
-                          onOpen={openChecks}
-                          onDismiss={() => setDismissed((d) => new Set(d).add(overlayCheck.id))}
-                        />
-                      ) : null
+                      <>
+                        {/* Mounted even while hidden, so the player knows whether to offer its button. */}
+                        {cam?.data && (
+                          <RoomCamOverVideo video={videoRef} layout={cam.layout} roomId={roomId} data={cam.data} wallAt={camWallAt} onFits={noteCamFits} shown={camOn} />
+                        )}
+                        {overlayCheck ? (
+                          <FactCheckOverlay
+                            key={overlayCheck.id}
+                            check={overlayCheck}
+                            speaker={nameFor(overlayCheck.speaker_id)}
+                            onOpen={openChecks}
+                            onDismiss={() => setDismissed((d) => new Set(d).add(overlayCheck.id))}
+                          />
+                        ) : null}
+                      </>
                     }
                     errorFallback={
                       <div className="dr-player-error">

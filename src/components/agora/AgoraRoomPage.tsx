@@ -52,6 +52,7 @@ import RoomFrame from "@/components/agora/RoomFrame";
 import MiniCall from "@/components/agora/MiniCall";
 import { takeCoverScroll, useCallSlot } from "@/components/agora/CallSlot";
 import { plainLinkUrl, pointsToRoom, softNavTarget } from "@/lib/softNav";
+import { layoutSince } from "./roomCamPlan";
 import "@/app/agora/agora.css";
 import { sessionUser } from "@/lib/session";
 
@@ -364,6 +365,14 @@ function AgoraRoom({ roomId }: { roomId: string }) {
     const raw = new URLSearchParams(window.location.search).get("rk");
     return raw ? raw.split("?")[0] : null;
   }, [broadcast, ownStream]);
+  /* LiveKit's recorder films the windows moved left, leaving a column
+     down the right of the frame for the audience's cam that a
+     recording's page draws there (roomCamPlan.ts). Decided by when the
+     recording began, the same rule the recording's page goes by; a
+     host's own stream keeps its windows centred. */
+  const [openedAt] = useState(() => Date.now());
+  const recordingBegan = (room as { recording_started_at?: string | null } | null)?.recording_started_at;
+  const camSide = broadcast && !ownStream && layoutSince(recordingBegan ? Date.parse(recordingBegan) : null, openedAt) === "left";
   const [closingStage, setClosingStage] = useState(false);
   const [elapsed, setElapsed] = useState("00:00:00");
   const [view, setView] = useState<AgoraView>("audience");
@@ -2272,7 +2281,7 @@ function AgoraRoom({ roomId }: { roomId: string }) {
     <>
     {(phase === "shrinking" || phase === "growing") && <div ref={scrimRef} className="ag-call-scrim" aria-hidden="true" />}
     <div ref={frameRef} className={`ag-call-frame${frameState}`} inert={phase !== "full"}>
-    <div className={`ag-root${railCollapsed ? " rail-collapsed" : ""}${chatOpen ? " ag-chat-open" : ""}${broadcast ? " ag-root--recording" : ""}${ownStream ? " ag-root--own" : ""}`}>
+    <div className={`ag-root${railCollapsed ? " rail-collapsed" : ""}${chatOpen ? " ag-chat-open" : ""}${broadcast ? " ag-root--recording" : ""}${ownStream ? " ag-root--own" : ""}${camSide ? " ag-root--camside" : ""}`}>
       {entering !== "gone" && (
         <div className={`ld-page-wait${entering === "leaving" ? " is-leaving" : ""}`}>
           <LoadingScreen plain label="Entering the Agora" />

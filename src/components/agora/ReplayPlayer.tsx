@@ -13,7 +13,8 @@
    Controls fade while playing and reappear on any pointer or key
    activity. Keyboard on the focused player: space/k toggles, ←/→ scrub
    5s, j/l 10s, </> slow down and speed up, m mutes, f fullscreens,
-   p picture in picture, t theater (where the page offers it). */
+   p picture in picture, t theater and a the audience's cam (where the
+   page offers them). */
 
 import {
   forwardRef,
@@ -84,6 +85,11 @@ export interface ReplayPlayerProps {
       key); the page owns the state and the layout. */
   theater?: boolean;
   onTheaterChange?: (next: boolean) => void;
+  /** The audience's cam (RoomCam, which the page draws in `overlay`):
+      passing onAudienceChange adds its button (and the a key); the page
+      owns whether it is showing. */
+  audience?: boolean;
+  onAudienceChange?: (next: boolean) => void;
   /** Moments marked on the seek bar (the fact checks), in video seconds. */
   marks?: Array<{ at: number; color: string; label: string }>;
   /** Drawn over the picture, under the controls, in full screen too (the
@@ -93,7 +99,7 @@ export interface ReplayPlayerProps {
 }
 
 const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
-  function ReplayPlayer({ src, poster, onTimeUpdate, onSeeking, errorFallback, onError, range, startAt, startPending = false, autoPlay = false, clipRoomId, theater = false, onTheaterChange, marks, overlay, style }, fwdRef) {
+  function ReplayPlayer({ src, poster, onTimeUpdate, onSeeking, errorFallback, onError, range, startAt, startPending = false, autoPlay = false, clipRoomId, theater = false, onTheaterChange, audience = true, onAudienceChange, marks, overlay, style }, fwdRef) {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const wrapRef = useRef<HTMLDivElement | null>(null);
     const barRef = useRef<HTMLDivElement | null>(null);
@@ -390,6 +396,7 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
           else if (e.key === "f") { toggleFs(); }
           else if (e.key === "p" && canPip) { togglePip(); }
           else if (e.key === "t" && onTheaterChange && !fs) { onTheaterChange(!theater); }
+          else if (e.key === "a" && onAudienceChange) { onAudienceChange(!audience); }
         }}
         style={{
           position: "relative", width: "100%", borderRadius: fs ? 0 : 12,
@@ -613,6 +620,17 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
             {cast && (
               <button onClick={pickCast} aria-label="Cast" title="Cast to a device" className="rp-btn">
                 <Icon name="cast" />
+              </button>
+            )}
+            {onAudienceChange && (
+              <button
+                onClick={() => onAudienceChange(!audience)}
+                aria-label={audience ? "Hide the audience" : "Show the audience"}
+                aria-pressed={audience}
+                title={audience ? "Hide the audience (a)" : "Show the audience (a)"}
+                className={`rp-btn rp-audience${audience ? " is-on" : ""}`}
+              >
+                <Icon name="users" />
               </button>
             )}
             {onTheaterChange && !fs && (

@@ -64,7 +64,12 @@ export function egressClient(): EgressClient | null {
    cameras are drawn half again as large (the recorder takes their full
    720p layer) and screen shares at the 1080p they are sent at. If parts
    start ending early again ("CPU exhausted" in the egress details),
-   this is the line to take back to 1280×720 at 3000 kbps. */
+   this is the line to take back to 1280×720 at 3000 kbps.
+
+   The frame's size also decides whether a recording gets the audience's
+   cam on its page: at 1920 wide the windows are filmed moved left, with
+   a column beside them for it; at 1280 they stay centred and there is
+   no cam (components/agora/roomCamPlan.ts). */
 export const RECORDING_ENCODING = () =>
   new EncodingOptions({ width: 1920, height: 1080, framerate: 30, videoBitrate: 5000, audioBitrate: 128 });
 

@@ -954,7 +954,13 @@
   bottom: calc(var(--ag-controls-h) + var(--ag-controls-lift) + 74px);
   /* Wider than the first cut (78% / 1080px): with two panes splitting the
      row, the old cap left each debater a modest window in a sea of night.
-     The stage is the show — let it be most of the frame. */
+     The stage is the show — let it be most of the frame.
+
+     The recorder films this box too (moved left: .ag-root--camside,
+     below), and a recording's page puts the audience's cam in the
+     column that leaves down the right of the frame: top, bottom and
+     width here are repeated in roomCamPlan.ts (filmedStage). Change
+     them together. */
   width: min(88%, 1440px);
   display: flex;
   flex-direction: column;
@@ -3653,6 +3659,18 @@ button.ag-lgal-face[data-talking]:hover {
 .ag-root--recording *::before,
 .ag-root--recording *::after {
   backdrop-filter: none !important;
+}
+/* Filmed for the audience's cam: the windows moved left, which leaves a
+   column 480px wide down the right of a 1920px frame. A recording's page
+   draws the cam in the middle of that column (roomCamPlan.ts: these
+   numbers are repeated in filmedStage). A narrower frame keeps its
+   windows centred: the column would take too much of it. */
+@media (min-width: 1600px) {
+  .ag-root--camside .ag-cast:not(.ag-cast--anchored) {
+    left: 40px;
+    transform: none;
+    width: calc(100% - 520px);
+  }
 }
 .ag-root--recording .ag-cast-duo { perspective: none; }
 .ag-root--recording .ag-cast-pane { --pane-rot: 0deg; }

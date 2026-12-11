@@ -57,14 +57,28 @@ interface Line {
   gone: boolean;
 }
 
-export default function CrowdVoices({ bus, probe, lines = true }: { bus: VoiceBus; probe: CrowdProbe; lines?: boolean }) {
+export default function CrowdVoices({
+  bus,
+  probe,
+  lines = true,
+  most,
+}: {
+  bus: VoiceBus;
+  probe: CrowdProbe;
+  lines?: boolean;
+  /** Chat lines up at once, where the picture is too small for the usual
+      number (the room cam beside a recording). */
+  most?: number;
+}) {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const linesRef = useRef(lines);
+  const mostRef = useRef(most);
   useEffect(() => {
     linesRef.current = lines;
-  }, [lines]);
+    mostRef.current = most;
+  }, [lines, most]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -187,9 +201,9 @@ export default function CrowdVoices({ bus, probe, lines = true }: { bus: VoiceBu
         had.until = now + sayMs(text);
         return;
       }
-      const most = w < NARROW ? SAY_NARROW : SAY_WIDE;
+      const atOnce = mostRef.current ?? (w < NARROW ? SAY_NARROW : SAY_WIDE);
       const up = [...said.values()].filter((l) => !l.gone);
-      if (up.length >= most) retire(up.find((l) => !l.own) ?? up[0]);
+      if (up.length >= atOnce) retire(up.find((l) => !l.own) ?? up[0]);
 
       const el = document.createElement("div");
       el.className = `ag-say${e.own ? " ag-say--own" : ""}`;
