@@ -12,6 +12,7 @@ import {
   sayMs,
   shownFor,
   type VoiceEvent,
+  onLayer,
 } from "./crowdTalk";
 
 describe("what may be drawn as an emoji", () => {
@@ -129,5 +130,32 @@ describe("a chat line over its writer", () => {
     expect([0, 1, 2, 3].map((t) => budget.take(t))).toEqual([true, true, true, false]);
     expect(budget.take(1100)).toBe(true);
     expect(budget.take(1200)).toBe(false);
+  });
+});
+
+describe("a place in the picture, on what is drawn over it", () => {
+  const out = { x: 0, y: 0, figure: 0 };
+  it("is the same place where the two are one box", () => {
+    const box = { left: 0, top: 0, width: 1000, height: 600 };
+    expect(onLayer({ x: 0.3, y: 0.5, size: 0.03 }, box, box, out)).toBe(true);
+    expect(out).toEqual({ x: 300, y: 300, figure: 18 });
+  });
+  it("is measured on the picture, which may run past the layer (the scene behind a room's chat)", () => {
+    const picture = { left: 0, top: 0, width: 1920, height: 1000 };
+    const layer = { left: 0, top: 0, width: 1600, height: 1000 };
+    /* The middle of the column beside the chat is 800 px in: 0.4167 of
+       the picture. Taken as a share of the layer it was 667, four seats
+       to the left. */
+    expect(onLayer({ x: 800 / 1920, y: 0.5, size: 0.02 }, picture, layer, out)).toBe(true);
+    expect(out.x).toBeCloseTo(800, 5);
+    expect(out.figure).toBe(20);
+    /* A seat behind the chat is not on the layer. */
+    expect(onLayer({ x: 0.9, y: 0.5, size: 0.02 }, picture, layer, out)).toBe(false);
+  });
+  it("allows for a layer that starts somewhere else on the page", () => {
+    const picture = { left: 100, top: 50, width: 400, height: 250 };
+    const layer = { left: 120, top: 60, width: 300, height: 200 };
+    expect(onLayer({ x: 0.5, y: 0.5, size: 0.1 }, picture, layer, out)).toBe(true);
+    expect(out).toEqual({ x: 180, y: 115, figure: 25 });
   });
 });

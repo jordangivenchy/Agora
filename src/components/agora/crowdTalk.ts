@@ -137,6 +137,34 @@ export interface Spot {
 export interface CrowdProbe {
   locate: ((id: string, out: Spot) => boolean) | null;
   moving: (() => boolean) | null;
+  /** The box the picture is drawn in, on the page. A Spot is a place in
+      that box, which is not always the box of what is drawn over it: in
+      a room the scene runs the whole width of the window, behind the
+      chat, and the emoji and chat lines are drawn over the column beside
+      the chat. Absent, the two are taken to be the same box. */
+  frame?: (() => PictureBox) | null;
+}
+
+export interface PictureBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** A place in the picture (a Spot) as a place, in pixels, on a layer
+    whose top left corner is at `layer` on the page. False when it falls
+    outside the layer (a seat behind the chat). */
+export function onLayer(
+  spot: Spot,
+  picture: PictureBox,
+  layer: { left: number; top: number; width: number; height: number },
+  out: { x: number; y: number; figure: number }
+): boolean {
+  out.x = picture.left - layer.left + spot.x * picture.width;
+  out.y = picture.top - layer.top + spot.y * picture.height;
+  out.figure = spot.size * picture.height;
+  return out.x >= 0 && out.x <= layer.width && out.y >= 0 && out.y <= layer.height;
 }
 
 /** Asked of a probe in place of a person: the middle of the stage, at

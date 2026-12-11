@@ -1928,6 +1928,7 @@ export default function AgoraScene3D({
     if (probed) {
       probed.locate = locate;
       probed.moving = onTheMove;
+      probed.frame = () => host.getBoundingClientRect();
     }
 
     let raf = 0;
@@ -2154,7 +2155,7 @@ export default function AgoraScene3D({
     /* ── Teardown ── */
     return () => {
       cancelAnimationFrame(raf);
-      if (probed?.locate === locate) probed.locate = probed.moving = null;
+      if (probed?.locate === locate) probed.locate = probed.moving = probed.frame = null;
       observer.disconnect();
       queueGroupRef.current = null;
       queueMembersRef.current.clear();

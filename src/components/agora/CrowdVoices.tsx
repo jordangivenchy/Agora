@@ -23,7 +23,7 @@
    the figure, and the stem runs from it to the line. */
 
 import { useEffect, useRef } from "react";
-import { SayBudget, clipSay, edgeX, sayMs, shownFor, type CrowdProbe, type Spot, type VoiceBus, type VoiceEvent } from "./crowdTalk";
+import { SayBudget, clipSay, edgeX, onLayer, sayMs, shownFor, type CrowdProbe, type Spot, type VoiceBus, type VoiceEvent } from "./crowdTalk";
 
 /** Emoji up at once: a desktop, and anything narrower (a phone draws the
     room with less to spare). */
@@ -168,6 +168,32 @@ export default function CrowdVoices({
     const spot: Spot = { x: 0, y: 0, size: 0 };
     let raf = 0;
 
+    /* Where a person is, on this layer. The scene's picture is not always
+       this layer's box: in a room it runs the whole width of the window,
+       behind the chat, and this layer covers the column beside the chat.
+       A place in the picture used to be taken as the same place in this
+       layer, so with the chat open everything a person sent came out of
+       a seat to their left ("its coming from an empty seat", Jordan,
+       2026-12-10, in a live room). */
+    const here = { left: 0, top: 0, width: w, height: h };
+    const picture = { left: 0, top: 0, width: w, height: h };
+    const at = { x: 0, y: 0, figure: 0 };
+    const measure = () => {
+      here.width = picture.width = w;
+      here.height = picture.height = h;
+      here.left = here.top = picture.left = picture.top = 0;
+      const box = probe.frame?.();
+      if (!box || box.width < 2 || box.height < 2) return;
+      const mine = root.getBoundingClientRect();
+      here.left = mine.left;
+      here.top = mine.top;
+      picture.left = box.left;
+      picture.top = box.top;
+      picture.width = box.width;
+      picture.height = box.height;
+    };
+    const find = (id: string): boolean => !!probe.locate?.(id, spot) && onLayer(spot, picture, here, at);
+
     const cap = () => (w < NARROW ? CAP_NARROW : CAP_WIDE);
     const wake = () => {
       if (!raf) raf = requestAnimationFrame(frame);
@@ -178,14 +204,14 @@ export default function CrowdVoices({
        larger, and it climbs a few heads; from the bottom edge it is one
        size and climbs a quarter of the picture. */
     const launch = (sprite: CanvasImageSource, id: string, now: number, delay: number, seated: boolean) => {
-      const figure = spot.size * h;
+      const figure = at.figure;
       const size = seated ? Math.max(14, Math.min(34, figure * 1.15)) : w < NARROW ? 24 : 28;
       motes.push({
         sprite,
         born: now + delay,
         life: seated ? 1500 + Math.random() * 500 : 1900 + Math.random() * 600,
-        x: (seated ? spot.x : edgeX(id)) * w + (Math.random() - 0.5) * size * 0.9,
-        y: seated ? spot.y * h - size * 0.35 : h * 0.84,
+        x: (seated ? at.x : edgeX(id) * w) + (Math.random() - 0.5) * size * 0.9,
+        y: seated ? at.y - size * 0.35 : h * 0.84,
         size,
         rise: still ? 0 : seated ? Math.max(38, Math.min(120, figure * 3.4)) + Math.random() * 14 : h * (0.2 + Math.random() * 0.08),
         sway: still ? 0 : size * (0.25 + Math.random() * 0.3),
@@ -245,10 +271,10 @@ export default function CrowdVoices({
       const who = document.createElement("i");
       who.className = "ag-say-who";
       el.append(box, who);
-      const x = spot.x * w;
-      const y = spot.y * h;
+      const x = at.x;
+      const y = at.y;
       el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-      ring(el, spot.size * h);
+      ring(el, at.figure);
       layer.append(el);
 
       const bw = box.offsetWidth;
@@ -274,7 +300,8 @@ export default function CrowdVoices({
     const hear = (e: VoiceEvent) => {
       if (document.hidden || w < 2 || h < 2) return;
       const now = performance.now();
-      const seated = !!probe.locate?.(e.id, spot);
+      measure();
+      const seated = find(e.id);
       if (e.kind === "react") {
         const n = shownFor(e.n, motes.length, cap());
         if (!n) return;
@@ -318,13 +345,14 @@ export default function CrowdVoices({
         ctx!.drawImage(m.sprite, m.x + Math.sin(m.phase + t * 5.5) * m.sway - size / 2, m.y - m.rise * up - size / 2, size, size);
       }
       ctx!.globalAlpha = 1;
+      if (said.size) measure();
       for (const line of said.values()) {
         if (line.gone) continue;
-        if (now > line.until || !probe.locate?.(line.id, spot)) {
+        if (now > line.until || !find(line.id)) {
           retire(line);
           continue;
         }
-        line.el.style.transform = `translate3d(${(spot.x * w).toFixed(1)}px, ${(spot.y * h).toFixed(1)}px, 0)`;
+        line.el.style.transform = `translate3d(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px, 0)`;
       }
       if (motes.length || said.size) raf = requestAnimationFrame(frame);
     }

@@ -2498,7 +2498,15 @@ function AgoraRoom({ roomId }: { roomId: string }) {
           moving={phase === "shrinking" || phase === "growing" || railSliding}
           performanceMode={broadcast}
           flat={phone || broadcast || simpleStage.on}
-          background={layout !== "stage" || phase === "mini"}
+          /* A backdrop only behind something: the windows of a flat layout
+             (which are up in speaker view alone) or the call's card. In
+             audience view the bowl is the picture whatever layout is
+             remembered: counted as a backdrop there, it drew no chat line
+             over anyone and sent every emoji up from the bottom edge, for
+             whoever had last picked a windows layout (a host, usually).
+             "In the audience view the speaker should also see the chat"
+             (Jordan, 2026-12-10). */
+          background={(view === "speaker" && layout !== "stage") || phase === "mini"}
           roomId={roomId}
           /* Flat layouts (gallery / multi) carry every picture themselves —
              the scene's 3D speaker panels and mic medallion would peek

@@ -199,6 +199,35 @@ describe("a chat line over its writer", () => {
     for (const f of [0, 3, 8, 16, 24, 40, 90]) expect(ringFor(f).up).toBeLessThanOrEqual(6);
   });
 
+  it("stands over its writer where the picture is wider than what is drawn over it (a room with the chat open)", async () => {
+    /* The scene runs the whole 1320 px of the window, behind the chat;
+       this layer is the 1000 px column beside the chat. Ana, at 0.3 of
+       the picture, is 396 px in, not 300. */
+    probe.frame = () => ({ left: 0, top: 0, width: 1320, height: 600 });
+    await mount();
+    bus.say("ana", "Ana", "hello");
+    run(32);
+    expect(lines()[0].style.transform).toBe("translate3d(396.0px, 300.0px, 0)");
+    /* Someone whose seat is behind the chat has no place on this layer:
+       no line, and their emoji come up from the bottom. */
+    SEATS.far = { x: 0.9, y: 0.5 };
+    bus.say("far", "Far", "over here");
+    bus.react("far", "🔥", 1);
+    run(160);
+    expect(lines().map(textOf)).toEqual(["hello"]);
+    expect(Math.max(...drawn)).toBeGreaterThan(400);
+    delete SEATS.far;
+  });
+
+  it("is placed by where the picture is on the page, not only by its size (the room cam, set into a page)", async () => {
+    probe.frame = () => ({ left: 700, top: 200, width: 1000, height: 600 });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 700, top: 200, right: 1700, bottom: 800, width: 1000, height: 600, x: 700, y: 200, toJSON() {} } as DOMRect);
+    await mount();
+    bus.say("ana", "Ana", "hello");
+    run(32);
+    expect(lines()[0].style.transform).toBe("translate3d(300.0px, 300.0px, 0)");
+  });
+
   it("is replaced by the writer's next line, and leaves once it has been read", async () => {
     await mount();
     bus.say("ana", "Ana", "first");
