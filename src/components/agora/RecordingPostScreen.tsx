@@ -14,12 +14,22 @@
    description and trim, to post it later or change what's posted).
 
    The trim cuts nothing: it's where the posted recording starts and ends
-   (recording_trim_start / _end), the files stay whole, as clips do. */
+   (recording_trim_start / _end), the files stay whole, as clips do.
+
+   A recording filmed with room for the audience's cam (roomCamPlan.ts)
+   also asks whether to show it (Jordan, 2026-12-10: "the option to have
+   it … or not", before posting): the preview draws the cam as the
+   recording's page will, and the switch takes it off for everyone
+   (recording_cam, 20261210_recording_cam). */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ReplayPlayer from "./ReplayPlayer";
+import { RoomCamOverVideo } from "./RoomCam";
+import { camLayoutFor, useRoomCam } from "./useRoomCam";
+import { parseTimeline, recordingOffset, type TimelineSpan } from "./hlsTimeline";
 import RichEditor from "@/components/community/RichEditor";
+import { SwitchRow } from "@/components/SettingsParts";
 import { Icon } from "@/components/icons";
 import { createClient } from "@/lib/supabase-browser";
 import { BODY_MIN, NAME_MIN, cleanTextError } from "@/lib/cleanText";
@@ -35,6 +45,10 @@ const TITLE_MAX = 300;
    hasn't let go of yet (it finishes a few seconds after the stream). */
 const POLL_MS = 4000;
 const POLL_TRIES = 45;
+/* The preview is a third of a recording's width: the cam is drawn in it
+   smaller than a recording's own page would bother with. */
+const PREVIEW_CAM_MIN = 90;
+const NO_SPANS: TimelineSpan[] = [];
 
 export type Visibility = "pending" | "posted" | "private";
 
@@ -48,6 +62,13 @@ export type PostableRoom = {
   recording_visibility?: string | null;
   recording_trim_start?: number | null;
   recording_trim_end?: number | null;
+  /** For the audience's cam: when it was filmed, whose room it is, and
+      whether the host has taken the cam off (absent reads as on). */
+  recording_started_at?: string | null;
+  recording_ended_at?: string | null;
+  recording_cam?: boolean | null;
+  host_id?: string | null;
+  host?: { id: string } | null;
 };
 
 export type PostResult = {
@@ -56,6 +77,8 @@ export type PostResult = {
   visibility: Visibility;
   trim_start: number | null;
   trim_end: number | null;
+  /** The audience's cam shows on the recording. */
+  cam: boolean;
 };
 
 /** Over everything, the navbar too: the page under it is a stacking
@@ -90,8 +113,16 @@ function deleteDay(room: PostableRoom): string | null {
     playlist: looked at again until the recorder lets go of it. Read
     through our own origin (the bucket sends no CORS headers), past the
     browser's cache. */
-function useRecording(roomId: string, url: string | null): { state: "checking" | "saving" | "ready" | "stuck"; duration: number } {
-  const [seen, setSeen] = useState<{ url: string | null; state: "checking" | "saving" | "ready" | "stuck"; duration: number }>({ url, state: "checking", duration: 0 });
+function useRecording(
+  roomId: string,
+  url: string | null
+): { state: "checking" | "saving" | "ready" | "stuck"; duration: number; spans: TimelineSpan[] } {
+  const [seen, setSeen] = useState<{ url: string | null; state: "checking" | "saving" | "ready" | "stuck"; duration: number; spans: TimelineSpan[] }>({
+    url,
+    state: "checking",
+    duration: 0,
+    spans: NO_SPANS,
+  });
   useEffect(() => {
     if (!url) return;
     let alive = true;
@@ -101,20 +132,23 @@ function useRecording(roomId: string, url: string | null): { state: "checking" |
       tries += 1;
       try {
         const res = await fetch(`/api/recordings/${roomId}/timeline`, { cache: "no-store" });
-        const p = res.ok ? playlistState(await res.text()) : null;
+        const text = res.ok ? await res.text() : null;
+        const p = text ? playlistState(text) : null;
         if (!alive) return;
-        if (p?.final && p.duration > 0) {
-          setSeen({ url, state: "ready", duration: p.duration });
+        if (text && p?.final && p.duration > 0) {
+          /* The finished playlist also says when each part was filmed,
+             which is what places the audience's cam in time. */
+          setSeen({ url, state: "ready", duration: p.duration, spans: parseTimeline(text) });
           return;
         }
       } catch {
         if (!alive) return;
       }
       if (tries >= POLL_TRIES) {
-        setSeen({ url, state: "stuck", duration: 0 });
+        setSeen({ url, state: "stuck", duration: 0, spans: NO_SPANS });
         return;
       }
-      setSeen((cur) => (cur.url === url && cur.state === "saving" ? cur : { url, state: "saving", duration: 0 }));
+      setSeen((cur) => (cur.url === url && cur.state === "saving" ? cur : { url, state: "saving", duration: 0, spans: NO_SPANS }));
       timer = setTimeout(look, POLL_MS);
     };
     void look();
@@ -123,7 +157,7 @@ function useRecording(roomId: string, url: string | null): { state: "checking" |
       if (timer) clearTimeout(timer);
     };
   }, [roomId, url]);
-  return seen.url === url ? seen : { state: "checking", duration: 0 };
+  return seen.url === url ? seen : { state: "checking", duration: 0, spans: NO_SPANS };
 }
 
 /** Where the posted recording starts and ends: two handles on a bar the
@@ -255,6 +289,28 @@ export default function RecordingPostScreen({
   const [now, setNow] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
+  /* The audience's cam, on a recording filmed with room for it: shown in
+     the preview as the recording's page will draw it, and the host's
+     choice of whether it shows at all. */
+  const startedAt = room.recording_started_at ?? null;
+  const [hasCam] = useState(() => camLayoutFor(startedAt) === "left");
+  const camWas = room.recording_cam !== false;
+  const [camOn, setCamOn] = useState(camWas);
+  const cam = useRoomCam(supabase, room.id, {
+    hostId: room.host_id ?? room.host?.id ?? null,
+    startedAt,
+    endedAt: room.recording_ended_at ?? room.ended_at ?? null,
+    enabled: hasCam && step === "details",
+  });
+  const spans = rec.spans;
+  const camWallAt = useCallback(
+    (videoSeconds: number) => {
+      const began = startedAt ? Date.parse(startedAt) : NaN;
+      return Number.isFinite(began) ? began + recordingOffset(spans, began, videoSeconds) * 1000 : null;
+    },
+    [spans, startedAt]
+  );
+
   const seek = useCallback((t: number) => {
     const v = videoRef.current;
     if (!v) return;
@@ -324,13 +380,17 @@ export default function RecordingPostScreen({
       recording_trim_end: trim.end,
     };
     if (motion !== room.motion) patch.motion = motion;
+    /* Only when the host changed it: a recording with no cam, or left as
+       it was, never names the column. */
+    const camNext = hasCam ? camOn : camWas;
+    if (camNext !== camWas) patch.recording_cam = camNext;
     const { data: row, error: err } = await supabase.from("debate_rooms").update(patch).eq("id", room.id).select("id").maybeSingle();
     setBusy(null);
     if (err || !row) {
       setError(err?.message.replace(/^.*?:\s*/, "") || "Couldn't save. Only the host can post the recording.");
       return;
     }
-    onSaved?.({ motion, about: newAbout, visibility: next, trim_start: trim.start, trim_end: trim.end });
+    onSaved?.({ motion, about: newAbout, visibility: next, trim_start: trim.start, trim_end: trim.end, cam: camNext });
     if (from === "ended") {
       setSavedTrim(trim);
       setStep(next === "posted" ? "posted" : "private");
@@ -353,7 +413,7 @@ export default function RecordingPostScreen({
       setError("Couldn't save that. Try again.");
       return;
     }
-    onSaved?.({ motion: room.motion, about, visibility: "private", trim_start: room.recording_trim_start ?? null, trim_end: room.recording_trim_end ?? null });
+    onSaved?.({ motion: room.motion, about, visibility: "private", trim_start: room.recording_trim_start ?? null, trim_end: room.recording_trim_end ?? null, cam: camWas });
     setStep("private");
   };
 
@@ -524,6 +584,19 @@ export default function RecordingPostScreen({
                 onTimeUpdate={setNow}
                 errorFallback={<div className="rps-player-note">This recording couldn&apos;t be loaded. Try again in a minute.</div>}
                 style={{ height: "100%", borderRadius: 0 }}
+                overlay={
+                  hasCam && cam?.data ? (
+                    <RoomCamOverVideo
+                      video={videoRef}
+                      layout={cam.layout}
+                      roomId={room.id}
+                      data={cam.data}
+                      wallAt={camWallAt}
+                      shown={camOn}
+                      minShown={PREVIEW_CAM_MIN}
+                    />
+                  ) : undefined
+                }
               />
             ) : (
               <div className="rps-player-note">
@@ -585,6 +658,22 @@ export default function RecordingPostScreen({
                   </button>
                 )}
               </div>
+            </div>
+          )}
+
+          {hasCam && (
+            <div className="rps-switch">
+              <SwitchRow
+                on={camOn}
+                onChange={setCamOn}
+                disabled={!!busy}
+                label="Show the audience"
+                sub={
+                  camOn
+                    ? "The amphitheater beside the video, with the people who watched and what they wrote in chat."
+                    : "Off: the space beside the video stays empty for everyone."
+                }
+              />
             </div>
           )}
 

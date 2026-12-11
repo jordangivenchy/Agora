@@ -34,8 +34,7 @@ import VerifiedMark from "@/components/VerifiedMark";
 import ShareSheet from "@/components/community/ShareSheet";
 import { parseTimeline, recordingOffset, timelineEnd, videoTime, type TimelineSpan } from "./hlsTimeline";
 import { RoomCamOverVideo } from "./RoomCam";
-import { layoutSince, type StageLayout } from "./roomCamPlan";
-import { readRoomCam, type RoomCamData } from "@/lib/roomCamData";
+import { useRoomCam } from "./useRoomCam";
 import RichEditor from "@/components/community/RichEditor";
 import RichText from "@/components/community/RichText";
 import { FACT_CHECK_SELECT, VERDICT_COLOR, VERDICT_LABEL, currentCheck, readFactChecks, type FactCheck } from "@/lib/factCheck/verdicts";
@@ -124,6 +123,10 @@ export type ReplayRoom = {
   /** Where the posted recording starts and ends, in video seconds. */
   recording_trim_start?: number | null;
   recording_trim_end?: number | null;
+  /** The host's choice when posting: false leaves the audience's cam
+      off this recording for everyone. Absent (a database from before
+      20261210_recording_cam) reads as on. */
+  recording_cam?: boolean | null;
   discussion_post_id: string | null;
   discussion_comment_count: number;
   transcript_count: number;
@@ -315,6 +318,7 @@ async function loadFallback(supabase: Client, roomId: string): Promise<{ room: R
       recording_visibility: row.recording_visibility ?? "posted",
       recording_trim_start: row.recording_trim_start ?? null,
       recording_trim_end: row.recording_trim_end ?? null,
+      recording_cam: row.recording_cam ?? true,
       recording_started_at: startedAt,
       recording_ended_at: row.recording_ended_at ?? null,
       recording_expires_at: row.recording_expires_at ?? null,
@@ -707,40 +711,16 @@ export default function DebateReplay({
   /* ── The room cam: the amphitheater with the audience in it, beside
      the picture and in step with it (roomCamPlan.ts). Read after the
      page is up, never in its way. Only a recording filmed with room for
-     it has one (`layout` below); one nobody sat in shows the seats
-     empty, and one this viewer can't watch has none. ── */
+     it has one (useRoomCam); one nobody sat in shows the seats empty,
+     and one this viewer can't watch has none. ── */
   const camOn = useSyncExternalStore(subscribeCam, readCam, () => true);
-  const [camRead, setCamRead] = useState<{ key: string; data: RoomCamData | null; layout: StageLayout } | null>(null);
   const [camFits, setCamFits] = useState<{ key: string; fits: boolean } | null>(null);
-  const camHost = room?.host?.id ?? null;
   const camEnd = room?.recording_ended_at ?? room?.ended_at ?? null;
-  const camKey = recordingUrl && startedAt && !hiddenFromMe ? `${roomId}|${startedAt}|${camEnd ?? ""}` : null;
-  useEffect(() => {
-    if (!camKey || !startedAt) return;
-    let alive = true;
-    const from = Date.parse(startedAt);
-    const to = camEnd ? Date.parse(camEnd) : null;
-    const sample = process.env.NODE_ENV !== "production" ? new URLSearchParams(window.location.search) : null;
-    const made = sample?.get("sample") === "audience";
-    /* ?sample=audience(&n=40&chat=2) on a dev server: a made-up audience,
-       on any recording (as if it had been filmed with room for the cam).
-       n=0 is a recording nobody sat in. */
-    const layout: StageLayout = made ? "left" : layoutSince(from);
-    const read: Promise<RoomCamData | null> = made
-      ? import("@/lib/roomCamSample").then((m) =>
-          m.sampleRoomCam(from, to ? (to - from) / 1000 : 600, sample?.get("n") ? Math.max(0, Number(sample.get("n")) || 0) : 18, Number(sample?.get("chat")) || undefined)
-        )
-      : layout === "left"
-        ? readRoomCam(supabase, roomId, camHost, from, to)
-        : Promise.resolve(null);
-    void read
-      .catch(() => null)
-      .then((data) => {
-        if (alive) setCamRead({ key: camKey, data, layout });
-      });
-    return () => { alive = false; };
-  }, [camKey, startedAt, camEnd, camHost, roomId, supabase]);
-  const cam = camKey && camRead?.key === camKey ? camRead : null;
+  /* Not on a recording whose host posted it without the audience
+     (recording_cam, 20261210_recording_cam): the column beside the
+     windows is then left as it was filmed. */
+  const camKey = recordingUrl && startedAt && !hiddenFromMe && room?.recording_cam !== false ? `${roomId}|${startedAt}|${camEnd ?? ""}` : null;
+  const cam = useRoomCam(supabase, roomId, { hostId: room?.host?.id ?? null, startedAt, endedAt: camEnd, enabled: !!camKey });
   const camWallAt = useCallback(
     (videoSeconds: number) => (Number.isFinite(startedAtMs) ? startedAtMs + recordingOffset(timeline, startedAtMs, videoSeconds) * 1000 : null),
     [timeline, startedAtMs]
@@ -1520,6 +1500,7 @@ export default function DebateReplay({
                     recording_visibility: r.visibility,
                     recording_trim_start: r.trim_start,
                     recording_trim_end: r.trim_end,
+                    recording_cam: r.cam,
                   }
                 : cur
             );

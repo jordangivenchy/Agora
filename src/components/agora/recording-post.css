@@ -193,6 +193,16 @@
   gap: 12px;
 }
 .rps-label { color: #fff; font-size: 13px; font-weight: 600; }
+/* One switch in a box of its own (SettingsParts SwitchRow): whether the
+   recording shows the audience's cam. */
+.rps-switch {
+  flex: none;
+  border: var(--edge);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.rps-switch .stg-row { border-top: 0; padding: 12px 14px; }
+.rps-switch button.stg-row:focus-visible { outline-color: #2f7fe0; }
 .rps-hint { color: #7f7f89; font-size: 12px; font-variant-numeric: tabular-nums; }
 .rps-hint.is-over { color: #f87171; }
 .rps-input {

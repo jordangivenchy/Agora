@@ -2508,6 +2508,7 @@ function AgoraRoom({ roomId }: { roomId: string }) {
                       recording_visibility: r.visibility,
                       recording_trim_start: r.trim_start,
                       recording_trim_end: r.trim_end,
+                      recording_cam: r.cam,
                     }
                   : cur
               )

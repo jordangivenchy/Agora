@@ -160,6 +160,7 @@ export function RoomCamOverVideo({
   wallAt,
   onFits,
   shown = true,
+  minShown = CAM_MIN_SHOWN,
 }: {
   video: VideoRef;
   layout: StageLayout;
@@ -168,13 +169,16 @@ export function RoomCamOverVideo({
   wallAt: (videoSeconds: number) => number | null;
   onFits?: (fits: boolean) => void;
   shown?: boolean;
+  /** The narrowest the cam is drawn, in CSS pixels: lower where a small
+      player is there to show the host what posting with it looks like. */
+  minShown?: number;
 }) {
   const [store] = useState(() => pictureStore(video));
   const line = useSyncExternalStore(store.subscribe, store.read, () => NO_PICTURE);
   const picture = readPicture(line);
 
   const cam = picture ? planCam(picture.vw, picture.vh, layout) : null;
-  const fits = !!picture && !!cam && cam.w * (picture.w / picture.vw) >= CAM_MIN_SHOWN;
+  const fits = !!picture && !!cam && cam.w * (picture.w / picture.vw) >= minShown;
   const known = !!picture;
   useEffect(() => {
     if (known) onFits?.(fits);

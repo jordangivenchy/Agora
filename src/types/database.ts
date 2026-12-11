@@ -81,6 +81,9 @@ export interface DebateRoom {
   // not trimmed at that end). The files stay whole.
   recording_trim_start?: number | null;
   recording_trim_end?: number | null;
+  // The host's choice when posting (20261210_recording_cam): false keeps
+  // the audience's cam off the recording. Absent reads as on.
+  recording_cam?: boolean | null;
   discussion_post_id?: string | null;
   // Joined fields
   host?: User;
