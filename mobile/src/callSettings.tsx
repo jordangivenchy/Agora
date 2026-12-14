@@ -134,7 +134,10 @@ export function CallSettingsSheet({ open, onClose, call }: { open: boolean; onCl
           </View>
         );
       case "share":
-        return <Body t="Sharing a screen is a desktop act — a share from someone at a desk takes the big picture here, and you can pin it." />;
+        /* Plain words (Jordan, 2026-12-07: "a desktop act" read oddly). The
+           phone can't share yet: that needs Apple's screen-recording
+           extension and a new build (FEATURE-PARITY.md). */
+        return <Body t="Sharing your screen from the app isn't available yet — to share, join from a computer. When someone else shares their screen, it takes the big picture here, and you can pin it to keep it there." />;
       case "access":
         return (
           <View>
