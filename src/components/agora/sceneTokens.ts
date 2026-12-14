@@ -104,6 +104,50 @@ export const STAGE_LIGHT = {
   flicker: 1.4,
 } as const;
 
+/* The person at the mic as the room's focus, with nothing added to the
+   stage but light: while they are talking the pool over the mic spot
+   warms, and the bronze ring they stand in glows. Someone holding the
+   mic in silence keeps a faint ring; an empty mic has none. */
+export const MIC_FOCUS = {
+  /** How much brighter the pool is while they talk, as a share of itself. */
+  lift: 0.18,
+  /** The ring for someone holding the mic and not talking, against talking. */
+  held: 0.3,
+  color: 0xffb060,
+  /** The ring's glow at its strongest. More than this and the middle of
+      the marble, which the pool already lights hard, goes white. */
+  opacity: 0.42,
+  /** How far its soft edge reaches, against the bronze ring's own radius. */
+  reach: 1.7,
+  /** Up fast (a word should light it), down slowly (a breath should not put it out): per second. */
+  warm: 7,
+  cool: 1.8,
+  /** A slow breath while talking, as a share of the glow. */
+  breath: 0.12,
+} as const;
+
+/* The line stepping forward: a pace, and the small lift and rock of a
+   step, in place of a slide. */
+export const QUEUE_WALK = {
+  /** World units a second. A place in line is 1.3 apart: under a second. */
+  speed: 1.7,
+  /** One step's length. */
+  stride: 0.42,
+  /** How high a step lifts the figure, and how far it rocks (radians). */
+  lift: 0.07,
+  rock: 0.06,
+} as const;
+
+/* Someone taking a seat: their figure rises into it and comes up out of
+   the dark over this long, and does not pop. */
+export const ARRIVAL = {
+  ms: 650,
+  /** The size it starts at, against full. */
+  from: 0.5,
+  /** How dark it starts, against its own colour. */
+  dim: 0.12,
+} as const;
+
 
 /* Vertical breathing room so the screens float clear of the platform
    rather than sitting on it (brief §8). */

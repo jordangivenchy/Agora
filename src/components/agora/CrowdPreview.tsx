@@ -50,7 +50,21 @@ const ABOUT_LONG =
 const HANDS = [3, 7, 11, 5];
 const ME = "host-me";
 
-export default function CrowdPreview({ people, guests, emoji, chat, about = "", invite = "", stage = "" }: { people: number; guests: number; emoji: number; chat: number; about?: string; invite?: string; stage?: string }) {
+/* `move`: the room's small motions on a loop, a beat every so many
+   seconds. Four people stand in line; on every other beat the one in
+   front goes up to the mic and the rest walk up a place; whoever is at
+   the mic talks for a beat and is quiet for a beat (the mic spot's
+   light); and one more listener sits down each beat. */
+const IN_LINE = 4;
+const SEATED_AT_FIRST = 20;
+
+export default function CrowdPreview({ people, guests, emoji, chat, about = "", invite = "", stage = "", move = 0 }: { people: number; guests: number; emoji: number; chat: number; about?: string; invite?: string; stage?: string; move?: number }) {
+  const [beat, setBeat] = useState(0);
+  useEffect(() => {
+    if (!move) return;
+    const t = window.setInterval(() => setBeat((b) => b + 1), Math.max(1, move) * 1000);
+    return () => clearInterval(t);
+  }, [move]);
   const [aboutSlot, setAboutSlot] = useState<HTMLDivElement | null>(null);
   const [inviteUp, setInviteUp] = useState(true);
   const [supabase] = useState(() => createClient());
@@ -99,7 +113,17 @@ export default function CrowdPreview({ people, guests, emoji, chat, about = "", 
       mic: mic ? face(mic) : null,
     };
   }, [stage, everyone]);
-  const audience = staged ? staged.seated : everyone;
+  const moving = useMemo(() => {
+    if (!move || staged || everyone.length < IN_LINE + 2) return null;
+    const front = Math.floor(beat / 2) % (everyone.length - IN_LINE);
+    return {
+      line: everyone.slice(front, front + IN_LINE),
+      mic: front > 0 ? everyone[front - 1] : null,
+      talking: front > 0 && beat % 2 === 1,
+      seated: everyone.slice(front + IN_LINE, front + IN_LINE + SEATED_AT_FIRST + beat),
+    };
+  }, [move, staged, everyone, beat]);
+  const audience = staged ? staged.seated : moving ? moving.seated : everyone;
 
   useEffect(() => {
     const total = people + guests;
@@ -142,12 +166,13 @@ export default function CrowdPreview({ people, guests, emoji, chat, about = "", 
           conSpeakers={[]}
           stageStrip={[]}
           audience={audience}
-          viewerCount={people + guests}
+          viewerCount={moving ? moving.seated.length + guests : people + guests}
           probe={probe}
           view={view}
           onSwitchView={() => setView((v) => (v === "audience" ? "speaker" : "audience"))}
-          speakerQueue={staged?.line}
-          micHolder={staged?.mic}
+          speakerQueue={staged?.line ?? moving?.line}
+          micHolder={staged?.mic ?? moving?.mic}
+          micLive={moving?.talking}
         />
         <CrowdVoices bus={bus} probe={probe} />
         {staged && (

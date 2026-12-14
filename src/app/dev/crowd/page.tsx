@@ -19,7 +19,10 @@ import CrowdPreview from "@/components/agora/CrowdPreview";
      stage   queue = a room run as a line (four hands up in the aisle,
              someone at the mic), panel = the same hands staying seated,
              legacy = a database without the mode; each with the host's
-             controls over it */
+             controls over it
+     move    seconds a beat: the line walks up, the mic spot lights while
+             its holder talks, and a listener sits down each beat (for
+             n of 30 or more, without `stage`) */
 export default async function CrowdPreviewPage({
   searchParams,
 }: {
@@ -31,5 +34,5 @@ export default async function CrowdPreviewPage({
     const v = Number(Array.isArray(q[key]) ? q[key]?.[0] : q[key]);
     return Number.isFinite(v) && v >= 0 ? v : fallback;
   };
-  return <CrowdPreview people={Math.min(5000, num("n", 40))} guests={Math.min(20000, num("guests", 0))} emoji={num("emoji", 0)} chat={num("chat", 0)} about={String((Array.isArray(q.about) ? q.about[0] : q.about) ?? "")} invite={String((Array.isArray(q.invite) ? q.invite[0] : q.invite) ?? "")} stage={String((Array.isArray(q.stage) ? q.stage[0] : q.stage) ?? "")} />;
+  return <CrowdPreview people={Math.min(5000, num("n", 40))} guests={Math.min(20000, num("guests", 0))} emoji={num("emoji", 0)} chat={num("chat", 0)} about={String((Array.isArray(q.about) ? q.about[0] : q.about) ?? "")} invite={String((Array.isArray(q.invite) ? q.invite[0] : q.invite) ?? "")} stage={String((Array.isArray(q.stage) ? q.stage[0] : q.stage) ?? "")} move={num("move", 0)} />;
 }

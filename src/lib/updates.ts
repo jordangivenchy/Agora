@@ -41,6 +41,13 @@ export const UPDATES: Update[] = [
     text: "Hosts choose how people come up to speak in their room: a line that reaches the mic one at a time, or a panel the host brings people onto. The room shows only the controls for the one in use.",
   },
   {
+    id: "room-comes-alive",
+    state: "shipped",
+    date: "2026-12-13",
+    title: "The mic spot lights up when someone talks",
+    text: "While the person at the mic is talking, the ring they stand in glows and the light over it warms, so the room shows who has the floor. People in line now walk up a place when the line moves, and a new listener rises into their seat out of the dark, where both used to jump.",
+  },
+  {
     id: "room-from-across-the-floor",
     state: "shipped",
     date: "2026-12-13",

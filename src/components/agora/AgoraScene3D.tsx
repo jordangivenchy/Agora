@@ -24,10 +24,11 @@ import {
   SLOT_MARK_R,
   slotMarks,
 } from "./queueLayout";
-import { GROUND, LANTERN_ANGLES, SCREEN, SKY, STAGE_LIGHT, STARS, STONE } from "./sceneTokens";
+import { GROUND, LANTERN_ANGLES, MIC_FOCUS, SCREEN, SKY, STAGE_LIGHT, STARS, STONE } from "./sceneTokens";
 import { softwareWebGL } from "@/lib/stageQuality";
 import { STAGE_SPOT, type CrowdProbe, type Spot } from "./crowdTalk";
 import { isGuest } from "./roomPresence";
+import { arrivalAt, arrivalLook, arrivals, easeMicFocus, micFocusWanted, walkFrame } from "./sceneMotion";
 
 export interface SeatedPerson {
   id: string;
@@ -1146,7 +1147,10 @@ function buildChairsAndCrowd(
       eases from its nearest old neighbour's place and size — a row that
       gains a chair shuffles along to make room, and a step that gains a
       row sends chairs back into it, rather than popping. */
-  prev: { seats: Seat3D[]; layout: BowlLayout } | null
+  prev: { seats: Seat3D[]; layout: BowlLayout } | null,
+  /** The seats someone has just taken (sceneMotion's `arrivals`): their
+      figure rises into the seat out of the dark, and does not pop. */
+  fresh: ReadonlySet<number> = new Set()
 ): ((now: number) => boolean) | null {
   const n = seats.length;
   const fromScale = prev?.layout.scale ?? (seats[0]?.scale ?? 1);
@@ -1213,6 +1217,9 @@ function buildChairsAndCrowd(
     cushions.setColorAt(i, color);
     backs.setColorAt(i, color.clone().multiplyScalar(0.8));
   });
+  /* Those just sitting down, with the colours they are on their way to:
+     their own, and their seat's from empty to taken. */
+  const coming: { j: number; seat: number; body: THREE.Color; head: THREE.Color; taken: THREE.Color; empty: THREE.Color }[] = [];
   occupiedIdx.forEach((seatIdx, j) => {
     const seat = seats[seatIdx];
     const who = occupancy.get(seatIdx);
@@ -1223,24 +1230,61 @@ function buildChairsAndCrowd(
     }
     bodies.setColorAt(j, color);
     heads.setColorAt(j, color.clone().multiplyScalar(1.15));
+    if (fresh.has(seatIdx)) {
+      const proSide = seat.side === "pro";
+      coming.push({
+        j,
+        seat: seatIdx,
+        body: color.clone(),
+        head: color.clone().multiplyScalar(1.15),
+        taken: new THREE.Color(proSide ? 0x6d4ab8 : 0x3a6cc2),
+        empty: new THREE.Color(proSide ? 0x1c1733 : 0x121b30),
+      });
+    }
   });
+  /* An arrival `k` of the way in: lit that far, their seat taking its
+     colour with them. */
+  const paint = (k: number) => {
+    const { lit } = arrivalLook(k);
+    for (const c of coming) {
+      bodies.setColorAt(c.j, color.copy(c.body).multiplyScalar(lit));
+      heads.setColorAt(c.j, color.copy(c.head).multiplyScalar(lit));
+      cushions.setColorAt(c.seat, color.copy(c.empty).lerp(c.taken, k));
+      backs.setColorAt(c.seat, color.multiplyScalar(0.8));
+    }
+    for (const mesh of [bodies, heads, cushions, backs]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  };
 
   /* Every position at a size between the row's old and new: a chair
      scaled about its seat, the figure scaled with it. Called once for
      rows that didn't change, and every frame for half a second for rows
      that did. */
-  const place = (k: number) => {
-    /* A chair on its way: along the step's arc from the old angle, out
-       to its row from the old radius, at a size on its way from the old
-       size. */
-    const at = (seat: Seat3D, i: number) => {
-      const a = from[i].angle + (seat.angle - from[i].angle) * k;
-      const r = from[i].radius + (seat.radius - from[i].radius) * k;
-      const sc = fromScale + (seat.scale - fromScale) * k;
-      return { x: r * Math.cos(a), z: -r * Math.sin(a), yaw: a - Math.PI / 2, sc, outX: Math.cos(a), outZ: -Math.sin(a) };
-    };
+  /* A chair on its way: along the step's arc from the old angle, out to
+     its row from the old radius, at a size on its way from the old
+     size. */
+  const at = (seat: Seat3D, i: number, k: number) => {
+    const a = from[i].angle + (seat.angle - from[i].angle) * k;
+    const r = from[i].radius + (seat.radius - from[i].radius) * k;
+    const sc = fromScale + (seat.scale - fromScale) * k;
+    return { x: r * Math.cos(a), z: -r * Math.sin(a), yaw: a - Math.PI / 2, sc, outX: Math.cos(a), outZ: -Math.sin(a) };
+  };
+  /* The figure in a seat: `rise` is its size against full, for someone
+     on their way in. It stands on the cushion's top; body and head share
+     the base. */
+  const stand = (seatIdx: number, j: number, k: number, rise: number) => {
+    const seat = seats[seatIdx];
+    const { x, z, yaw, sc } = at(seat, seatIdx, k);
+    dummy.scale.set(sc * rise, sc * rise, sc * rise);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.position.set(x, seat.y + 0.32 * sc, z);
+    dummy.updateMatrix();
+    bodies.setMatrixAt(j, dummy.matrix);
+    heads.setMatrixAt(j, dummy.matrix);
+  };
+  const place = (k: number, arrived = 1) => {
+    const rise = arrivalLook(arrived).size;
     seats.forEach((seat, i) => {
-      const { x, z, yaw, sc, outX, outZ } = at(seat, i);
+      const { x, z, yaw, sc, outX, outZ } = at(seat, i, k);
       dummy.scale.set(sc, sc, sc);
       dummy.rotation.set(0, yaw, 0);
       dummy.position.set(x, seat.y + 0.16 * sc, z);
@@ -1251,19 +1295,16 @@ function buildChairsAndCrowd(
       dummy.updateMatrix();
       backs.setMatrixAt(i, dummy.matrix);
     });
-    occupiedIdx.forEach((seatIdx, j) => {
-      const seat = seats[seatIdx];
-      const { x, z, yaw, sc } = at(seat, seatIdx);
-      // The figure stands on the cushion's top; body and head share the base.
-      dummy.scale.set(sc, sc, sc);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.position.set(x, seat.y + 0.32 * sc, z);
-      dummy.updateMatrix();
-      bodies.setMatrixAt(j, dummy.matrix);
-      heads.setMatrixAt(j, dummy.matrix);
-    });
+    occupiedIdx.forEach((seatIdx, j) => stand(seatIdx, j, k, fresh.has(seatIdx) ? rise : 1));
     cushions.instanceMatrix.needsUpdate = true;
     backs.instanceMatrix.needsUpdate = true;
+    bodies.instanceMatrix.needsUpdate = true;
+    heads.instanceMatrix.needsUpdate = true;
+  };
+  /* Only the arrivals, in a bowl that is otherwise at rest. */
+  const riseAlone = (arrived: number) => {
+    const size = arrivalLook(arrived).size;
+    for (const c of coming) stand(c.seat, c.j, 1, size);
     bodies.instanceMatrix.needsUpdate = true;
     heads.instanceMatrix.needsUpdate = true;
   };
@@ -1274,16 +1315,20 @@ function buildChairsAndCrowd(
     !!prev &&
     (Math.abs(fromScale - (seats[0]?.scale ?? 1)) > 1e-4 ||
       seats.some((seat, i) => Math.abs(from[i].angle - seat.angle) > 1e-4 || Math.abs(from[i].radius - seat.radius) > 1e-4));
-  if (!changed) {
+  if (!changed && !coming.length) {
     place(1);
     return null;
   }
-  place(0);
+  place(changed ? 0 : 1, coming.length ? 0 : 1);
+  if (coming.length) paint(0);
   const start = performance.now();
   return (now: number) => {
-    const k = Math.min(1, (now - start) / CROWD_STEP_MS);
-    place(1 - Math.pow(1 - k, 3));
-    return k >= 1;
+    const k = changed ? Math.min(1, (now - start) / CROWD_STEP_MS) : 1;
+    const arrived = coming.length ? arrivalAt(now - start) : 1;
+    if (changed) place(1 - Math.pow(1 - k, 3), arrived);
+    else riseAlone(arrived);
+    if (coming.length) paint(arrived);
+    return k >= 1 && arrived >= 1;
   };
 }
 
@@ -1446,6 +1491,52 @@ function buildGround(scene: THREE.Scene) {
   ground.position.y = -0.05;
   ground.receiveShadow = true;
   scene.add(ground);
+}
+
+/* The mic spot's light for when someone is talking there (MIC_FOCUS): a
+   soft warm ring lying over the bronze one, drawn only while it is lit.
+   One small sheet and no light of its own, so it costs a frame nothing
+   to speak of; the pool's own warming is the stage light already there,
+   turned up. */
+function buildMicFocus(scene: THREE.Scene): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
+  const ring = STONE.micRing * STONE.radius * STONE.slabShare; // the bronze ring, in world units
+  const reach = ring * MIC_FOCUS.reach;
+  const size = 128;
+  const cnv = document.createElement("canvas");
+  cnv.width = cnv.height = size;
+  const ctx = cnv.getContext("2d");
+  if (ctx) {
+    const c = size / 2;
+    const at = ring / reach; // where the ring falls between the middle and the edge
+    const g = ctx.createRadialGradient(c, c, 0, c, c, c);
+    /* Almost nothing inside the ring: the pool is at its brightest
+       there, and anything added whites it out. */
+    g.addColorStop(0, "rgba(255,255,255,0)");
+    g.addColorStop(Math.max(0, at - 0.3), "rgba(255,255,255,0.05)");
+    g.addColorStop(at, "rgba(255,255,255,1)");
+    g.addColorStop(Math.min(1, at + 0.14), "rgba(255,255,255,0.3)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(reach * 2, reach * 2),
+    new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(cnv),
+      color: MIC_FOCUS.color,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(MIC_POS.x, MIC_POS.y + 0.02, MIC_POS.z);
+  mesh.renderOrder = 3;
+  mesh.visible = false;
+  scene.add(mesh);
+  return mesh;
 }
 
 /* One small warm pool at the centre of the discussion area, with no
@@ -1852,12 +1943,11 @@ export default function AgoraScene3D({
 
   /* ── Speaker queue members ────────────────────────────────────────
      One Group per person, diffed by id: joining teleports you in (short
-     ground glow), advancing slides you to the next slot (damped in the
-     render loop — never a walk), leaving removes you. The mic holder is
-     the same kind of member, targeted at the medallion. */
+     ground glow), advancing walks you to the next slot (a few steps, in
+     the render loop), leaving removes you. Whoever holds the mic has no
+     figure: the mic spot's light is theirs (MIC_FOCUS). */
   const queueGroupRef = useRef<THREE.Group | null>(null);
   const queueMembersRef = useRef<Map<string, THREE.Group>>(new Map());
-  const micMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const micStateRef = useRef({ occupied: false, live: false });
   const queueRef = useRef<SeatedPerson[]>(queue ?? []);
   const micHolderRef = useRef<SeatedPerson | null>(micHolder ?? null);
@@ -1896,7 +1986,7 @@ export default function AgoraScene3D({
       members.delete(id);
     }
 
-    // Add newcomers (teleport + glow) and retarget everyone else (slide).
+    // Add newcomers (teleport + glow) and retarget everyone else (they walk).
     for (const [id, w] of wanted) {
       const existing = members.get(id);
       if (existing) {
@@ -2086,12 +2176,16 @@ export default function AgoraScene3D({
     const lanternLights = buildClassicStone(scene);
     buildTrees(scene);
     const orchestraGlow = buildOrchestraGlow(scene);
-    const warmLights = [...buildStageGlow(scene), orchestraGlow.light, ...lanternLights];
+    const [stageGlow] = buildStageGlow(scene);
+    const warmLights = [stageGlow, orchestraGlow.light, ...lanternLights];
     /* Speaker queue: slot path + the members group. The mic totem that
-       used to stand at the medallion is gone by request — the clean
-       marble center is the stage now, and the mic holder standing there
-       IS the marker. micMatRef stays wired (null) in case a floor-level
-       mic cue returns. */
+       used to stand at the medallion is gone by request, and so is the
+       figure of whoever holds the mic: the marble center stays clean.
+       What marks the mic now is light (MIC_FOCUS): the ring they stand
+       in glows, and the pool warms, while they talk. */
+    const micFocus = buildMicFocus(scene);
+    let micLit = 0;
+    const toSlot = new THREE.Vector3();
     buildQueuePath(scene);
     const queueGroup = new THREE.Group();
     scene.add(queueGroup);
@@ -2346,6 +2440,8 @@ export default function AgoraScene3D({
           const { base, flick } = light.userData as { base: number; flick: number };
           light.intensity = base + Math.sin(t * 0.9 + i * 2.4) * flick;
         });
+        micLit = easeMicFocus(micLit, micFocusWanted(micStateRef.current), dt);
+        stageGlow.intensity *= 1 + MIC_FOCUS.lift * micLit;
         /* Twinkle: each layer breathes on its own long period, and the
            amplitude is a tenth of base opacity — visible only if you stare
            at one star and wait. */
@@ -2404,12 +2500,23 @@ export default function AgoraScene3D({
           castEl.style.setProperty("--ag-anchor-scale", scale.toFixed(4));
         }
       }
-      /* Speaker queue: damp members toward their slots (advancing = a
-         short slide, never a walk), fade spawn glows, pulse the mic. */
+      /* Speaker queue: everyone walks to their place when the line moves
+         up (a pace and the lift of a step: walkFrame), where it used to
+         slide; under reduced motion it still slides. Spawn glows fade. */
       const slideK = 1 - Math.exp(-6 * dt);
       queueGroupRef.current?.children.forEach((g) => {
         const target = g.userData.target as THREE.Vector3 | undefined;
-        if (target) g.position.lerp(target, slideK);
+        if (target && stillMotion) g.position.lerp(target, slideK);
+        else if (target) {
+          /* Where they are on the floor, apart from the lift of a step. */
+          const at = (g.userData.at ??= g.position.clone()) as THREE.Vector3;
+          const left = toSlot.subVectors(target, at).length();
+          const walk = walkFrame(left, (g.userData.walked as number | undefined) ?? 0, dt);
+          if (left > 1e-3) at.addScaledVector(toSlot, walk.step / left);
+          g.userData.walked = left > 1e-3 ? ((g.userData.walked as number | undefined) ?? 0) + walk.step : 0;
+          g.position.set(at.x, at.y + walk.lift, at.z);
+          g.rotation.z = walk.rock;
+        }
         const glow = g.userData.spawnGlow as THREE.Mesh | undefined;
         if (glow) {
           const age = (performance.now() - (g.userData.spawnAt as number)) / 1000;
@@ -2423,14 +2530,16 @@ export default function AgoraScene3D({
           }
         }
       });
-      if (micMatRef.current) {
-        const s = micStateRef.current;
-        micMatRef.current.emissiveIntensity = s.live
-          ? 1.5 + Math.sin(t * 6) * 0.45
-          : s.occupied
-            ? 0.9 + Math.sin(t * 2.4) * 0.2
-            : 0.35;
+      /* The mic spot: its ring is lit as far as micLit says, with a slow
+         breath while they talk. Under reduced motion it is on or off, and
+         the pool (which does not breathe then either) warms with it. */
+      if (stillMotion) {
+        micLit = micFocusWanted(micStateRef.current);
+        stageGlow.intensity = STAGE_LIGHT.intensity * (1 + MIC_FOCUS.lift * micLit);
       }
+      const breath = stillMotion || !micStateRef.current.live ? 0 : Math.sin(t * 2.2) * MIC_FOCUS.breath;
+      micFocus.material.opacity = MIC_FOCUS.opacity * micLit * (1 + breath);
+      micFocus.visible = micFocus.material.opacity > 0.004;
 
       orchestraGlow.embers.visible = viewRef.current === "audience";
       /* The resolution chosen above, set just before a draw: resizing
@@ -2448,7 +2557,6 @@ export default function AgoraScene3D({
       observer.disconnect();
       queueGroupRef.current = null;
       queueMembersRef.current.clear();
-      micMatRef.current = null;
       sceneRef.current = null;
       crowdRef.current = null;
       scene.traverse((obj) => {
@@ -2517,13 +2625,22 @@ export default function AgoraScene3D({
       occupancy.set(idx, i);
       namelessSeats.push(seats[idx]);
     }
+    /* Who has just sat down, against who was here at the last draw:
+       they rise into their seats. Not where every frame is counted (the
+       recorder's browser, a machine drawing in software), nor for anyone
+       who asked for less motion, nor behind a gallery of windows. */
+    const plain =
+      performanceMode || backgroundRef.current || softwareWebGL() || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const fresh = plain
+      ? new Set<number>()
+      : arrivals(occupancy, crowdPrevRef.current ? { ids: new Set(seatOfRef.current.keys()), nameless: namelessSeatsRef.current.length } : null);
     seatOfRef.current = seatOf;
     namelessSeatsRef.current = namelessSeats;
     let furthest: number | null = null;
     if (closeUpRef.current) for (const idx of occupancy.keys()) furthest = Math.max(furthest ?? 0, seats[idx].row);
     nearRef.current = closeUpFor(furthest);
 
-    crowdTickRef.current = buildChairsAndCrowd(crowd, seats, occupancy, figureTimeRef.current, crowdPrevRef.current);
+    crowdTickRef.current = buildChairsAndCrowd(crowd, seats, occupancy, figureTimeRef.current, crowdPrevRef.current, fresh);
     crowdPrevRef.current = { seats, layout };
     /* Nobody is dropped at the door: past every seat, the rest stand. */
     const extra = count - seats.length;
