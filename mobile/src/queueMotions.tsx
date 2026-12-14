@@ -10,6 +10,11 @@
    Some stories carry no argument — a verdict, a death. Then the drafting
    comes back empty and says so, rather than inventing a side.
 
+   The News tab shows a story's questions on the story itself and opens
+   the panel past this step, on the one tapped. This is still where
+   "Another question about this story" and "Ask your own question" lead,
+   and where a story whose questions aren't written yet gets them.
+
    The site's src/components/QueueMotions.tsx, in the app's clothes. */
 import { useEffect, useState } from "react";
 import { Text, TextInput, View } from "react-native";
@@ -24,15 +29,15 @@ export function QueueMotions({ story }: { story: QueueStory }) {
   const { session, pass } = useSession();
   const token = session?.access_token ?? null;
   const [motions, setMotions] = useState<DraftedMotion[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [own, setOwn] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
     void fetchMotions(story, { token, pass }).then((found) => {
       if (!alive) return;
-      setMotions(found ?? []);
-      setFailed(found === null);
+      setMotions(found.motions);
+      setError(found.error);
     });
     return () => { alive = false; };
   }, [story, token, pass]);
@@ -51,9 +56,7 @@ export function QueueMotions({ story }: { story: QueueStory }) {
 
       {motions?.length === 0 && (
         <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12, lineHeight: 17 }}>
-          {failed
-            ? "Couldn't read that story — put it in your own words."
-            : "There isn’t a side to take on this one — everyone would say the same. Put it in your own words if you disagree."}
+          {error ?? "There isn’t a side to take on this one — everyone would say the same. Put it in your own words if you disagree."}
         </Text>
       )}
 

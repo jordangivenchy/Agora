@@ -134,15 +134,9 @@ export function outletIcon(domain: string, size = 64): string {
   return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=${size}`;
 }
 
-/* NewsData categories → our fields (world desk → Foreign Policy), as the site maps them. */
-export function topicFor(category: string | null | undefined): string {
-  switch (category) {
-    case "politics": return "politics-law";
-    case "business": return "economics";
-    case "science":
-    case "technology": return "science-tech";
-    case "sports": return "sports";
-    case "entertainment": return "culture";
-    default: return "foreign-policy";
-  }
-}
+/* NewsData categories → our fields (world desk → Foreign Policy): the
+   site's own mapping, now that it lives in a file with nothing of the
+   browser in it (it used to sit inside NewsPage.tsx, so the app kept a
+   copy). A question queued from a story is filed under this field, the
+   same one whichever of the two it was queued from. */
+export { topicFor } from "../../src/lib/news";

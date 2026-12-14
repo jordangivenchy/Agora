@@ -5,6 +5,8 @@
    components/TopicsHome.tsx on the web). */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { apiFetch, type ApiAuth } from "./api";
+import type { DraftedMotion } from "./motions";
+import type { AskedTopic, RoomRow, TopicLine } from "../../src/lib/newsTies";
 
 /* ── News ── */
 export interface NewsSource { name: string; domain: string }
@@ -18,6 +20,10 @@ export interface NewsStory {
   summary?: string | null;
   category?: string | null;
   major?: boolean;
+  /* The questions to take a side on, drafted by the site as the feed
+     refreshes (src/lib/newsMotions.ts there): absent until a draft is
+     kept, empty for a story with no side to take. */
+  motions?: DraftedMotion[];
 }
 
 export async function fetchNews(auth: ApiAuth): Promise<NewsStory[]> {
@@ -27,7 +33,47 @@ export async function fetchNews(auth: ApiAuth): Promise<NewsStory[]> {
   /* The placeholder feed (no provider configured) is never shown, as on
      the site: its stories have no pictures and drew as blank slides. */
   if (!body || body.sample) return [];
-  return Array.isArray(body.stories) ? body.stories.filter((s) => s && s.headline) : [];
+  if (!Array.isArray(body.stories)) return [];
+  /* "Absent" and "empty" mean different things to the News tab, so
+     anything that is not a list counts as absent: not drafted yet. */
+  return body.stories
+    .filter((s) => s && s.headline)
+    .map((s) => (s.motions === undefined || (Array.isArray(s.motions) && s.motions.every((m) => m && typeof m.text === "string")) ? s : { ...s, motions: undefined }));
+}
+
+/* ── What is going on around each story ──
+   A story has no row of its own; what ties it to a conversation is
+   words (src/lib/newsTies.ts on the site, which the News tab imports).
+   These are the site's own three small reads (components/NewsPage.tsx):
+   who is waiting on which question, the questions people queued on from
+   these articles, and the rooms that could be about them: live ones, and
+   recordings of the last week. The recording's address is read only
+   because that is how the site's roomsFor tells a room with a recording
+   from one without (it passes on posted recordings alone, and never the
+   address): the News tab opens a recording by the room's id. */
+export interface NewsTies { lines: TopicLine[]; asked: AskedTopic[]; rooms: RoomRow[] }
+export const NO_TIES: NewsTies = { lines: [], asked: [], rooms: [] };
+/* A recording is tied to a story for as long as the story could be in the feed. */
+const RECORDINGS_WITHIN_MS = 7 * 24 * 60 * 60_000;
+const TIE_ROOM_COLS = "id, motion, status, viewer_count, thumbnail_url, recording_url, recording_visibility, recording_deleted_at, recording_started_at, recording_ended_at, started_at, ended_at";
+
+export async function fetchNewsTies(supabase: SupabaseClient, urls: string[]): Promise<NewsTies> {
+  const since = new Date(Date.now() - RECORDINGS_WITHIN_MS).toISOString();
+  const [lines, asked, live, recorded] = await Promise.all([
+    supabase.rpc("get_debate_topics"),
+    supabase.from("debate_topics").select("id, question, source_url").in("source_url", urls),
+    supabase.from("debate_rooms").select(TIE_ROOM_COLS).eq("status", "live").eq("is_private", false).limit(60),
+    supabase.from("debate_rooms").select(TIE_ROOM_COLS).eq("status", "ended").eq("is_private", false)
+      .not("recording_url", "is", null).is("recording_deleted_at", null)
+      .gte("ended_at", since).order("ended_at", { ascending: false }).limit(60),
+  ]);
+  /* A read that failed leaves its part empty, as on the site: the
+     stories still show, with whatever else is known about them. */
+  return {
+    lines: (lines.data ?? []) as TopicLine[],
+    asked: (asked.data ?? []) as AskedTopic[],
+    rooms: [...((live.data ?? []) as unknown as RoomRow[]), ...((recorded.data ?? []) as unknown as RoomRow[])],
+  };
 }
 
 /* ── People and rooms, as the joins return them ── */

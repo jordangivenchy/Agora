@@ -7,7 +7,8 @@
    the same sentence); this is the shapes, the check and the call.
 
    Mirrors src/lib/motions.ts on the site — the prompt itself lives
-   there, since the drafting is the website's. */
+   there, since the drafting is the website's. A mirror and not an
+   import: that file hashes with node:crypto, which a phone hasn't got. */
 
 import { apiFetch, type ApiAuth } from "./api";
 
@@ -53,14 +54,23 @@ export interface MotionStory {
   category?: string | null;
 }
 
-/* The questions for a story, or an empty list when it carries no
-   argument — a verdict, a death. Null is the call itself failing. */
-export async function fetchMotions(story: MotionStory, auth: ApiAuth): Promise<DraftedMotion[] | null> {
+/* The questions for a story: an empty list when it carries no argument
+   (a verdict, a death), or the reason there are none to show. The site
+   says why in its own words when it can (signed out, drafting not set
+   up, a draft that couldn't be read: since 2026-12-14 that last one is
+   an error, where it used to come back as an empty list and read as "no
+   side to take"); the panel shows them, as the site's does. Most stories
+   on the News tab arrive with their questions already (home.ts), so this
+   is asked for the ones that don't yet, and for the carousel's. */
+export async function fetchMotions(story: MotionStory, auth: ApiAuth): Promise<{ motions: DraftedMotion[]; error: string | null }> {
+  const unread = { motions: [], error: "Couldn't read that story." };
   const res = await apiFetch("/api/news/motions", auth, {
     method: "POST",
     body: JSON.stringify({ headline: story.headline, summary: story.summary ?? null, category: story.category ?? null }),
   }).catch(() => null);
-  if (!res?.ok) return null;
-  const body = (await res.json().catch(() => null)) as { motions?: DraftedMotion[] } | null;
-  return Array.isArray(body?.motions) ? body.motions : null;
+  if (!res) return unread;
+  const body = (await res.json().catch(() => null)) as { motions?: DraftedMotion[]; error?: string } | null;
+  if (!body) return unread;
+  if (!res.ok) return { motions: [], error: typeof body.error === "string" && body.error ? body.error : unread.error };
+  return { motions: Array.isArray(body.motions) ? body.motions : [], error: null };
 }

@@ -1,29 +1,52 @@
-/* News, as the site's page: today's headlines from the same feed, the
-   major stories as picture cards with the outlet link, Start a
-   discussion and Queue a conversation, then the rest as rows. A tap on
-   a story in the home hero arrives with ?story=<id>: that card scrolls
-   into view and wears a yellow ring for a moment (NewsPage.tsx). */
-import { useCallback, useEffect, useRef, useState } from "react";
-import { FlatList, Image, RefreshControl, StyleSheet, Text, View } from "react-native";
+/* News, as the site's page (components/NewsPage.tsx): the day's
+   headlines from the same feed, each one a tap from a conversation. The
+   major stories as picture cards, the rest as smaller ones with the same
+   parts. On every story, the questions the site drafted from it (a
+   headline reports; a question has two sides), one row each, with how
+   many people are waiting in its line: a tap opens the queue on that
+   question with the side still to pick. Above them, any room already
+   talking about the story (live, or a posted recording); under them the
+   outlet's own article and Start a discussion.
+
+   A story whose questions aren't written yet (the site drafts a few
+   each time the feed refreshes) has "Queue a conversation" in their
+   place, which drafts on the tap as it always did; one the site found
+   no argument in says so and leaves "Ask your own question".
+
+   A tap on a story in the home hero arrives with ?story=<id>: that card
+   scrolls into view and wears a yellow ring for a moment. */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppState, FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
 import Reanimated, { Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming } from "react-native-reanimated";
+import { Ionicons } from "@expo/vector-icons";
 import { Pressable } from "../../src/pressable";
 import { FOCUS, Img } from "../../src/img";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { supabase } from "../../src/supabase";
 import { useSession } from "../../src/session";
-import { fetchNews, type NewsStory } from "../../src/home";
+import { NO_TIES, fetchNews, fetchNewsTies, type NewsStory, type NewsTies } from "../../src/home";
 import { newsTimeAgo, outletIcon, topicFor } from "../../src/discover";
+import { shapeLabel } from "../../src/motions";
 import { useCreate } from "../../src/create";
 import { HomeHeader } from "../../src/header";
 import { same, useFocusRefresh } from "../../src/refresh";
 import { openUrl } from "../../src/web";
-import { isQueuedForSource, openQueue } from "../../src/queue";
+import { expandQueue, openQueue, useQueue } from "../../src/queue";
+import { openReplay } from "../../src/replayOpen";
 import { colors, fonts } from "../../src/theme";
 import { Note } from "../../src/ui";
 import { lazyTab } from "../../src/tabBar";
+/* What ties a story to its questions and its rooms is the site's own
+   reckoning, imported as it is: one sentence compared with another. */
+import { questionsFor, roomsFor, sameWords, type StoryQuestion, type StoryRoom } from "../../../src/lib/newsTies";
 
 const CARD = { backgroundColor: colors.surface2, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, borderRadius: 12 } as const;
+/* The line between a card's rows: the card's own edge, drawn across. */
+const LINE = { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border } as const;
 type Row = { kind: "major"; story: NewsStory } | { kind: "label"; text: string } | { kind: "more"; story: NewsStory };
+/* Who is waiting and what is on, asked again this often while the tab is in view. */
+const TIES_EVERY_MS = 30_000;
+const NONE: { questions: StoryQuestion[]; rooms: StoryRoom[] } = { questions: [], rooms: [] };
 
 function News() {
   const { session, pass } = useSession();
@@ -32,10 +55,10 @@ function News() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { openRoom } = useCreate();
-  void supabase;
   const { story: wanted } = useLocalSearchParams<{ story?: string }>();
   const listRef = useRef<FlatList<Row>>(null);
   const [hit, setHit] = useState<string | null>(null);
+  const [ties, setTies] = useState<NewsTies>(NO_TIES);
 
   const load = useCallback(async () => {
     try {
@@ -47,6 +70,69 @@ function News() {
     }
   }, [token, pass]);
   useFocusRefresh(load);
+
+  /* The queue panel (src/queue.tsx) owns queueing; a story opens it. */
+  const queue = useQueue();
+  const storyOf = (st: NewsStory) => ({ headline: st.headline, summary: st.summary ?? null, category: st.category ?? null });
+  /* At the question step: the drafted questions again, or your own words. */
+  const queueUp = (st: NewsStory) => openQueue({
+    id: null, question: st.headline, topicKey: topicFor(st.category), queueCount: 0, sourceUrl: st.url ?? null,
+    story: storyOf(st),
+  });
+  /* Waiting on it already: by what the database last said, or by what
+     this phone did a moment ago. */
+  const mine = (q: StoryQuestion) => q.mine || queue.entries.some((e) => sameWords(e.question) === sameWords(q.text));
+  /* A question straight from the card: the panel opens with it picked
+     and the side still to choose. Joined by its words (id null), as
+     every question from a story is, so "Another question about this
+     story" in the panel can't carry this one's line to the next. */
+  const takeSide = (st: NewsStory, q: StoryQuestion) => {
+    if (mine(q)) { expandQueue(); return; }
+    openQueue({
+      id: null, question: q.text, topicKey: topicFor(st.category),
+      queueCount: q.waiting, proCount: q.pro, conCount: q.con, sourceUrl: st.url ?? null,
+      story: storyOf(st), framed: true,
+    });
+  };
+  /* Into a live room, or to a posted recording, with what the row knows of it. */
+  const goTo = (r: StoryRoom) => {
+    if (r.live) router.push({ pathname: "/room/[id]", params: { id: r.id } });
+    else openReplay({ id: r.id, title: r.motion, picture: r.thumbnail_url });
+  };
+
+  /* ── What is going on around each story ──
+     Who is waiting on which question, the questions people queued on
+     from these articles, and the rooms that could be about them (the
+     reads are in src/home.ts): on coming to the tab, again every half
+     minute while it is in view, on coming back to the app, and whenever
+     this account's own lines change. */
+  const urls = useMemo(() => (stories ?? []).map((s) => s.url).filter((u): u is string => !!u), [stories]);
+  const waitingOn = queue.entries.map((e) => e.topicId).join(",");
+  const readTies = useRef<(() => Promise<void>) | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      if (urls.length === 0) return;
+      let alive = true;
+      const read = async () => {
+        if (AppState.currentState === "background") return;
+        const next = await fetchNewsTies(supabase, urls).catch(() => null);
+        if (alive && next) setTies(same(next));
+      };
+      readTies.current = read;
+      void read();
+      const beat = setInterval(() => void read(), TIES_EVERY_MS);
+      const sub = AppState.addEventListener("change", (state) => { if (state === "active") void read(); });
+      return () => { alive = false; readTies.current = null; clearInterval(beat); sub.remove(); };
+      /* waitingOn isn't read in here: it is what says the lines moved. */
+    }, [urls, waitingOn]),
+  );
+  const tied = useMemo(
+    () => new Map((stories ?? []).map((st) => [st.id, {
+      questions: questionsFor(st, ties.lines, ties.asked),
+      rooms: roomsFor(st, ties.rooms, ties.asked),
+    }])),
+    [stories, ties],
+  );
 
   const majors = (stories ?? []).filter((s) => s.major);
   const rest = (stories ?? []).filter((s) => !s.major);
@@ -92,21 +178,31 @@ function News() {
         }}
         keyExtractor={(r, i) => (r.kind === "label" ? `l${i}` : `${r.kind}:${r.story.id}`)}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 120 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} tintColor={colors.yellow} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void Promise.all([load(), readTies.current?.()]).finally(() => setRefreshing(false)); }} tintColor={colors.yellow} />}
         ListHeaderComponent={
           <View style={{ marginTop: 8, marginBottom: 14 }}>
             <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
               <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 24, lineHeight: 36, letterSpacing: -0.3 }}>News</Text>
               <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12.5 }}>{today}</Text>
             </View>
-            <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12.5 }}>Today's headlines, turned into topics</Text>
+            <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 12.5 }}>Headlines, and the questions to take a side on</Text>
             {error && <Note tone="error">{error}</Note>}
           </View>
         }
         renderItem={({ item }) => {
           if (item.kind === "label") return <Text style={{ color: "#9a9aa4", fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1, marginBottom: 10, marginTop: 6 }}>{item.text.toUpperCase()}</Text>;
           const st = item.story;
-          const src = st.sources[0];
+          const t = tied.get(st.id) ?? NONE;
+          /* The same parts under every story, big card or small: the
+             rooms already on it, its questions, then the outlet's
+             article and a room of your own. */
+          const parts = (
+            <>
+              <Rooms rooms={t.rooms} headline={st.headline} onOpen={goTo} />
+              <Questions story={st} list={t.questions} mine={mine} onPick={(q) => takeSide(st, q)} onAsk={() => queueUp(st)} />
+              <Actions story={st} onDiscuss={() => openRoom({ motion: st.headline, topic: topicFor(st.category) })} />
+            </>
+          );
           if (item.kind === "major") {
             return (
               <View style={[CARD, { overflow: "hidden", marginBottom: 16 }]}>
@@ -118,17 +214,13 @@ function News() {
                   <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 17, lineHeight: 22 }}>{st.headline}</Text>
                   {!!st.summary && <Text numberOfLines={3} style={{ color: "#a9a9b4", fontFamily: fonts.body, fontSize: 13, lineHeight: 19.5 }}>{st.summary}</Text>}
                   <Outlets story={st} />
-                  {st.url && <Btn kind="read" label={`Read at ${src?.name ?? "source"} ↗`} onPress={() => openUrl(st.url!)} />}
-                  <Btn kind="discuss" label="Start a discussion" onPress={() => openRoom({ motion: st.headline, topic: topicFor(st.category) })} />
-                  {/* By the article: what you wait on is a question drawn
-                      from the story, not its headline. */}
-                  <Btn kind="queue" label={isQueuedForSource(st.url) ? "In line" : "Queue a conversation"} onPress={() => openQueue({ id: null, question: st.headline, topicKey: topicFor(st.category), queueCount: 0, sourceUrl: st.url ?? null, story: { headline: st.headline, summary: st.summary ?? null, category: st.category ?? null } })} />
+                  {parts}
                 </View>
               </View>
             );
           }
           return (
-            <View style={[CARD, { paddingHorizontal: 18, paddingVertical: 14, marginBottom: 10 }]}>
+            <View style={[CARD, { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 16, marginBottom: 10, gap: 10 }]}>
               {hit === st.id && <Ring />}
               <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
                 <RowPicture uri={st.imageUrl} id={st.id} />
@@ -137,10 +229,7 @@ function News() {
                   <View style={{ marginTop: 3 }}><Outlets story={st} max={2} /></View>
                 </View>
               </View>
-              <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-                {st.url && <View style={{ flex: 1 }}><Btn kind="read" label={`Read at ${src?.name ?? "source"} ↗`} onPress={() => openUrl(st.url!)} /></View>}
-                <View style={{ flex: 1 }}><Btn kind="discuss" label="Start a discussion" onPress={() => openRoom({ motion: st.headline, topic: topicFor(st.category) })} /></View>
-              </View>
+              {parts}
             </View>
           );
         }}
@@ -155,6 +244,106 @@ function News() {
           )
         }
       />
+    </View>
+  );
+}
+
+/* The rooms already talking about a story: one tap into a live one, or
+   to a posted recording. The row is the button; "Join" and "Watch" are
+   what it says it does. */
+function Rooms({ rooms, headline, onOpen }: { rooms: StoryRoom[]; headline: string; onOpen: (room: StoryRoom) => void }) {
+  if (rooms.length === 0) return null;
+  return (
+    <View>
+      {rooms.slice(0, 2).map((r) => (
+        <Pressable key={r.id} onPress={() => onOpen(r)} accessibilityRole="button" style={({ pressed }) => [LINE, { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, opacity: pressed ? 0.85 : 1 }]}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              {r.live && <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.live }} />}
+              <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.text, fontFamily: fonts.semi, fontSize: 12.5 }}>
+                {r.live ? `Live now · ${r.watching} watching` : `Recording${r.minutes ? ` · ${r.minutes} min` : ""}`}
+              </Text>
+            </View>
+            {sameWords(r.motion) !== sameWords(headline) && <Text numberOfLines={1} style={{ color: "#a9a9b4", fontFamily: fonts.body, fontSize: 12 }}>{r.motion}</Text>}
+          </View>
+          <View style={{ paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, backgroundColor: r.live ? "#2f7fe0" : "transparent", borderWidth: StyleSheet.hairlineWidth, borderColor: r.live ? "#2f7fe0" : "#3f3f48" }}>
+            <Text style={{ color: r.live ? "#fff" : "#e5e5ec", fontFamily: fonts.semi, fontSize: 12 }}>{r.live ? "Join" : "Watch"}</Text>
+          </View>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/* The questions on a story: one row each, a line between, nothing
+   behind them. The row is the button: a tap opens the queue on that
+   question, side still to pick. The kind of question sits above its
+   words, so the words get the width (the site's phone layout);
+   "Ask your own question" opens the queue at the step before, where the
+   drafted ones are offered again beside your own words. */
+function Questions({ story, list, mine, onPick, onAsk }: {
+  story: NewsStory;
+  list: StoryQuestion[];
+  mine: (q: StoryQuestion) => boolean;
+  onPick: (q: StoryQuestion) => void;
+  onAsk: () => void;
+}) {
+  /* Nothing drafted yet: the queue drafts on the tap, as it did before. */
+  if (!Array.isArray(story.motions) && list.length === 0) {
+    return <Btn kind="queue" label="Queue a conversation" onPress={onAsk} />;
+  }
+  return (
+    <View>
+      <Text style={{ color: "#9a9aa4", fontFamily: fonts.semi, fontSize: 12, marginTop: 2, marginBottom: 6 }}>{list.length > 0 ? "Take a side" : "No side to take on this one"}</Text>
+      {list.map((q) => {
+        const own = mine(q);
+        const waiting = own ? "You’re in line" : q.waiting > 0 ? `${q.waiting} in line` : "";
+        const tone = own ? colors.yellow : colors.purple;
+        return (
+          <Pressable
+            key={q.text}
+            onPress={() => onPick(q)}
+            accessibilityRole="button"
+            accessibilityHint={q.waiting > 0 ? `${q.pro} for · ${q.con} against` : undefined}
+            style={[LINE, { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 }]}
+          >
+            {({ pressed }) => (
+              <>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ color: colors.muted, fontFamily: fonts.body, fontSize: 11 }}>{q.shape ? shapeLabel(q.shape) : "From a reader"}</Text>
+                  <Text style={{ color: pressed ? "#fff" : "#e5e5ec", fontFamily: fonts.body, fontSize: 13.5, lineHeight: 19 }}>{q.text}</Text>
+                  {!!waiting && (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 1 }}>
+                      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tone }} />
+                      <Text style={{ color: tone, fontFamily: fonts.semi, fontSize: 11.5 }}>{waiting}</Text>
+                    </View>
+                  )}
+                </View>
+                <Ionicons name="chevron-forward" size={14} color={pressed ? "#2f7fe0" : colors.faint} />
+              </>
+            )}
+          </Pressable>
+        );
+      })}
+      <Pressable onPress={onAsk} accessibilityRole="button" style={[LINE, { flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 10, paddingBottom: 2 }]}>
+        {({ pressed }) => (
+          <>
+            <Ionicons name="pencil-outline" size={12} color={pressed ? "#e5e5ec" : colors.muted} />
+            <Text style={{ color: pressed ? "#e5e5ec" : colors.muted, fontFamily: fonts.body, fontSize: 12 }}>Ask your own question</Text>
+          </>
+        )}
+      </Pressable>
+    </View>
+  );
+}
+
+/* Under the questions: the outlet's article and a room of your own, side by side. */
+function Actions({ story, onDiscuss }: { story: NewsStory; onDiscuss: () => void }) {
+  const url = story.url;
+  return (
+    <View style={{ flexDirection: "row", gap: 8, paddingTop: 4 }}>
+      {!!url && <View style={{ flex: 1 }}><Btn kind="read" label={`Read at ${story.sources[0]?.name ?? "source"} ↗`} onPress={() => openUrl(url)} /></View>}
+      <View style={{ flex: 1 }}><Btn kind="discuss" label="Start a discussion" onPress={onDiscuss} /></View>
     </View>
   );
 }
