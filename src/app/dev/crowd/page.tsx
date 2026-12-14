@@ -13,7 +13,9 @@ import CrowdPreview from "@/components/agora/CrowdPreview";
      chat    chat lines a second
      about   1 = the chat beside the bowl with what the call is about on
              top of it (a short one), 2 = a long one, host = as the host
-             sees it before writing any */
+             sees it before writing any
+     invite  1 = the "invited you to join" card, refused = the same card
+             after the invite could not be taken */
 export default async function CrowdPreviewPage({
   searchParams,
 }: {
@@ -25,5 +27,5 @@ export default async function CrowdPreviewPage({
     const v = Number(Array.isArray(q[key]) ? q[key]?.[0] : q[key]);
     return Number.isFinite(v) && v >= 0 ? v : fallback;
   };
-  return <CrowdPreview people={Math.min(5000, num("n", 40))} guests={Math.min(20000, num("guests", 0))} emoji={num("emoji", 0)} chat={num("chat", 0)} about={String((Array.isArray(q.about) ? q.about[0] : q.about) ?? "")} />;
+  return <CrowdPreview people={Math.min(5000, num("n", 40))} guests={Math.min(20000, num("guests", 0))} emoji={num("emoji", 0)} chat={num("chat", 0)} about={String((Array.isArray(q.about) ? q.about[0] : q.about) ?? "")} invite={String((Array.isArray(q.invite) ? q.invite[0] : q.invite) ?? "")} />;
 }

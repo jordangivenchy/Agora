@@ -4618,6 +4618,9 @@ html.agora-page-arriving .site-chrome-content { opacity: 0; }
 }
 .ag-invite-text { flex: 1 1 240px; min-width: 0; font-size: 13.5px; line-height: 1.45; color: #e7e9ee; }
 .ag-invite-actions { flex: 0 0 auto; margin-left: auto; gap: 8px; }
+/* A one-line notice with one button: the words keep to their own width,
+   so the two sit in a row. */
+.ag-invite--note .ag-invite-text { flex: 0 1 auto; }
 .ag-invite .ag-note-input {
   flex: 1 1 100%;
   margin: 0;

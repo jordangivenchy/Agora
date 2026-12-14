@@ -47,7 +47,15 @@ import SiteChrome from "@/components/SiteChrome";
 import { roomPath } from "@/lib/urls";
 import InvitePrompt from "@/components/agora/InvitePrompt";
 import ReportModal, { type ReportTarget } from "@/components/ReportModal";
-import { type StageParticipant, deriveStageRole, isHostRole, onStage, sortRequests } from "@/components/agora/stage";
+import {
+  type StageParticipant,
+  deriveStageRole,
+  isHostRole,
+  missingFunction,
+  onStage,
+  sortRequests,
+  stageRefusalText,
+} from "@/components/agora/stage";
 import type { User } from "@supabase/supabase-js";
 import { Icon } from "@/components/icons";
 import RoomFrame from "@/components/agora/RoomFrame";
@@ -233,6 +241,8 @@ function fmtElapsed(fromIso: string | null): string {
 interface PendingInvite {
   id: string;
   inviterName: string;
+  /* Accepting was refused; why, in words for the person. */
+  refused?: string;
 }
 
 /* Route param may be a full uuid (legacy links) or a slug ending in an
@@ -1689,16 +1699,35 @@ function AgoraRoom({ roomId }: { roomId: string }) {
     }
   }
 
-  /* ── Invite responses ── */
+  /* ── Invite responses ──
+     Accepting is one step on the database (accept_stage_invite): it checks
+     the invite is still open and its sender still a host, marks it taken
+     and seats this person as a speaker, all together, so there is no
+     half-accepted state. When it refuses, the prompt says why instead of
+     quietly closing. The two separate writes stay only for a database
+     that doesn't have the function yet. */
   async function respondToInvite(accept: boolean) {
     if (!invite || !currentUser) return;
     setInviteBusy(true);
     try {
-      await supabase
-        .from("stage_invites")
-        .update({ status: accept ? "accepted" : "declined", responded_at: new Date().toISOString() })
-        .eq("id", invite.id);
-      if (accept) {
+      if (!accept) {
+        await supabase
+          .from("stage_invites")
+          .update({ status: "declined", responded_at: new Date().toISOString() })
+          .eq("id", invite.id);
+        setInvite(null);
+        return;
+      }
+      const { error } = await supabase.rpc("accept_stage_invite", { p_invite: invite.id });
+      if (error && !missingFunction(error)) {
+        setInvite({ ...invite, refused: stageRefusalText(error.message) });
+        return;
+      }
+      if (error) {
+        await supabase
+          .from("stage_invites")
+          .update({ status: "accepted", responded_at: new Date().toISOString() })
+          .eq("id", invite.id);
         if (myParticipation) {
           await supabase
             .from("debate_participants")
@@ -1709,8 +1738,8 @@ function AgoraRoom({ roomId }: { roomId: string }) {
             .from("debate_participants")
             .insert({ room_id: roomId, user_id: currentUser.id, role: "spectator", stance: null, stage_role: "speaker" });
         }
-        fetchAll();
       }
+      fetchAll();
       setInvite(null);
     } catch (e) {
       console.error("invite response failed", e);
@@ -2809,8 +2838,10 @@ function AgoraRoom({ roomId }: { roomId: string }) {
             <InvitePrompt
               inviterName={invite.inviterName}
               busy={inviteBusy}
+              refused={invite.refused}
               onJoin={() => respondToInvite(true)}
               onDecline={() => respondToInvite(false)}
+              onClose={() => setInvite(null)}
             />
           )}
           {/* ── Autoplay-blocked prompt: without this, listeners sit in

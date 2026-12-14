@@ -21,6 +21,8 @@ import {
   isHostRole,
   sortRequests,
   ROLE_LABEL,
+  missingFunction,
+  stageRefusalText,
 } from "./stage";
 import type { DebateRoom } from "@/types/database";
 import { displayName } from "@/lib/names";
@@ -184,7 +186,7 @@ export default function HostControls({ room, participants, currentUser, myRole, 
       const { error } = await fn();
       if (error) {
         const missingSchema = /stage_role|stage_invites|speaker_requests_locked/.test(error.message);
-        setNotice(missingSchema ? MIGRATION_HINT : error.message);
+        setNotice(missingSchema ? MIGRATION_HINT : stageRefusalText(error.message));
       } else {
         onChanged();
       }
@@ -202,13 +204,25 @@ export default function HostControls({ room, participants, currentUser, myRole, 
       })
     );
 
+  /* Moving someone on or off the stage is the database's
+     host_set_stage_role: it checks the asker is a host of this room (the
+     owner, for making or unmaking a co-host) before it writes. The direct
+     write stays only for a database that doesn't have the function yet. */
+  const setStageRole = async (p: StageParticipant, role: "cohost" | "speaker" | "audience") => {
+    const asked = await supabase.rpc("host_set_stage_role", {
+      p_room: room.id,
+      p_user: p.user_id,
+      p_stage_role: role,
+    });
+    if (!missingFunction(asked.error)) return asked;
+    return supabase
+      .from("debate_participants")
+      .update({ stage_role: role, hand_raised_at: null })
+      .eq("id", p.id);
+  };
+
   const makeSpeaker = (p: StageParticipant) =>
-    run(`speaker-${p.user_id}`, async () =>
-      supabase
-        .from("debate_participants")
-        .update({ stage_role: "speaker", hand_raised_at: null })
-        .eq("id", p.id)
-    );
+    run(`speaker-${p.user_id}`, () => setStageRole(p, "speaker"));
 
   const dismiss = (p: StageParticipant) =>
     run(`dismiss-${p.user_id}`, async () =>
@@ -221,12 +235,7 @@ export default function HostControls({ room, participants, currentUser, myRole, 
     );
 
   const toAudience = (p: StageParticipant) =>
-    run(`down-${p.user_id}`, async () =>
-      supabase
-        .from("debate_participants")
-        .update({ stage_role: "audience", hand_raised_at: null })
-        .eq("id", p.id)
-    );
+    run(`down-${p.user_id}`, () => setStageRole(p, "audience"));
 
   const removeFromSpace = (p: StageParticipant) =>
     run(`remove-${p.user_id}`, async () =>
@@ -237,12 +246,7 @@ export default function HostControls({ room, participants, currentUser, myRole, 
     );
 
   const setCohost = (p: StageParticipant, make: boolean) =>
-    run(`cohost-${p.user_id}`, async () =>
-      supabase
-        .from("debate_participants")
-        .update({ stage_role: make ? "cohost" : "speaker" })
-        .eq("id", p.id)
-    );
+    run(`cohost-${p.user_id}`, () => setStageRole(p, make ? "cohost" : "speaker"));
 
   const toggleLock = () =>
     run("lock", async () =>
