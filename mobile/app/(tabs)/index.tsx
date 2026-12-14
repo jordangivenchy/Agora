@@ -8,7 +8,7 @@ import { useSession } from "../../src/session";
 import { fetchBoard, fetchFeatured, fetchHeroRooms, fetchNews, type BoardRoom, type FeaturedPost, type HeroRoom, type NewsStory, type TopicRow } from "../../src/home";
 import { HomeHeader } from "../../src/header";
 import { same, useFocusRefresh } from "../../src/refresh";
-import { HeroCarousel } from "../../src/hero";
+import { HERO_HAS_UPDATES, HeroCarousel } from "../../src/hero";
 import { TeamNote } from "../../src/teamNote";
 import { TopicBoard } from "../../src/board";
 import { Starfield } from "../../src/starfield";
@@ -53,8 +53,10 @@ export default function Home() {
   }, []);
   useEffect(() => {
     if (!firstLoad) return;
-    /* The hero measures its slides after they mount; wait for its final height too. */
-    if (!heroSettled && (heroRooms.length || news.length)) return;
+    /* The hero measures its slides after they mount; wait for its final
+       height too. (With no room and no story it still has its "What's
+       new" slide, which comes in with this first load.) */
+    if (!heroSettled && (heroRooms.length || news.length || HERO_HAS_UPDATES)) return;
     bootHold.current?.();
     bootHold.current = null;
   }, [firstLoad, heroSettled, heroRooms.length, news.length]);
@@ -110,7 +112,7 @@ export default function Home() {
       <HomeHeader />
       <ScrollView contentContainerStyle={{ paddingBottom: 110 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.yellow} />}>
         <Starfield width={width} height={1100} />
-        <HeroCarousel rooms={heroRooms} news={heroNews} onSettled={onHeroSettled} />
+        <HeroCarousel rooms={heroRooms} news={heroNews} loaded={firstLoad} onSettled={onHeroSettled} />
         {/* The team's note is a strip, not a slide: the hero is for rooms and the news. */}
         <TeamNote posts={posts} />
         <TopicBoard topics={topics} rooms={rooms} onQueue={(t) => (t.am_queued || isQueued(t.id) ? void leaveQueue(t.id) : openQueue({ id: t.id, question: t.question, topicKey: t.topic_key, queueCount: t.queue_count, proCount: t.pro_count, conCount: t.con_count }))} />

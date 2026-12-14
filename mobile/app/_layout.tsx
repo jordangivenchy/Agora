@@ -130,6 +130,8 @@ export default function RootLayout() {
                     <Stack.Screen name="explore" options={{ title: "", headerBackTitle: "Back" }} />
                     <Stack.Screen name="trending" options={{ title: "", headerBackTitle: "Back" }} />
                     <Stack.Screen name="replays" options={{ title: "", headerBackTitle: "Back" }} />
+                    {/* Updates opens from the "What's new" slide at the end of Home's carousel. */}
+                    <Stack.Screen name="updates" options={{ title: "", headerBackTitle: "Back" }} />
                     {/* Search, Notifications and Messages open in place, no slide, as YouTube's do (Jordan, 2026-12-06). A conversation still slides in from the list. */}
                     <Stack.Screen name="search" options={{ headerShown: false, animation: "none" }} />
                     <Stack.Screen name="notifications" options={{ title: "Notifications", animation: "none" }} />

@@ -1,8 +1,10 @@
 /* The hero from the site's home (components/HeroCarousel.tsx): live
    rooms, the featured posts and the day's major stories, one slide each
-   in the site's order, advancing on their own — nine seconds a slide,
-   fifteen for a notice from the team, never with reduce motion — and
-   wrapping round either way; the dots below go to a slide. A room shows
+   in the site's order, then what's new on AgoraSphere (a path of the
+   latest additions, updatesSlide.tsx), advancing on their own — nine
+   seconds a slide, fifteen for a notice from the team, never with
+   reduce motion — and wrapping round either way; the dots below go to a
+   slide, and count that last one. A room shows
    how long it has been live, its speakers and audience, its topics,
    format and language, who holds each side and who hosts it; a story,
    its outlets, its summary, "Queue a discussion" and "Read at", and a
@@ -23,7 +25,9 @@ import { expandQueue, openQueue, useQueue } from "./queue";
 import { useReduceMotion } from "./motion";
 import { openUrl } from "./web";
 import { VerifiedMark } from "./verifiedMark";
+import { UpdatesSlide } from "./updatesSlide";
 import { colors, fonts } from "./theme";
+import { latestUpdate, pathStops } from "../../src/lib/updates";
 
 /* The least a room's or a story's picture keeps, as a share of the
    screen's width: 16:9, as a video's. A slide's panel adds to it. */
@@ -47,7 +51,16 @@ const TOPIC_CHIP: Record<string, { label: string; accent: string }> = {
 const GROUNDS = ["#0d1b3e", "#1a1000", "#0d2b1a", "#001a2e", "#2d0a1a", "#0d0a2e"];
 type Slide =
   | { kind: "room"; key: string; room: HeroRoom; ground: string }
-  | { kind: "news"; key: string; story: NewsStory; ground: string };
+  | { kind: "news"; key: string; story: NewsStory; ground: string }
+  | { kind: "updates"; key: string };
+
+/* The "What's new" slide's path and where it stands today (the site's
+   lib/updates.ts: part of the code, so the same on every visit). */
+const PATH_STOPS = pathStops();
+const PATH_LATEST = latestUpdate();
+/** Whether the hero ends on "What's new": it then has a slide to show
+    even with no room live and no story (Home's opening waits for it). */
+export const HERO_HAS_UPDATES = PATH_LATEST !== null;
 
 /* "now", "for 12m", "for 2h 5m" — after "Live". */
 function liveFor(iso: string | null): string {
@@ -58,9 +71,24 @@ function liveFor(iso: string | null): string {
   return `for ${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-export function HeroCarousel({ rooms, news, onSettled }: { rooms: HeroRoom[]; news: NewsStory[]; onSettled?: () => void }) {
+/* The Updates page (app/updates.tsx): everything added, newest first. */
+const openUpdates = () => router.push("/updates");
+
+export function HeroCarousel({ rooms, news, loaded, onSettled }: {
+  rooms: HeroRoom[];
+  news: NewsStory[];
+  /** Home's first load is in, with or without rooms and stories. */
+  loaded: boolean;
+  onSettled?: () => void;
+}) {
   const { width } = useWindowDimensions();
   const reduce = useReduceMotion();
+  /* "What's new" waits for the rooms and the stories with the rest of
+     the strip, as the site's does: shown before them it would lead for
+     a moment, and then be pushed to the end when they came. */
+  const whatsNew = HERO_HAS_UPDATES && (loaded || rooms.length > 0 || news.length > 0);
+  /* Rooms and stories take turns, and what's new on AgoraSphere comes
+     last, after what is happening now. */
   const slides = useMemo<Slide[]>(() => {
     const out: Slide[] = [];
     const n = Math.max(rooms.length, news.length);
@@ -68,8 +96,9 @@ export function HeroCarousel({ rooms, news, onSettled }: { rooms: HeroRoom[]; ne
       if (rooms[i]) out.push({ kind: "room", key: `r:${rooms[i].id}`, room: rooms[i], ground: GROUNDS[(i * 2) % GROUNDS.length] });
       if (news[i]) out.push({ kind: "news", key: `n:${news[i].id}`, story: news[i], ground: GROUNDS[(i * 2 + 1) % GROUNDS.length] });
     }
+    if (whatsNew) out.push({ kind: "updates", key: "updates" });
     return out;
-  }, [rooms, news]);
+  }, [rooms, news, whatsNew]);
   const n = slides.length;
   const slidesRef = useRef(slides);
   slidesRef.current = slides;
@@ -90,6 +119,11 @@ export function HeroCarousel({ rooms, news, onSettled }: { rooms: HeroRoom[]; ne
   const list = useRef<FlatList<(typeof cells)[number]>>(null);
   const [wait, setWait] = useState(0);
   const [tick, setTick] = useState(0);
+  /* The stop picked on "What's new": held here because the strip draws
+     that slide twice when it loops. Picking one is a touch, so the
+     slide stays its full time to be read. */
+  const [pickedStop, setPickedStop] = useState<string | null>(null);
+  const pickStop = useCallback((id: string) => { touchedAt.current = Date.now(); setPickedStop(id); }, []);
 
   const show = useCallback((index: number) => {
     curRef.current = index;
@@ -133,7 +167,8 @@ export function HeroCarousel({ rooms, news, onSettled }: { rooms: HeroRoom[]; ne
   }, []);
 
   /* Every slide reports its panel's height; the hero is the tallest
-     panel over the least picture. */
+     panel over the least picture. ("What's new" has no picture: it
+     reports what its words need beyond the picture's height.) */
   const [heights, setHeights] = useState<Record<string, number>>({});
   const measure = useCallback((key: string, h: number) => {
     const v = Math.ceil(h);
@@ -166,7 +201,7 @@ export function HeroCarousel({ rooms, news, onSettled }: { rooms: HeroRoom[]; ne
         bounces={false}
         showsHorizontalScrollIndicator={false}
         initialScrollIndex={n > 1 ? 1 : 0}
-        extraData={`${height}:${tick}`}
+        extraData={`${height}:${tick}:${pickedStop ?? ""}`}
         getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
         onScrollBeginDrag={() => { touchedAt.current = Date.now(); }}
         onMomentumScrollEnd={onEnd}
@@ -175,7 +210,16 @@ export function HeroCarousel({ rooms, news, onSettled }: { rooms: HeroRoom[]; ne
           const report = (h: number) => measure(s.key, h);
           return (
             <View style={{ width, height }}>
-              {s.kind === "news" ? <NewsSlide story={s.story} ground={s.ground} onMeasure={report} />
+              {s.kind === "updates" ? (PATH_LATEST && (
+                <UpdatesSlide
+                  stops={PATH_STOPS}
+                  shown={PATH_STOPS.find((u) => u.id === pickedStop) ?? PATH_LATEST}
+                  onPick={pickStop}
+                  onOpen={openUpdates}
+                  onMeasure={(h) => report(Math.max(0, h - picture))}
+                />
+              ))
+                : s.kind === "news" ? <NewsSlide story={s.story} ground={s.ground} onMeasure={report} />
                 : <RoomSlide room={s.room} ground={s.ground} onMeasure={report} />}
             </View>
           );
