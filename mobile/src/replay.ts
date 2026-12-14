@@ -10,8 +10,13 @@
    A recording is its host's alone until they post it
    (recording_visibility, src/lib/recordingVisibility): get_debate_replay
    gives its address to nobody else, and every list here read straight
-   from the table leaves unposted ones out, as the site's lists do. */
+   from the table leaves unposted ones out, as the site's lists do.
+
+   Its host can delete it before its thirty days are up (deleteRecording:
+   the site's route does it, src/lib/recordingDelete), and chooses whether
+   it shows the audience (recording_cam, saved by recordingPost.tsx). */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { apiFetch, type ApiAuth } from "./api";
 import { forViewer, isPosted } from "../../src/lib/recordingVisibility";
 import { parseTimeline, type TimelineSpan } from "../../src/components/agora/hlsTimeline";
 import { FACT_CHECK_SELECT, readFactChecks, type FactCheck } from "../../src/lib/factCheck/verdicts";
@@ -42,6 +47,12 @@ export interface ReplayRoom {
       host's trim: src/lib/recordingTrim). Null at an end left as it is. */
   recording_trim_start?: number | null;
   recording_trim_end?: number | null;
+  /** The host's choice when posting ("Show the audience"): false leaves
+      the audience's cam off this recording for everyone. The site draws
+      that cam beside the video on a wide screen; the app doesn't, and
+      only keeps the choice. Absent (a database from before
+      20261210_recording_cam) reads as on. */
+  recording_cam?: boolean | null;
   /** The description the host gave it (the room's framing.about). */
   about?: string;
   recording_started_at: string | null;
@@ -146,6 +157,7 @@ async function loadFallback(supabase: SupabaseClient, roomId: string): Promise<{
       recording_visibility: ((r.recording_visibility as ReplayRoom["recording_visibility"]) ?? "posted"),
       recording_trim_start: (r.recording_trim_start as number | null) ?? null,
       recording_trim_end: (r.recording_trim_end as number | null) ?? null,
+      recording_cam: (r.recording_cam as boolean | null) ?? true,
       recording_started_at: startedAt,
       recording_ended_at: (r.recording_ended_at as string | null) ?? null,
       recording_expires_at: (r.recording_expires_at as string | null) ?? null,
@@ -209,6 +221,22 @@ export async function fetchReplay(supabase: SupabaseClient, roomId: string, onRo
     if (!tx && !hasPolished) lines = fb.lines;
   }
   return { room: room ? withExtras(room, roomRow) : null, lines: lines.filter((l) => l && l.content) };
+}
+
+/** The host deletes their recording now, not at its thirty days: the
+    site's DELETE /api/recordings/<room id> (the host only, once the room
+    has ended and the recording has finished saving). The video goes for
+    good, with its transcript, fact checks and clips; the discussion and
+    its comments stay. Answered 200 it is gone; 202, it is on its way out
+    (the site's daily job finishes it), which is as good as done: nothing
+    brings it back. Anything else comes back as the words to show. */
+export async function deleteRecording(auth: ApiAuth, roomId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const res = await apiFetch(`/api/recordings/${encodeURIComponent(roomId)}`, auth, { method: "DELETE" }).catch(() => null);
+  const body = res ? ((await res.json().catch(() => null)) as { deleted?: unknown; error?: unknown } | null) : null;
+  /* Only the route's own answer counts. A call the site's door turned
+     away (api.ts) comes back as its key page: a 200 that deleted nothing. */
+  if (res?.ok && typeof body?.deleted === "boolean") return { ok: true };
+  return { ok: false, error: typeof body?.error === "string" && body.error ? body.error : "Couldn't delete the recording. Try again." };
 }
 
 /** What was checked in the recording, in time order (only checked claims

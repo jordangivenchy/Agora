@@ -15,7 +15,8 @@
    recording_visibility): anyone else gets the page without the video,
    and the host gets a line saying so with Post it (recordingPost.tsx),
    then Edit once it's up. One the host trimmed plays, and lists, only
-   the part they kept. */
+   the part they kept. The host can also delete it from here (Delete,
+   beside Edit): asked first, then the page says it's gone at once. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEvent, useEventListener } from "expo";
 import { ActivityIndicator, Image, Modal, Platform, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
@@ -149,9 +150,11 @@ export default function ReplayScreen() {
   /* ?sample=pending / unposted: this recording as its host sees it before
      posting it, and as everyone else does. ?sample=ended: the sheet that
      comes up after the live. ?sample=trim: a made-up trim (the second
-     and third minutes), to watch the player keep to it. Nothing done
-     in one is saved, and none adds a view. */
-  const sampleState = SAMPLES && (sample === "pending" || sample === "unposted" || sample === "ended" || sample === "trim") ? sample : null;
+     and third minutes), to watch the player keep to it. ?sample=host: a
+     posted recording as its host sees it (Edit, Delete), without being
+     signed in as them, as the site's has. Nothing done in one is saved
+     or deleted, and none adds a view. */
+  const sampleState = SAMPLES && (sample === "pending" || sample === "unposted" || sample === "ended" || sample === "trim" || sample === "host") ? sample : null;
   const insets = useSafeAreaInsets();
   const { width, height: screenH } = useWindowDimensions();
   const { session } = useSession();
@@ -160,7 +163,19 @@ export default function ReplayScreen() {
      its title and picture show at once, and the recording at the address
      it had starts loading, while the room is read. */
   const [hint] = useState(() => (sampleState ? null : replayHint(id)));
-  const [room, setRoom] = useState<ReplayRoom | null | undefined>(undefined);
+  const [roomRead, setRoom] = useState<ReplayRoom | null | undefined>(undefined);
+  /* When its host deleted the recording from this page (the post sheet,
+     below). From then on the page shows it gone, whatever is read of the
+     room afterwards: a read already on its way, or one from before the
+     site has finished clearing it away. Noted with the recording it was:
+     a link opened while this page is up turns the page into that other
+     recording's (same screen, new id), which is not deleted. */
+  const [deletedMark, setDeletedMark] = useState<{ id: string; at: string } | null>(null);
+  const deletedHere = deletedMark && deletedMark.id === id ? deletedMark.at : null;
+  const room = useMemo<ReplayRoom | null | undefined>(
+    () => (roomRead && deletedHere ? { ...roomRead, recording_url: null, has_recording: false, recording_deleted_at: roomRead.recording_deleted_at ?? deletedHere } : roomRead),
+    [roomRead, deletedHere],
+  );
   /* The room and its transcript have been read once. */
   const [read, setRead] = useState(false);
   const [allLines, setLines] = useState<TranscriptLine[]>([]);
@@ -169,6 +184,8 @@ export default function ReplayScreen() {
   const [allChecks, setChecks] = useState<FactCheck[]>([]);
   /* The post sheet, opened from here (Post it / Edit). */
   const [postFrom, setPostFrom] = useState<"page" | "ended" | null>(null);
+  /* Opened by Delete: the sheet starts on its "Delete this recording?" question. */
+  const [postDelete, setPostDelete] = useState(false);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const [checksOpen, setChecksOpen] = useState(false);
   const [comments, setComments] = useState<CommentRow[]>([]);
@@ -210,7 +227,7 @@ export default function ReplayScreen() {
   /* A made-up state over the room that was read (?sample=). */
   const shape = useCallback((got: ReplayRoom | null): ReplayRoom | null => {
     if (got && sampleState === "trim") return { ...got, recording_trim_start: 60, recording_trim_end: 180 };
-    if (got && sampleState) return { ...got, recording_visibility: "pending", has_recording: !!got.recording_url, recording_url: sampleState === "unposted" ? null : got.recording_url };
+    if (got && sampleState && sampleState !== "host") return { ...got, recording_visibility: "pending", has_recording: !!got.recording_url, recording_url: sampleState === "unposted" ? null : got.recording_url };
     return got;
   }, [sampleState]);
   const load = useCallback(async () => {
@@ -368,12 +385,12 @@ export default function ReplayScreen() {
     return t >= (trim.start ?? 0) - 1 && (trim.end === null || t <= trim.end + 1);
   }, [trim, videoOffset]);
   const lines = useMemo(
-    () => (hiddenFromMe ? NO_LINES : trim ? allLines.filter((l) => l.offset_seconds === null || inTrim(l.offset_seconds)) : allLines),
-    [hiddenFromMe, trim, allLines, inTrim],
+    () => (hiddenFromMe || deletedHere ? NO_LINES : trim ? allLines.filter((l) => l.offset_seconds === null || inTrim(l.offset_seconds)) : allLines),
+    [hiddenFromMe, deletedHere, trim, allLines, inTrim],
   );
   const checks = useMemo(
-    () => (hiddenFromMe ? NO_CHECKS : trim ? allChecks.filter((c) => inTrim(c.offset_seconds)) : allChecks),
-    [hiddenFromMe, trim, allChecks, inTrim],
+    () => (hiddenFromMe || deletedHere ? NO_CHECKS : trim ? allChecks.filter((c) => inTrim(c.offset_seconds)) : allChecks),
+    [hiddenFromMe, deletedHere, trim, allChecks, inTrim],
   );
   /* Open where someone first speaks (src/lib/recordingStart), not on the
      quiet while people get set up; the quiet start is still there to
@@ -741,11 +758,34 @@ export default function ReplayScreen() {
   const people = room ? (room.speakers.length ? room.speakers : host ? [{ ...host, role: "host" as const, side: null }] : []) : [];
   const count = room?.discussion_comment_count ?? 0;
   const canHost = !!uid && !!room && room.host?.id === uid;
+  /* Who gets the host's Edit and Delete: the host, or anyone in a
+     made-up state that shows the page as its host sees it (?sample=),
+     where the sheet saves and deletes nothing (its `dry`). */
+  const asHost = canHost || sampleState === "host" || sampleState === "pending" || sampleState === "ended";
   /* The post sheet has a player of its own: this one waits. */
   const openPost = () => {
     if (owns) player.pause();
     setFullscreen(false);
+    setPostDelete(false);
     setPostFrom("page");
+  };
+  /* The same sheet, straight on its "Delete this recording?" question. */
+  const openDelete = () => {
+    if (owns) player.pause();
+    setFullscreen(false);
+    setPostDelete(true);
+    setPostFrom("page");
+  };
+  /* Deleted, for good (the sheet, once the site has answered; in a
+     made-up state, only here on screen). The page says so where the
+     video was, at once; the transcript, fact checks and clips that went
+     with it leave the page too; and the app's player lets go of it, so
+     it doesn't play on here or in the small video. */
+  const onDeleted = () => {
+    setDeletedMark({ id, at: new Date().toISOString() });
+    setEditor(null);
+    if (current()?.id === id) stop();
+    if (postFrom === "page") showToast("Recording deleted");
   };
   /* What the clip editor may reach: the part that plays. */
   const clipWindow = playWindow(range, player.duration || 0);
@@ -814,7 +854,7 @@ export default function ReplayScreen() {
                   {host && <Avatar url={host.avatar_url} name={host.username} size={56} />}
                   <Text style={{ color: "#e5e5ec", fontFamily: fonts.semi, fontSize: 16, textAlign: "center" }}>{hiddenFromMe ? "The host hasn't posted the recording yet" : deleted ? "The recording has been deleted" : "This discussion wasn't recorded"}</Text>
                   <Text style={{ color: "#8b8b94", fontFamily: fonts.body, fontSize: 13, lineHeight: 18, textAlign: "center" }}>
-                    {hiddenFromMe ? "The discussion is still open." : deleted ? deletedNote(room.recording_deleted_at) : hasTranscript ? "The host didn't stream it, but the stage transcript is here — and the discussion is open." : "The host didn't stream it, and no transcript was captured. The discussion is still open."}
+                    {hiddenFromMe ? "The discussion is still open." : deleted ? deletedNote(room.recording_deleted_at, room.ended_at) : hasTranscript ? "The host didn't stream it, but the stage transcript is here — and the discussion is open." : "The host didn't stream it, and no transcript was captured. The discussion is still open."}
                   </Text>
                 </>
               )}
@@ -904,8 +944,12 @@ export default function ReplayScreen() {
               {likes && <Btn icon={likes.liked ? "thumbs-up" : "thumbs-up-outline"} label={likes.count > 0 ? String(likes.count) : "Like"} on={likes.liked} disabled={likeBusy} onPress={() => void like()} />}
               <Btn icon="share-outline" label="Share" onPress={share} />
               {owns && <Btn icon="cut-outline" label="Clip this moment" onPress={() => { player.pause(); setEditor({ at: player.currentTime }); }} />}
-              {/* The host changes what's posted: title, description, trim. */}
-              {recorded && !unposted && canHost && <Btn icon="pencil-outline" label="Edit" onPress={openPost} />}
+              {/* The host changes what's posted: title, description, trim,
+                  and whether it shows the audience. */}
+              {recorded && !unposted && asHost && <Btn icon="pencil-outline" label="Edit" onPress={openPost} />}
+              {/* And deletes it, posted or not, from where they'd look
+                  for that: it asks first (the post sheet's question). */}
+              {recorded && asHost && <Btn icon="trash-outline" label="Delete" onPress={openDelete} />}
             </View>
 
             {/* What the host said about it, under the buttons as under a video. */}
@@ -1023,7 +1067,7 @@ export default function ReplayScreen() {
               )}
             </View>
 
-            {clips.length > 0 && (
+            {clips.length > 0 && !deletedHere && (
               <View style={{ marginTop: 24 }}>
                 <Text style={{ color: colors.text, fontFamily: fonts.title, fontSize: 17, marginBottom: 10 }}>Clips from this discussion</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
@@ -1133,17 +1177,22 @@ export default function ReplayScreen() {
         </View>
       </Modal>
       {room && recorded && <ClipEditorSheet open={!!editor} player={player} from={clipWindow.start} duration={clipWindow.start + clipWindow.length} captureAt={editor?.at ?? 0} roomId={room.id} uid={uid} onClose={() => setEditor(null)} />}
-      {room && recorded && (
+      {/* Not only while there is a recording: deleted from this sheet,
+          it is still on screen saying so, or on its way out. It only
+          ever opens on one (Post it, Edit, Delete). */}
+      {room && (
         <RecordingPostSheet
           open={!!postFrom}
           room={room}
           about={room.about ?? ""}
           from={postFrom ?? "page"}
+          startAt={postDelete && postFrom !== "ended" ? "delete" : undefined}
           dry={!!sampleState}
           onClose={() => setPostFrom(null)}
           onView={postFrom === "ended" ? () => setPostFrom(null) : undefined}
+          onDeleted={onDeleted}
           onSaved={(r) => {
-            setRoom((cur) => (cur ? { ...cur, motion: r.motion, about: r.about, recording_visibility: r.visibility, recording_trim_start: r.trim_start, recording_trim_end: r.trim_end } : cur));
+            setRoom((cur) => (cur ? { ...cur, motion: r.motion, about: r.about, recording_visibility: r.visibility, recording_trim_start: r.trim_start, recording_trim_end: r.trim_end, recording_cam: r.cam } : cur));
             if (postFrom === "page") showToast(r.visibility === "posted" ? (unposted ? "Posted" : "Saved") : "Kept private");
           }}
         />

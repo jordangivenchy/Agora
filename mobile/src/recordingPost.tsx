@@ -16,9 +16,22 @@
 
    The trim cuts nothing: it's where the posted recording starts and ends
    (recording_trim_start / _end, src/lib/recordingTrim), the files stay
-   whole, and the players play just that part (replayDock.tsx). */
+   whole, and the players play just that part (replayDock.tsx).
+
+   The host can also delete it, there and then, without waiting for the
+   30 days: "Delete it" under the question, "Delete recording" at the
+   foot of the details, or Delete on the recording's page, which opens
+   this sheet straight on its question (`startAt="delete"`). Each asks
+   first, "Delete this recording?", and says it can't be undone
+   (replay.ts's deleteRecording; the site's lib/recordingDelete).
+
+   A recording filmed with room for the audience's cam (the site's
+   roomCamPlan) also has a "Show the audience" switch in the details:
+   whether the recording shows that cam, for everyone (recording_cam).
+   The site draws the cam beside the video on a wide screen; the app
+   doesn't draw it, so here it is only the switch. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, Text, TextInput, View, useWindowDimensions, type GestureResponderEvent } from "react-native";
+import { ActivityIndicator, Keyboard, ScrollView, Text, TextInput, View, useWindowDimensions, type GestureResponderEvent } from "react-native";
 import { useEvent } from "expo";
 import { router, usePathname } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -30,13 +43,15 @@ import { useSession } from "./session";
 import { Pressable } from "./pressable";
 import { Img } from "./img";
 import { CardSwitch, KeyboardLift, SheetModal } from "./sheetModal";
-import { DIM, ErrorBox, FIELD, FOCUS_EDGE, Grabber, INK, LABEL, LINE, MUTED, SHEET_STYLE, SheetHeader, TEXT, YellowButton } from "./sheetParts";
+import { Box, CloseButton, DIM, ErrorBox, FIELD, FOCUS_EDGE, Grabber, INK, LABEL, LINE, MUTED, Note, SHEET_STYLE, SheetHeader, TEXT, Toggle, YellowButton } from "./sheetParts";
 import { BODY_MIN, NAME_MIN, cleanTextError } from "./cleanText";
 import { ABOUT_MAX, FRAME_MAX_LINES, frameLength, frameLines, onStageClosed, setRoomFrame } from "./roomData";
+import { deleteRecording } from "./replay";
 import { useReplayDock } from "./replayDock";
 import { colors, fonts } from "./theme";
 import { MIN_KEEP, clampHandles, keptLength, playlistState, readTrim, toTrim } from "../../src/lib/recordingTrim";
 import { RETENTION_DAYS } from "../../src/lib/recordingExpiry";
+import { layoutSince } from "../../src/components/agora/roomCamPlan";
 
 const TITLE_MAX = 300;
 /* How often, and for how long, to look again at a playlist the recorder
@@ -56,6 +71,11 @@ export interface PostableRoom {
   recording_visibility?: string | null;
   recording_trim_start?: number | null;
   recording_trim_end?: number | null;
+  /** For "Show the audience": when it was filmed (only a recording
+      filmed with room for the audience's cam has the switch), and the
+      host's choice so far (absent reads as on). */
+  recording_started_at?: string | null;
+  recording_cam?: boolean | null;
 }
 
 export interface PostResult {
@@ -64,6 +84,8 @@ export interface PostResult {
   visibility: Visibility;
   trim_start: number | null;
   trim_end: number | null;
+  /** The recording shows the audience (recording_cam). */
+  cam: boolean;
 }
 
 /** 75 → "1:15", 3725 → "1:02:05". */
@@ -199,8 +221,12 @@ function TrimBar({ duration, handles, now, onChange, onDrag }: {
   );
 }
 
+/* Deleting: the one thing here that can't be taken back. Red words on
+   the same solid button, never a red box (the site's .rps-btn.danger). */
+const DANGER = "#ff8a80";
+
 /* The sheets' plain buttons: solid, as the rest of the app's. */
-function Plain({ label, disabled, onPress, small }: { label: string; disabled?: boolean; onPress: () => void; small?: boolean }) {
+function Plain({ label, disabled, onPress, small, danger }: { label: string; disabled?: boolean; onPress: () => void; small?: boolean; danger?: boolean }) {
   return (
     <Pressable
       onPress={onPress}
@@ -209,15 +235,17 @@ function Plain({ label, disabled, onPress, small }: { label: string; disabled?: 
       accessibilityState={{ disabled: !!disabled }}
       style={({ pressed }) => ({ height: small ? 34 : 50, paddingHorizontal: small ? 14 : 18, borderRadius: 25, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? "#2c2c34" : "#24242b", opacity: disabled ? 0.5 : 1 })}
     >
-      <Text style={{ color: TEXT, fontFamily: fonts.semi, fontSize: small ? 13 : 15 }}>{label}</Text>
+      <Text style={{ color: danger ? DANGER : TEXT, fontFamily: fonts.semi, fontSize: small ? 13 : 15 }}>{label}</Text>
     </Pressable>
   );
 }
 
-function LinkButton({ label, disabled, onPress }: { label: string; disabled?: boolean; onPress: () => void }) {
+/* `danger`: grey like the links beside it, red under the finger (the
+   site's turns red under the pointer). */
+function LinkButton({ label, disabled, onPress, danger }: { label: string; disabled?: boolean; onPress: () => void; danger?: boolean }) {
   return (
-    <Pressable onPress={onPress} disabled={disabled} hitSlop={8} accessibilityRole="button" style={({ pressed }) => ({ alignSelf: "center", paddingVertical: 6, paddingHorizontal: 8, opacity: disabled ? 0.5 : pressed ? 0.7 : 1 })}>
-      <Text style={{ color: "#9a9aa6", fontFamily: fonts.semi, fontSize: 13.5 }}>{label}</Text>
+    <Pressable onPress={onPress} disabled={disabled} hitSlop={8} accessibilityRole="button" style={({ pressed }) => ({ alignSelf: "center", paddingVertical: 6, paddingHorizontal: 8, opacity: disabled ? 0.5 : pressed && !danger ? 0.7 : 1 })}>
+      {({ pressed }) => <Text style={{ color: danger && pressed ? DANGER : "#9a9aa6", fontFamily: fonts.semi, fontSize: 13.5 }}>{label}</Text>}
     </Pressable>
   );
 }
@@ -231,24 +259,30 @@ function LabelRow({ label, hint, over }: { label: string; hint?: string; over?: 
   );
 }
 
-type Step = "ask" | "details" | "posted" | "private";
+type Step = "ask" | "details" | "posted" | "private" | "delete" | "deleted";
 
-function Sheet({ room, about, from, dry, onClose, onSaved, onView }: {
+function Sheet({ room, about, from, startAt, dry, onClose, onSaved, onView, onDeleted }: {
   room: PostableRoom;
   about: string;
   from: "ended" | "page";
+  startAt?: "delete";
   dry: boolean;
   onClose: () => void;
   onSaved?: (result: PostResult) => void;
   onView?: () => void;
+  onDeleted?: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const { session, pass } = useSession();
   const visibility: Visibility = room.recording_visibility === "posted" || room.recording_visibility === "private" ? room.recording_visibility : "pending";
-  const [step, setStep] = useState<Step>(from === "ended" ? "ask" : "details");
+  const [step, setStep] = useState<Step>(startAt === "delete" ? "delete" : from === "ended" ? "ask" : "details");
+  /* Where Delete was pressed, for Cancel to go back to: a step of this
+     sheet, or the page it was opened from. */
+  const [deleteFrom, setDeleteFrom] = useState<"ask" | "details" | "page">(startAt === "delete" ? "page" : "ask");
   const [title, setTitle] = useState(room.motion);
   const [draft, setDraft] = useState(about);
-  const [busy, setBusy] = useState<Visibility | null>(null);
+  const [busy, setBusy] = useState<Visibility | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedTrim, setSavedTrim] = useState<{ start: number | null; end: number | null } | null>(null);
   const [focus, setFocus] = useState<"title" | "about" | null>(null);
@@ -264,6 +298,16 @@ function Sheet({ room, about, from, dry, onClose, onSaved, onView }: {
   const handles = ready ? moved ?? clampHandles(saved?.start ?? 0, saved?.end ?? duration, duration) : null;
   const movedNow = useRef(moved);
   movedNow.current = moved;
+
+  /* "Show the audience": whether the recording shows the audience's cam,
+     the host's choice. Only a recording filmed with room for the cam has
+     one to show, and the site's rule for that goes by when it began
+     (roomCamPlan's layoutSince, as its post screen asks). A made-up
+     state has the switch on any recording, to look at it. */
+  const filmedAt = room.recording_started_at ?? null;
+  const hasCam = dry || (!!filmedAt && layoutSince(Date.parse(filmedAt)) === "left");
+  const camWas = room.recording_cam !== false;
+  const [camOn, setCamOn] = useState(camWas);
 
   /* The sheet's own player, with the system's controls: the app's one
      (the replay under this sheet, or the small video) waits meanwhile. */
@@ -323,6 +367,10 @@ function Sheet({ room, about, from, dry, onClose, onSaved, onView }: {
     const trim = handles ? toTrim(handles.start, handles.end, duration) : saved ?? { start: null, end: null };
     const patch: Record<string, unknown> = { recording_visibility: next, recording_trim_start: trim.start, recording_trim_end: trim.end };
     if (motion !== room.motion) patch.motion = motion;
+    /* Only when the host changed it: a recording with no cam, or left as
+       it was, never names the column. */
+    const camNext = hasCam ? camOn : camWas;
+    if (camNext !== camWas) patch.recording_cam = camNext;
     if (!dry) {
       const { data: row, error: err } = await supabase.from("debate_rooms").update(patch).eq("id", room.id).select("id").maybeSingle();
       if (err || !row) {
@@ -332,7 +380,7 @@ function Sheet({ room, about, from, dry, onClose, onSaved, onView }: {
       }
     }
     setBusy(null);
-    onSaved?.({ motion, about: newAbout, visibility: next, trim_start: trim.start, trim_end: trim.end });
+    onSaved?.({ motion, about: newAbout, visibility: next, trim_start: trim.start, trim_end: trim.end, cam: camNext });
     if (from === "ended") {
       setSavedTrim(trim);
       setStep(next === "posted" ? "posted" : "private");
@@ -349,8 +397,48 @@ function Sheet({ room, about, from, dry, onClose, onSaved, onView }: {
       if (err || !row) { setBusy(null); setError("Couldn't save that. Try again."); return; }
     }
     setBusy(null);
-    onSaved?.({ motion: room.motion, about, visibility: "private", trim_start: room.recording_trim_start ?? null, trim_end: room.recording_trim_end ?? null });
+    onSaved?.({ motion: room.motion, about, visibility: "private", trim_start: room.recording_trim_start ?? null, trim_end: room.recording_trim_end ?? null, cam: camWas });
     setStep("private");
+  };
+
+  const askDelete = (at: "ask" | "details") => {
+    if (busy) return;
+    Keyboard.dismiss();
+    setError(null);
+    setDeleteFrom(at);
+    setStep("delete");
+  };
+  const cancelDelete = () => {
+    if (busy) return;
+    setError(null);
+    if (deleteFrom === "page") onClose();
+    else setStep(deleteFrom);
+  };
+  /* For good, and at once: the video, its transcript, fact checks and
+     clips (the site does it: replay.ts's deleteRecording). A made-up
+     state asks the site for nothing, and only shows what follows. */
+  const remove = async () => {
+    if (busy) return;
+    setBusy("delete");
+    setError(null);
+    if (!dry) {
+      const r = await deleteRecording({ token: session?.access_token, pass }, room.id);
+      if (!r.ok) {
+        setBusy(null);
+        setError(r.error);
+        return;
+      }
+    }
+    onDeleted?.();
+    /* From its page there is nothing left to edit: the sheet goes (its
+       buttons held still while it does), and the page says it's deleted.
+       After the live, the sheet says so. */
+    if (from === "page") {
+      onClose();
+      return;
+    }
+    setBusy(null);
+    setStep("deleted");
   };
 
   const day = deleteDay(room);
@@ -380,30 +468,60 @@ function Sheet({ room, about, from, dry, onClose, onSaved, onView }: {
           <YellowButton label="Post it" disabled={!!busy} onPress={() => { setError(null); setStep("details"); }} />
           <Plain label={busy === "private" ? "Saving…" : "Keep it private"} disabled={!!busy} onPress={() => { void keepPrivate(); }} />
         </View>
-        <LinkButton label="Decide later" disabled={!!busy} onPress={onClose} />
+        {/* Under the two choices: put it off, or delete it. */}
+        <View style={{ flexDirection: "row", justifyContent: "center", gap: 14 }}>
+          <LinkButton label="Decide later" disabled={!!busy} onPress={onClose} />
+          <LinkButton danger label="Delete it" disabled={!!busy} onPress={() => askDelete("ask")} />
+        </View>
       </View>
     </View>
   );
 
-  const done = (which: "posted" | "private") => {
+  /* The question before a recording is deleted. Its head is the sheets'
+     own (sheetParts' SheetHeader), with the question free to take a
+     second line on a narrow phone and not be cut short. */
+  const confirmDelete = () => (
+    <View style={[SHEET_STYLE, foot]}>
+      <Grabber />
+      <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12, paddingTop: 10, paddingHorizontal: 20, paddingBottom: 14 }}>
+        <Text accessibilityRole="header" style={{ flex: 1, color: TEXT, fontFamily: fonts.title, fontSize: 24, letterSpacing: -0.4 }}>Delete this recording?</Text>
+        <CloseButton onPress={cancelDelete} />
+      </View>
+      <View style={{ paddingHorizontal: 20, gap: 14 }}>
+        <Text style={{ color: "#c9c9d2", fontFamily: fonts.body, fontSize: 14, lineHeight: 20 }}>
+          The video is deleted for good, with its transcript, fact checks and clips. The discussion and its comments stay. This can&apos;t be undone.
+        </Text>
+        {!!error && <ErrorBox>{error}</ErrorBox>}
+        <View style={{ gap: 10 }}>
+          <Plain danger label={busy === "delete" ? "Deleting…" : "Delete recording"} disabled={!!busy} onPress={() => { void remove(); }} />
+          <Plain label="Cancel" disabled={!!busy} onPress={cancelDelete} />
+        </View>
+      </View>
+    </View>
+  );
+
+  const done = (which: "posted" | "private" | "deleted") => {
     const kept = savedTrim && duration > 0 && (savedTrim.start !== null || savedTrim.end !== null) ? keptLength(savedTrim, duration) : null;
     return (
       <View style={[SHEET_STYLE, foot]}>
         <Grabber />
-        <SheetHeader title={which === "posted" ? "Posted" : "Kept private"} onClose={onClose} />
+        <SheetHeader title={which === "posted" ? "Posted" : which === "private" ? "Kept private" : "Recording deleted"} onClose={onClose} />
         <View style={{ paddingHorizontal: 20, gap: 16 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: FIELD, alignItems: "center", justifyContent: "center" }}>
-              <Ionicons name={which === "posted" ? "checkmark" : "lock-closed"} size={which === "posted" ? 22 : 18} color="#fff" />
+              <Ionicons name={which === "private" ? "lock-closed" : "checkmark"} size={which === "private" ? 18 : 22} color="#fff" />
             </View>
             <Text style={{ flex: 1, color: "#c9c9d2", fontFamily: fonts.body, fontSize: 14, lineHeight: 20 }}>
-              {which === "posted"
-                ? `People can watch it now${kept !== null ? `, trimmed to ${fmt(kept)}` : ""}.`
-                : `Only you can watch it. You can post it from its page${day ? ` until it's deleted on ${day}` : " any time before it's deleted"}.`}
+              {which === "deleted"
+                ? "The discussion and its comments are still there."
+                : which === "posted"
+                  ? `People can watch it now${kept !== null ? `, trimmed to ${fmt(kept)}` : ""}.`
+                  : `Only you can watch it. You can post it from its page${day ? ` until it's deleted on ${day}` : " any time before it's deleted"}.`}
             </Text>
           </View>
           <View style={{ gap: 10 }}>
-            {onView && <YellowButton label="View it" disabled={false} onPress={onView} />}
+            {/* Nothing left to view of one that was deleted. */}
+            {onView && which !== "deleted" && <YellowButton label="View it" disabled={false} onPress={onView} />}
             <Plain label="Done" onPress={onClose} />
           </View>
         </View>
@@ -465,6 +583,21 @@ function Sheet({ room, about, from, dry, onClose, onSaved, onView }: {
             </View>
           )}
 
+          {/* Whether the recording shows the audience: a switch with its
+              line under it, as the sheets' other switches are. */}
+          {hasCam && (
+            <Box>
+              <Toggle label="Show the audience" value={camOn} onChange={(v) => { if (!busy) setCamOn(v); }} />
+              {/* The site's words, with "On a computer": a phone, here and on
+                  the site, has no room beside the video and never draws it. */}
+              <Note>
+                {camOn
+                  ? "On a computer, the amphitheater sits beside the video, with the people who watched and what they wrote in chat."
+                  : "Off: the space beside the video stays empty for everyone."}
+              </Note>
+            </Box>
+          )}
+
           <View>
             <LabelRow label="Title" hint={`${title.length}/${TITLE_MAX}`} />
             <TextInput
@@ -509,8 +642,14 @@ function Sheet({ room, about, from, dry, onClose, onSaved, onView }: {
             disabled={!!busy || !title.trim() || !!titleIssue || aboutTooLong || aboutTooTall}
             onPress={() => { void save("posted"); }}
           />
-          {from === "page" && visibility !== "private" && (
-            <LinkButton label={busy === "private" ? "Saving…" : posted ? "Make it private" : "Keep it private"} disabled={!!busy} onPress={() => { void save("private"); }} />
+          {/* From its page: take it down again, or delete it. */}
+          {from === "page" && (
+            <View style={{ flexDirection: "row", justifyContent: "center", gap: 14 }}>
+              {visibility !== "private" && (
+                <LinkButton label={busy === "private" ? "Saving…" : posted ? "Make it private" : "Keep it private"} disabled={!!busy} onPress={() => { void save("private"); }} />
+              )}
+              <LinkButton danger label="Delete recording" disabled={!!busy} onPress={() => askDelete("details")} />
+            </View>
           )}
         </View>
       </View>
@@ -520,19 +659,22 @@ function Sheet({ room, about, from, dry, onClose, onSaved, onView }: {
 
   /* One sheet for every step: the one going dissolves as the next rises
      in its place, the scrim never leaving (CardSwitch). */
-  return <CardSwitch kind="bottom" current={step} render={(k) => (k === "ask" ? ask() : k === "details" ? details() : done(k))} />;
+  return <CardSwitch kind="bottom" current={step} render={(k) => (k === "ask" ? ask() : k === "details" ? details() : k === "delete" ? confirmDelete() : done(k))} />;
 }
 
 /** What happens to a recording, for its host: over the app after the
     live (`from="ended"`), or from the past discussion's page. */
-export function RecordingPostSheet({ open, room, about, from, dry = false, onClose, onSaved, onView, onGone }: {
+export function RecordingPostSheet({ open, room, about, from, startAt, dry = false, onClose, onSaved, onView, onDeleted, onGone }: {
   open: boolean;
   room: PostableRoom | null;
   /** The description as it stands (the room's framing.about). */
   about: string;
   from: "ended" | "page";
+  /** "delete": open straight on "Delete this recording?" (Delete on the
+      recording's page); Cancel there closes the sheet. Read as it opens. */
+  startAt?: "delete";
   /** A made-up state being looked at (the replay page's ?sample=):
-      everything works and nothing is saved. */
+      everything works and nothing is saved or deleted. */
   dry?: boolean;
   /** Leaving without (another) answer: Decide later, the ×, Done. */
   onClose: () => void;
@@ -540,21 +682,28 @@ export function RecordingPostSheet({ open, room, about, from, dry = false, onClo
   onSaved?: (result: PostResult) => void;
   /** After the live, once decided: open the past discussion. */
   onView?: () => void;
+  /** The host deleted the recording. From its page the sheet closes
+      itself too (onClose follows): there is nothing left to edit. */
+  onDeleted?: () => void;
   onGone?: () => void;
 }) {
   return (
     <SheetModal open={open && !!room} onClose={onClose} onGone={onGone} scrim="rgba(0,0,0,0.78)">
-      {room && <Sheet room={room} about={about} from={from} dry={dry} onClose={onClose} onSaved={onSaved} onView={onView} />}
+      {room && <Sheet room={room} about={about} from={from} startAt={startAt} dry={dry} onClose={onClose} onSaved={onSaved} onView={onView} onDeleted={onDeleted} />}
     </SheetModal>
   );
 }
 
 type EndedRoom = PostableRoom & { host_id: string; status: string; framing: { about?: string | null } | null };
 
+/* recording_started_at says whether it was filmed with room for the
+   audience's cam ("Show the audience"). The choice itself isn't read:
+   it starts on, and nothing has changed it on a recording nobody has
+   decided about yet. */
 async function fetchEnded(db: SupabaseClient, roomId: string): Promise<EndedRoom | null> {
   const { data } = await db
     .from("debate_rooms")
-    .select("id, motion, host_id, status, recording_url, thumbnail_url, ended_at, recording_expires_at, recording_visibility, recording_trim_start, recording_trim_end, framing")
+    .select("id, motion, host_id, status, recording_url, thumbnail_url, ended_at, recording_expires_at, recording_visibility, recording_trim_start, recording_trim_end, recording_started_at, framing")
     .eq("id", roomId)
     .maybeSingle();
   return (data as unknown as EndedRoom | null) ?? null;
@@ -599,7 +748,7 @@ export function RecordingPostHost() {
       about={room?.framing?.about ?? ""}
       from="ended"
       onClose={() => setOpen(false)}
-      onSaved={(r) => setRoom((cur) => (cur ? { ...cur, motion: r.motion, recording_visibility: r.visibility, recording_trim_start: r.trim_start, recording_trim_end: r.trim_end, framing: { ...(cur.framing ?? {}), about: r.about } } : cur))}
+      onSaved={(r) => setRoom((cur) => (cur ? { ...cur, motion: r.motion, recording_visibility: r.visibility, recording_trim_start: r.trim_start, recording_trim_end: r.trim_end, recording_cam: r.cam, framing: { ...(cur.framing ?? {}), about: r.about } } : cur))}
       onView={view}
       onGone={() => setRoom(null)}
     />
