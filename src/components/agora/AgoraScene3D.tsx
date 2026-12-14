@@ -71,24 +71,6 @@ interface Props {
       scene's picture while it rebuilds the screen's layers, and it must
       be back within a frame. */
   moving?: boolean;
-  /** The audience's vantage comes down to the front rows while only
-      they are filled (`closeUpFor`). For a picture too small to show a
-      handful of people from above the whole bowl: the room cam beside a
-      recording, where a figure was 4 to 8 pixels tall. */
-  closeUp?: boolean;
-  /** The audience's view from across the floor (VANTAGE.floor) in place
-      of the one from above: the band of an upright clip, which is a wide
-      strip and wants the people in it, not the whole bowl. */
-  fromFloor?: boolean;
-}
-
-/** How far the audience's vantage comes in, 0 (the whole bowl) to 1 (the
-    front rows), for the furthest row anyone sits in: all the way while
-    the first two rows hold everyone, then a quarter back out for each
-    row after. Nobody in: the whole bowl. */
-export function closeUpFor(furthestRow: number | null): number {
-  if (furthestRow === null || !Number.isFinite(furthestRow)) return 0;
-  return Math.max(0, Math.min(1, 1 - (furthestRow - 1) / 4));
 }
 
 /* ── Deterministic PRNG ── */
@@ -328,7 +310,7 @@ export function fillOrder(seats: Seat3D[]): number[] {
     other side once that one is full. The crowd is seated by turns, one
     side then the other, so the two halves fill together. Shared with
     whatever needs to know where the nth arrival sits without drawing
-    the room (the upright clip's crop, components/clips/bowlCrop). */
+    the room (the upright clip's band, components/clips/bowlBand). */
 export function seatTaker(seats: Seat3D[]): (side: "pro" | "con") => number | undefined {
   const bySide: Record<"pro" | "con", number[]> = { pro: [], con: [] };
   fillOrder(seats).forEach((i) => bySide[seats[i].side].push(i));
@@ -1517,9 +1499,8 @@ function buildCountLabel(scene: THREE.Object3D, extra: number) {
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
   /* Just over the back wall. From above, the wall's top is close under
-     the top of the audience's picture, and from across the floor (an
-     upright clip's band) it is closer still: anything much higher than
-     the wall is off both. */
+     the top of the audience's picture: anything much higher than the
+     wall is off it. */
   sprite.position.set(0, BASE_H + ROWS * STEP_H + 1.4, -(OUTER_R + 0.5));
   sprite.scale.set(13, 2.6, 1);
   sprite.renderOrder = 5;
@@ -1981,6 +1962,18 @@ export function buildSky(scene: THREE.Scene): THREE.PointsMaterial[] {
    there is to see. What the low view was for, people in the upper rows
    being lost in the dark, is answered with their light.
 
+   It is the one place the audience is ever seen from, whatever the size
+   of the picture or of the crowd. Two smaller pictures used to come in
+   close on the people: the room cam beside a recording (on the front
+   rows while only they were filled, from 2026-12-10) and the band of an
+   upright clip (from across the floor). Jordan, 2026-12-14, on both:
+   "when it's super close like that ... the detail that we have doesn't
+   make up for the lack of people. Like this doesn't look good,
+   especially when the characters are that low poly and it's that close
+   up ... we should just have it at the distance that we originally
+   pointed out." Do not bring a close look back to make a few people
+   larger.
+
    speaker: near floor level, gazing up. Two numbers tune this framing
    and they pull against each other:
    - pos y is the eye height. Lower = more floor-level, and it raises
@@ -1991,32 +1984,11 @@ export function buildSky(scene: THREE.Scene): THREE.PointsMaterial[] {
      frame entirely (measured: at pos y 4.2, look y 16.5 put the band at
      the buttons and lost the floor).
    Current values put the band roughly midway between the video boxes
-   and the view toggle with a marble sliver at the foot.
-
-   close: the audience's vantage brought down to the front rows
-   (`closeUp`): lower and nearer, so the few people in them are figures
-   and not specks, with the far half of the stage still in the picture.
-   The room cam beside a recording, a small window. A tenth further back
-   than it stood until 2026-12-14 (0, 14, 12): from there the last seat
-   at each end of the second row was off the sides of the picture.
-
-   floor, floorClose: the same pair from across the floor at about the
-   height of the top rows, looking some 30° down, so the people in the
-   seats are figures seen from the front (`fromFloor`). Only the band of
-   an upright clip stands here: a wide strip across a phone's screen,
-   which Jordan's mockup fills with the crowd. From here everyone is in
-   the picture up to 86 seated; past that the last seats at each end of
-   the fourth row, and of each row behind it, are off the sides (19 in 20
-   are in it at 120, 4 in 5 of a full bowl). floorClose is no nearer than
-   it is because the first two rows end beside the stage, and from closer
-   their last seats leave the sides of the picture. */
+   and the view toggle with a marble sliver at the foot. */
 type Vantage = { pos: readonly [number, number, number]; look: readonly [number, number, number] };
-export const VANTAGE: Record<"audience" | "speaker" | "close" | "floor" | "floorClose", Vantage> = {
+export const VANTAGE: Record<"audience" | "speaker", Vantage> = {
   audience: { pos: [0, 41.5, 19.6], look: [0, 1, -7.8] },
   speaker: { pos: [0, 3.9, -20.5], look: [0, 9.3, 10] },
-  close: { pos: [0, 15.25, 14.1], look: [0, 1.5, -9] },
-  floor: { pos: [0, 16, 17], look: [0, 0.9, -9] },
-  floorClose: { pos: [0, 11, 16], look: [0, 0.8, -8] },
 };
 
 /* The lens's vertical angle, in degrees, for a frame this wide to its
@@ -2061,8 +2033,6 @@ export default function AgoraScene3D({
   background = false,
   moving = false,
   probe,
-  closeUp = false,
-  fromFloor = false,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   /* The view lives in a ref so switching cameras never rebuilds the
@@ -2196,11 +2166,6 @@ export default function AgoraScene3D({
      figures with no name (people listening without an account). */
   const seatOfRef = useRef<Map<string, Seat3D>>(new Map());
   const namelessSeatsRef = useRef<Seat3D[]>([]);
-  /* How far in the audience's vantage is (closeUpFor), set as the crowd
-     is seated. */
-  const nearRef = useRef(0);
-  const closeUpRef = useRef(closeUp);
-  const fromFloorRef = useRef(fromFloor);
   const probeRef = useRef(probe);
   /* The render loop and the effects read the latest props through these
      refs. They are written after every commit — before any effect or
@@ -2216,8 +2181,6 @@ export default function AgoraScene3D({
     movingRef.current = moving;
     viewerCountRef.current = viewerCount;
     probeRef.current = probe;
-    closeUpRef.current = closeUp;
-    fromFloorRef.current = fromFloor;
   });
 
   useEffect(() => {
@@ -2269,24 +2232,12 @@ export default function AgoraScene3D({
     const anchorE = new THREE.Vector3();
     const anchorG = new THREE.Vector3();
     const at = (v: readonly [number, number, number]) => new THREE.Vector3(v[0], v[1], v[2]);
-    const wide = fromFloorRef.current ? VANTAGE.floor : VANTAGE.audience;
-    const tight = fromFloorRef.current ? VANTAGE.floorClose : VANTAGE.close;
     const CAMS: Record<AgoraView, { pos: THREE.Vector3; look: THREE.Vector3 }> = {
-      audience: { pos: at(wide.pos), look: at(wide.look) },
+      audience: { pos: at(VANTAGE.audience.pos), look: at(VANTAGE.audience.look) },
       speaker: { pos: at(VANTAGE.speaker.pos), look: at(VANTAGE.speaker.look) },
     };
-    const CLOSE = { pos: at(tight.pos), look: at(tight.look) };
-    const aimed = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
-    /* Where the camera is headed: the view's vantage, or for the
-       audience's a place between it and the close one. */
-    const aim = (): { pos: THREE.Vector3; look: THREE.Vector3 } => {
-      const base = CAMS[viewRef.current];
-      const near = viewRef.current === "audience" ? nearRef.current : 0;
-      if (!near) return base;
-      aimed.pos.lerpVectors(base.pos, CLOSE.pos, near);
-      aimed.look.lerpVectors(base.look, CLOSE.look, near);
-      return aimed;
-    };
+    /* Where the camera is headed: the view's vantage. */
+    const aim = (): { pos: THREE.Vector3; look: THREE.Vector3 } => CAMS[viewRef.current];
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 300);
     const camPos = aim().pos.clone();
     const camLook = aim().look.clone();
@@ -2461,7 +2412,6 @@ export default function AgoraScene3D({
     const t0 = performance.now();
     let lastFrame = t0;
     const DAMP = 2.8; // ≈ the old 0.045/frame feel at 60fps
-    const SNAP_MS = 1200;
 
     /* Adaptive quality: if a device can't hold ~45fps over a ~3s window,
        step down once per window — first the glass frosting, then a 1×
@@ -2596,10 +2546,7 @@ export default function AgoraScene3D({
         });
       }
       const target = aim();
-      /* In its first moments a close-up has no picture worth gliding
-         from: the crowd is seated just after the scene is built, and a
-         cam that opens on people in the front rows opens there. */
-      const k = closeUpRef.current && now - t0 < SNAP_MS ? 1 : 1 - Math.exp(-DAMP * dt);
+      const k = 1 - Math.exp(-DAMP * dt);
       camPos.lerp(target.pos, k);
       camLook.lerp(target.look, k);
       /* Announce arrival once per vantage: the exponential glide never
@@ -2772,9 +2719,6 @@ export default function AgoraScene3D({
       : arrivals(occupancy, crowdPrevRef.current ? { ids: new Set(seatOfRef.current.keys()), nameless: namelessSeatsRef.current.length } : null);
     seatOfRef.current = seatOf;
     namelessSeatsRef.current = namelessSeats;
-    let furthest: number | null = null;
-    if (closeUpRef.current) for (const idx of occupancy.keys()) furthest = Math.max(furthest ?? 0, seats[idx].row);
-    nearRef.current = closeUpFor(furthest);
 
     crowdTickRef.current = buildChairsAndCrowd(crowd, seats, occupancy, figureTimeRef.current, crowdPrevRef.current, fresh);
     crowdPrevRef.current = { seats, layout };

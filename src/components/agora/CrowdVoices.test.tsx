@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import CrowdVoices, { ringFor } from "./CrowdVoices";
+import CrowdVoices from "./CrowdVoices";
 import { VoiceBus, type CrowdProbe } from "./crowdTalk";
 
 /* What is drawn over the crowd, against a stand-in screen: a canvas that
@@ -178,25 +178,16 @@ describe("a chat line over its writer", () => {
     expect(lines()[0].style.transform).toContain("300.0px, 300.0px");
   });
 
-  it("rings its writer, sized to their figure, with the stem starting at the ring", async () => {
+  it("draws nothing round its writer: the line and its stem are all there is", async () => {
     await mount();
     bus.say("ana", "Ana", "hello");
     run(32);
     const line = lines()[0];
-    expect(line.querySelector(".ag-say-who")).not.toBeNull();
-    /* A figure 18 px tall (3% of 600): a ring 27 across, centred half a
-       figure below the head, its top 4.5 above it. */
-    expect(line.style.getPropertyValue("--who-d")).toBe("27.0px");
-    expect(line.style.getPropertyValue("--who-y")).toBe("9.0px");
-    expect(line.style.getPropertyValue("--who-up")).toBe("4.5px");
-  });
-
-  it("keeps the ring visible round a speck and clear of the line round a large figure", () => {
-    expect(ringFor(5)).toEqual({ d: 12, up: 3.5 });
-    expect(ringFor(0).d).toBe(12);
-    expect(ringFor(20)).toEqual({ d: 30, up: 5 });
-    expect(ringFor(60)).toEqual({ d: 72, up: 6 });
-    for (const f of [0, 3, 8, 16, 24, 40, 90]) expect(ringFor(f).up).toBeLessThanOrEqual(6);
+    /* One child, the box of words; the stem is the line's own ::after. */
+    expect(line.children).toHaveLength(1);
+    expect(line.firstElementChild?.className).toBe("ag-say-box");
+    expect(line.querySelector(".ag-say-who")).toBeNull();
+    expect(line.style.getPropertyValue("--who-d")).toBe("");
   });
 
   it("stands over its writer where the picture is wider than what is drawn over it (a room with the chat open)", async () => {

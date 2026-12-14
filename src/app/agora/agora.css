@@ -2661,30 +2661,16 @@
   height: 0;
   will-change: transform;
 }
-/* The stem: from the top of the ring round the writer up to the line. */
+/* The stem: from just over the writer's head up to the line. It is all
+   that says whose line it is: no ring round them (CrowdVoices). */
 .ag-say::after {
   content: "";
   position: absolute;
   left: -0.5px;
-  bottom: var(--who-up, 2px);
+  bottom: 2px;
   width: 1px;
-  height: calc(11px + var(--say-lift, 0px) - var(--who-up, 2px));
+  height: calc(9px + var(--say-lift, 0px));
   background: rgba(255, 255, 255, 0.7);
-  transition: opacity 0.18s ease;
-}
-/* Whose line it is: a ring round the figure (CrowdVoices `ringFor`). The
-   anchor is the top of their head, so the ring's middle is half a
-   figure below it. */
-.ag-say-who {
-  position: absolute;
-  left: 0;
-  top: var(--who-y, 0px);
-  width: var(--who-d, 12px);
-  height: var(--who-d, 12px);
-  translate: -50% -50%;
-  box-sizing: border-box;
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  border-radius: 50%;
   transition: opacity 0.18s ease;
 }
 .ag-say-box {
@@ -2720,7 +2706,6 @@
   color: #b9bdc7;
 }
 .ag-say.is-leaving .ag-say-box,
-.ag-say.is-leaving .ag-say-who,
 .ag-say.is-leaving::after { opacity: 0; }
 @keyframes ag-say-in {
   from { opacity: 0; translate: 0 5px; }

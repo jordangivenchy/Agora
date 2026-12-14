@@ -16,11 +16,13 @@
      size of the room. A line past the budget is a small mark over its
      writer; the chat itself has the words.
 
-   A line's writer is ringed (2026-12-10, Jordan: "the chats are not
-   connected to the individual in the crowd"): the line stood over the
-   right figure on a hairline at a third strength, which among small
-   figures read as a line floating over the room. The ring is sized to
-   the figure, and the stem runs from it to the line. */
+   A line is tied to its writer by its stem alone: a hairline from the
+   top of their head up to the words (2026-12-10, Jordan: "the chats are
+   not connected to the individual in the crowd"; the stem was at a third
+   strength then, and read as a line floating over the room). For four
+   days the writer was ringed as well. Jordan, 2026-12-14: "it's more
+   than obvious who ... is the person typing. We don't need the white
+   circle. That's pretty distracting." */
 
 import { useEffect, useRef } from "react";
 import { SayBudget, clipSay, edgeX, onLayer, sayMs, shownFor, type CrowdProbe, type Spot, type VoiceBus, type VoiceEvent } from "./crowdTalk";
@@ -52,16 +54,6 @@ interface Mote {
   seated: boolean;
   /** When the picture began to move under it: it fades from then. */
   cut: number;
-}
-
-/** The ring round a line's writer, for a figure this tall on screen:
-    how wide it is, and how far its top stands above the figure's head
-    (where the stem starts). Never smaller than a ring can be seen at,
-    never so large it reaches the line. */
-export function ringFor(figure: number): { d: number; up: number } {
-  const f = Math.max(0, figure);
-  const d = Math.max(12, Math.min(f * 1.5, f + 12));
-  return { d, up: Math.max(0, (d - f) / 2) };
 }
 
 export interface LinesWithin {
@@ -257,13 +249,6 @@ export default function CrowdVoices({
       }, 200);
     };
 
-    const ring = (el: HTMLElement, figure: number) => {
-      const { d, up } = ringFor(figure);
-      el.style.setProperty("--who-d", `${d.toFixed(1)}px`);
-      el.style.setProperty("--who-y", `${(figure / 2).toFixed(1)}px`);
-      el.style.setProperty("--who-up", `${up.toFixed(1)}px`);
-    };
-
     /* A line over its writer. One per person: a second replaces the
        first. Kept inside the picture, and lifted clear of a line it
        would cover. */
@@ -294,13 +279,10 @@ export default function CrowdVoices({
       both.className = "ag-say-words";
       both.append(name, words);
       box.append(both);
-      const who = document.createElement("i");
-      who.className = "ag-say-who";
-      el.append(box, who);
+      el.append(box);
       const x = at.x;
       const y = at.y;
       el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-      ring(el, at.figure);
       layer.append(el);
 
       const bw = box.offsetWidth;

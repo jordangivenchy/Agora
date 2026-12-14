@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import * as THREE from "three";
-import { MIN_SEAT_SCALE, REST_LAYOUT, ROW_STEP, SEAT_DEPTH, VANTAGE, closeUpFor, fillOrder, generateSeats, layoutFor, lensFor, seatCount } from "./AgoraScene3D";
+import { MIN_SEAT_SCALE, REST_LAYOUT, ROW_STEP, SEAT_DEPTH, VANTAGE, fillOrder, generateSeats, layoutFor, lensFor, seatCount } from "./AgoraScene3D";
 import { MIC_POS } from "./queueLayout";
 import { RIM, RIM_ANGLES } from "./sceneTokens";
 
@@ -118,34 +118,6 @@ describe("the bowl's seats", () => {
   });
 });
 
-describe("how far in the room cam's vantage comes", () => {
-  it("shows the whole bowl when nobody is in", () => {
-    expect(closeUpFor(null)).toBe(0);
-  });
-
-  it("is all the way in while the first two rows hold everyone", () => {
-    expect(closeUpFor(0)).toBe(1);
-    expect(closeUpFor(1)).toBe(1);
-  });
-
-  it("backs out a quarter for each row after, to the whole bowl", () => {
-    expect(closeUpFor(2)).toBe(0.75);
-    expect(closeUpFor(3)).toBe(0.5);
-    expect(closeUpFor(4)).toBe(0.25);
-    expect(closeUpFor(5)).toBe(0);
-    expect(closeUpFor(7)).toBe(0);
-  });
-
-  it("is all the way in for as many as the front rows seat", () => {
-    const seats = generateSeats(REST_LAYOUT);
-    const order = fillOrder(seats);
-    const furthest = (n: number) => Math.max(...order.slice(0, n).map((i) => seats[i].row));
-    expect(closeUpFor(furthest(1))).toBe(1);
-    expect(closeUpFor(furthest(12))).toBe(1);
-    expect(closeUpFor(furthest(seats.length))).toBe(0);
-  });
-});
-
 /* Where the camera stands. The numbers were tuned by eye; these hold
    what the eye was after, so a later nudge that loses it shows up here. */
 describe("where the audience's camera stands", () => {
@@ -158,9 +130,8 @@ describe("where the audience's camera stands", () => {
     cam.updateMatrixWorld();
     return cam;
   };
-  /* A seated figure's head and feet, as the scene places them. */
+  /* A seated figure's head, as the scene places it. */
   const head = (s: { x: number; y: number; z: number; scale: number }) => new THREE.Vector3(s.x, s.y + 1.72 * s.scale, s.z);
-  const feet = (s: { x: number; y: number; z: number; scale: number }) => new THREE.Vector3(s.x, s.y + 0.32 * s.scale, s.z);
   const seen = (cam: THREE.Camera, p: THREE.Vector3) => {
     const v = p.clone().project(cam);
     return Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && v.z > -1 && v.z < 1;
@@ -214,64 +185,19 @@ describe("where the audience's camera stands", () => {
       }
     });
 
-    it("comes lower and nearer for the room cam's close look, with both front rows and the mic spot in it", () => {
-      expect(VANTAGE.close.pos[1]).toBeLessThan(VANTAGE.audience.pos[1]);
-      expect(VANTAGE.close.pos[2]).toBeLessThan(VANTAGE.audience.pos[2]);
-      const front = generateSeats().filter((s) => s.row <= 1);
-      expect(closeUpFor(1)).toBe(1); // these are the rows it comes all the way in for
-      const cam = shot(VANTAGE.close, 16 / 10); // the room cam's shape
-      expect(front.every((s) => seen(cam, head(s)))).toBe(true);
-      expect(seen(cam, mic)).toBe(true);
-      const far = shot(VANTAGE.audience, 16 / 10);
-      const tall = (c: THREE.Camera, s: (typeof front)[number]) => Math.abs(head(s).project(c).y - feet(s).project(c).y);
-      for (const s of front) expect(tall(cam, s)).toBeGreaterThan(tall(far, s));
+    it("is where every picture of the audience is taken from: the room, the cam beside a recording, an upright clip's band", () => {
+      /* No close look for a small picture or a small crowd (Jordan,
+         2026-12-14). One vantage for the audience, one for the stage. */
+      expect(Object.keys(VANTAGE).sort()).toEqual(["audience", "speaker"]);
     });
-  });
 
-  /* The band of an upright clip is the one place that still looks from
-     across the floor (VANTAGE.floor): a strip that wants the people. */
-  describe("in an upright clip's band: from across the floor", () => {
-    it("has everyone in the picture while the first three rows and the middle of the fourth hold them", () => {
-      for (const aspect of WIDE) {
-        const cam = shot(VANTAGE.floor, aspect);
-        for (const count of [1, 12, 40, 61, 86]) {
-          expect(seated(count).every((s) => seen(cam, head(s)))).toBe(true);
-        }
+    it("keeps everyone and the lanterns in an upright clip's band, wide or tall", () => {
+      for (const aspect of [1080 / 710, 1080 / 940]) {
+        const cam = shot(VANTAGE.audience, aspect);
+        expect(generateSeats().every((s) => seen(cam, head(s)))).toBe(true);
+        expect(seen(cam, flame(90))).toBe(true);
+        expect(seen(cam, mic)).toBe(true);
       }
-    });
-
-    it("loses only the ends of the rows after that: 19 in 20 at 120, 4 in 5 of a full bowl and of a packed one", () => {
-      const share = (cam: THREE.Camera, count: number) => {
-        const people = seated(count);
-        return people.filter((s) => seen(cam, head(s))).length / people.length;
-      };
-      for (const aspect of WIDE) {
-        const cam = shot(VANTAGE.floor, aspect);
-        expect(share(cam, 120)).toBeGreaterThanOrEqual(0.95);
-        expect(share(cam, seatCount(REST_LAYOUT))).toBeGreaterThan(0.8);
-        expect(share(cam, 1000)).toBeGreaterThan(0.8);
-        // and the ones it loses are off the sides, never the top or the foot
-        for (const s of seated(seatCount(REST_LAYOUT))) expect(Math.abs(head(s).project(cam).y)).toBeLessThan(1);
-      }
-    });
-
-    it("shows people far taller than the room's view does: every one of a hundred by 1.7 times or more", () => {
-      const tall = (cam: THREE.Camera, s: { x: number; y: number; z: number; scale: number }) =>
-        Math.abs(head(s).project(cam).y - feet(s).project(cam).y);
-      for (const aspect of WIDE) {
-        const low = shot(VANTAGE.floor, aspect);
-        const high = shot(VANTAGE.audience, aspect);
-        const gains = seated(100).map((s) => tall(low, s) / tall(high, s));
-        expect(Math.min(...gains)).toBeGreaterThan(1.7);
-      }
-    });
-
-    it("has both front rows in its close look, end to end, with the mic spot", () => {
-      const front = generateSeats().filter((s) => s.row <= 1);
-      const cam = shot(VANTAGE.floorClose, 16 / 10);
-      expect(front.every((s) => seen(cam, head(s)))).toBe(true);
-      expect(seen(cam, mic)).toBe(true);
-      expect(VANTAGE.floorClose.pos[1]).toBeLessThan(VANTAGE.floor.pos[1]);
     });
   });
 });

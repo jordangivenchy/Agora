@@ -14,11 +14,13 @@
    at: four looks a second while it plays, one when it is moved. Played
    past, a message or an emoji goes up once; skipped over, it does not.
 
-   The vantage comes down to the front rows while only they are filled
-   (the scene's `closeUp`), and a line's writer is ringed (CrowdVoices):
-   from above the whole bowl a handful of people were specks, and Jordan
-   could not tell whose line was whose (2026-12-10). An emoji rises from
-   its sender's seat, or from the stage for the people on it. */
+   The whole amphitheater is in the picture, as the room's audience sees
+   it, however few are in. From 2026-12-10 the vantage came down to the
+   front rows while only they were filled, and a line's writer was
+   ringed; both went on 2026-12-14 (Jordan: "we should just have it at
+   the distance that we originally pointed out", "We don't need the white
+   circle"). A chat line stands over its writer on a stem; an emoji rises
+   from its sender's seat, or from the stage for the people on it. */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import AgoraScene3D, { type SeatedPerson } from "./AgoraScene3D";
@@ -45,15 +47,12 @@ export interface RoomCamBowlProps {
   stamp: number;
   /** Hears how many are in the seats, when it changes. */
   onCount?: (n: number) => void;
-  /** Only part of the picture is seen (an upright clip): how far in from
-      its edges a chat line stays (CrowdVoices `within`). */
+  /** Words of the page lie over part of the picture (an upright clip):
+      how far in from its edges a chat line stays (CrowdVoices `within`). */
   linesWithin?: LinesWithin;
-  /** Seen from across the floor, not from above (the scene's
-      `fromFloor`): an upright clip's band. */
-  fromFloor?: boolean;
 }
 
-export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount, linesWithin, fromFloor }: RoomCamBowlProps) {
+export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount, linesWithin }: RoomCamBowlProps) {
   const [bus] = useState(() => new VoiceBus());
   const [probe] = useState<CrowdProbe>(() => ({ locate: null, moving: null }));
   const [seated, setSeated] = useState(NOBODY);
@@ -103,7 +102,7 @@ export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount
     <>
       {/* Not the scene's `background` mode, cheap as it is: in it nobody
           has a place in the picture, and a chat line needs its writer's. */}
-      <AgoraScene3D roomId={roomId} audience={seated.people} viewerCount={seated.people.length} view="audience" probe={probe} closeUp fromFloor={fromFloor} />
+      <AgoraScene3D roomId={roomId} audience={seated.people} viewerCount={seated.people.length} view="audience" probe={probe} />
       <CrowdVoices bus={bus} probe={probe} most={SAY_AT_ONCE} within={linesWithin} />
     </>
   );

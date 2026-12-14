@@ -67,6 +67,13 @@ export const UPDATES: Update[] = [
     text: "A row of lanterns now stands along the top wall of the amphitheater, and their light comes down over the upper rows, so the people sitting high up are as easy to see as the ones by the stage. The whole amphitheater is in the audience view, lanterns and all.",
   },
   {
+    id: "whole-amphitheater-everywhere",
+    state: "shipped",
+    date: "2026-12-14",
+    title: "The whole amphitheater, wherever it is shown",
+    text: "The amphitheater beside a recording now shows the whole bowl however few people are in it, where it used to move in close on a small audience. A chat line over the crowd stands on a thin stem over whoever wrote it, without the white circle round them.",
+  },
+  {
     id: "big-rooms-broadcast-themselves",
     state: "shipped",
     date: "2026-12-13",

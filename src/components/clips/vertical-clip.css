@@ -17,39 +17,30 @@
   overflow: hidden;
   background: #000;
 }
+/* The scene is drawn for the band's own box (ClipBowl): the whole
+   amphitheater, nothing enlarged or cut off. */
 .vc-scene {
   position: absolute;
   left: 0;
   top: 0;
-  transform-origin: 0 0;
-  /* The crop follows the crowd: it eases when a row fills or empties. */
-  transition: transform 700ms ease;
 }
 /* The scene's own layers fill the box it is drawn for. */
 .vc-scene > * { position: absolute; inset: 0; }
-/* A chat line keeps one size on the frame however much the scene under
-   it is enlarged (--vc-scale, ClipBowl): small, one line, on a short stem. */
-.vc-scene {
-  --vc-stem: calc(10px / var(--vc-scale, 1));
-}
+/* A chat line in the frame's own type: small, one line, on a short stem. */
 .vc-scene .ag-say-box {
-  bottom: calc(var(--vc-stem) + var(--say-lift, 0px));
-  max-width: calc(380px / var(--vc-scale, 1));
-  padding: calc(5px / var(--vc-scale, 1)) calc(10px / var(--vc-scale, 1)) calc(6px / var(--vc-scale, 1));
-  border-radius: calc(11px / var(--vc-scale, 1));
-  border-width: calc(1px / var(--vc-scale, 1));
-  font-size: calc(17px / var(--vc-scale, 1));
+  bottom: calc(10px + var(--say-lift, 0px));
+  max-width: 380px;
+  padding: 5px 10px 6px;
+  border-radius: 11px;
+  font-size: 17px;
 }
 .vc-scene .ag-say::after {
-  width: calc(1.5px / var(--vc-scale, 1));
-  height: calc(var(--vc-stem) + var(--say-lift, 0px) - var(--who-up, 2px));
+  width: 1.5px;
+  height: calc(8px + var(--say-lift, 0px));
 }
 .vc-scene .ag-say-words {
   -webkit-line-clamp: 1;
   line-clamp: 1;
-}
-.vc-scene .ag-say-name {
-  margin-right: calc(6px / var(--vc-scale, 1));
 }
 /* The floor's foot goes to black where the tiles begin, and the words
    over the floor have something dark to sit on. */
@@ -309,11 +300,4 @@
 /* Held at one moment for a picture of it (the test page's `at`): put at
    the window's top, with nothing caught half way through a move. */
 .vc-stage--still { place-items: start center; }
-.vc-stage.is-held .vc-tile,
-.vc-stage.is-held .vc-scene { transition: none; }
-
-/* The ring round a line's writer: a hairline on the frame, not one
-   enlarged with the picture. */
-.vc-scene .ag-say-who {
-  border-width: calc(1.5px / var(--vc-scale, 1));
-}
+.vc-stage.is-held .vc-tile { transition: none; }
