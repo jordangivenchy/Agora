@@ -18,6 +18,7 @@ import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase } from "./supabase";
+import { useSession } from "./session";
 import { Avatar } from "./avatar";
 import { ActionSheet, type SheetAction } from "./actionSheet";
 import { useUserMenu } from "./userMenu";
@@ -26,7 +27,9 @@ import { host as seatHost } from "./seats";
 import { fmtElapsed, frameNewsKey, roomHost, roomLink, setSeatMuted, type PendingInvite, type RoomDetail, type RoomFraming } from "./roomData";
 import type { CallApi } from "./roomCall";
 import { useGuests } from "./callPresence";
-import { ROLE_LABEL, deriveStageRole, isHostRole, onStage, seatName, seatUser, sortRequests, type Seat, type StageRole } from "./stageModel";
+import { ROLE_LABEL, aisleLine, deriveStageRole, handsUp, isHostRole, onStage, outOfSeat, runsLine, seatName, seatUser, stageMode, stageRefusalText, type Seat, type StageRole } from "./stageModel";
+import { syncStage } from "./stageSync";
+import { showToast } from "./toast";
 import { StageTiles, type StageTile } from "./roomTiles";
 import { Amphitheater, type AmphiPerson, type AmphiStagePerson, type AmphiView } from "./amphitheater";
 import { ReactionOverlay } from "./reactions";
@@ -56,6 +59,8 @@ export interface RoomBodyProps {
   invite: PendingInvite | null;
   inviteBusy: boolean;
   onRespondInvite: (accept: boolean) => void;
+  /** The invite's card, closed once it has said it can no longer be taken. */
+  onCloseInvite: () => void;
   onLeave: () => void;
   onRefresh: () => void;
   following: boolean;
@@ -80,6 +85,8 @@ export function RoomBody(p: RoomBodyProps) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const { openUserMenu } = useUserMenu();
+  const { session, pass } = useSession();
+  const auth = { token: session?.access_token, pass };
   const [layout, setLayout] = useSavedLayout();
   const [pinned, setPinned] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
@@ -167,10 +174,22 @@ export function RoomBody(p: RoomBodyProps) {
      their own audience.) */
   const guests = useGuests(room.id);
   const audienceCount = withRole.filter((x) => !onStage(x.role) && x.s.user_id !== room.mic_user_id).length + guests;
-  const requests = useMemo(() => sortRequests(withRole.filter((x) => !onStage(x.role) && !!x.s.hand_raised_at).map((x) => x.s)), [withRole]);
-  const queue = useMemo(() => sortRequests(withRole.filter((x) => !!x.s.hand_raised_at && x.s.user_id !== room.mic_user_id && !isHostRole(x.role)).map((x) => x.s)), [withRole, room.mic_user_id]);
+  /* One way up per room (stageModel.ts). Everyone with a hand up, first
+     to raise first: the host's count. In a room that runs a line they
+     stand in the aisle, and that is the queue; in a panel room nobody
+     does, and a raised hand stays in its seat as a request. */
+  const requests = useMemo(() => handsUp(seats, room), [seats, room]);
+  const queue = useMemo(() => aisleLine(seats, room), [seats, room]);
   const amMicHolder = !!meId && room.mic_user_id === meId;
   const myQueuePos = useMemo(() => { if (!meId) return null; const i = queue.findIndex((s) => s.user_id === meId); return i < 0 ? null : i + 1; }, [queue, meId]);
+  const canRaise = !!meId && room.status === "live" && !isHostRole(myRole) && myRole !== "speaker";
+  /* A speaker a host brought up (not a debater in their own seat, not a
+     host) can go back to the audience by themselves, as the mic holder
+     can step down from the mic. */
+  const canStepDown = !!meId && room.status === "live" && myRole === "speaker" && p.mySeat?.role !== "debater" && !p.duel;
+  /* A panel room has no line to stand in: a raised hand is a request,
+     and the pill says where it went. */
+  const handRequested = !!meId && p.handRaised && !amMicHolder && myQueuePos === null && !runsLine(room) && canRaise;
 
   /* Every on-stage person gets a tile — the live camera when they have one, the avatar plate otherwise; shares ride along. */
   const tiles = useMemo<StageTile[]>(() => {
@@ -196,9 +215,12 @@ export function RoomBody(p: RoomBodyProps) {
   /* ── The amphitheater's people ── */
   const asPerson = (s: Seat): AmphiPerson => ({ id: s.user_id, name: seatName(s), handle: seatUser(s)?.username ?? null, avatarUrl: seatUser(s)?.avatar_url ?? null });
   const seatedPeople = useMemo(
-    () => withRole.filter((x) => x.s.role === "spectator" && x.role === "audience" && !x.s.hand_raised_at && x.s.user_id !== room.mic_user_id).map((x) => asPerson(x.s)),
+    /* The mic holder stands at the mic, and in a room that runs a line a
+       raised hand waits in the aisle; they leave their seats. In a panel
+       room a raised hand stays seated. */
+    () => withRole.filter((x) => x.s.role === "spectator" && x.role === "audience" && !outOfSeat(x.s, room)).map((x) => asPerson(x.s)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [withRole, room.mic_user_id],
+    [withRole, room.mic_user_id, room.stage_mode],
   );
   /* Who is in the seats now: the amphitheatre's crowd, as the site sizes
      it since 2026-12-10. viewer_count sized it until then, which sat the
@@ -236,11 +258,26 @@ export function RoomBody(p: RoomBodyProps) {
     if (canManage && seat && role !== "host") setTileSheet({ seat, role });
     else openPerson(t.identity, t.handle, t.username, true);
   };
+  /* A host's action on someone's tile. What the database refuses is said
+     (in the site's words), not dropped; `stage`: it changed who is on
+     the stage, so the call's permissions are made to match now
+     (stageSync.ts). Either way the room is read again. */
+  const hostAct = (fn: () => PromiseLike<{ error: { message: string } | null }>, opts: { stage?: boolean } = {}) => {
+    void Promise.resolve(fn()).then(({ error }) => {
+      if (error) showToast(stageRefusalText(error.message));
+      else if (opts.stage) void syncStage(auth, room.id);
+      p.onRefresh();
+    }, () => undefined);
+  };
+  /* Only the room's owner makes or unmakes a co-host, or sends one back
+     to the audience, and nobody but the owner changes the owner's own
+     place: a co-host is not offered what the database would refuse them. */
+  const ownersToMove = !!tileSheet && (tileSheet.role === "cohost" || tileSheet.seat.user_id === room.host_id);
   const tileActions: SheetAction[] = tileSheet ? [
-    { label: tileSheet.seat.mic_muted ? "Unmute" : "Mute", onPress: () => void setSeatMuted(supabase, tileSheet.seat.id, !tileSheet.seat.mic_muted).then(p.onRefresh) },
-    ...(tileSheet.role === "speaker" && isHostViewer ? [{ label: "Make co-host", onPress: () => void seatHost.setCohost(supabase, tileSheet.seat.id, true).then(p.onRefresh) }] : []),
-    ...(tileSheet.role === "cohost" && isHostViewer ? [{ label: "Back to speaker", onPress: () => void seatHost.setCohost(supabase, tileSheet.seat.id, false).then(p.onRefresh) }] : []),
-    { label: "Send to the audience", danger: true, onPress: () => void seatHost.toAudience(supabase, tileSheet.seat.id).then(p.onRefresh) },
+    { label: tileSheet.seat.mic_muted ? "Unmute" : "Mute", onPress: () => hostAct(() => setSeatMuted(supabase, tileSheet.seat.id, !tileSheet.seat.mic_muted)) },
+    ...(tileSheet.role === "speaker" && isHostViewer ? [{ label: "Make co-host", onPress: () => hostAct(() => seatHost.setCohost(supabase, room.id, tileSheet.seat, true)) }] : []),
+    ...(tileSheet.role === "cohost" && isHostViewer ? [{ label: "Back to speaker", onPress: () => hostAct(() => seatHost.setCohost(supabase, room.id, tileSheet.seat, false)) }] : []),
+    ...(!ownersToMove || isHostViewer ? [{ label: "Send to the audience", danger: true, onPress: () => hostAct(() => seatHost.toAudience(supabase, room, tileSheet.seat), { stage: true }) }] : []),
     { label: "More…", onPress: () => openPerson(tileSheet.seat.user_id, seatUser(tileSheet.seat)?.username ?? null, seatName(tileSheet.seat), true) },
   ] : [];
 
@@ -255,7 +292,7 @@ export function RoomBody(p: RoomBodyProps) {
   const reportHost = () => setReport({ userId: room.host_id, username: hostUser?.username ?? "host", context: "room", roomId: room.id });
   const controlsBand = CONTROLS_H + 8 + insets.bottom;
   /* The amphitheater's stage clears the controls, and the pill and the host's button when they show. */
-  const bandA = (!!meId && (amMicHolder || myQueuePos !== null)) || canManage;
+  const bandA = (!!meId && (amMicHolder || myQueuePos !== null || handRequested)) || canManage;
   const amphiInset = controlsBand + 8 + (bandA ? 42 : 0);
   const hlsAudience = !!call.hls;
 
@@ -293,7 +330,7 @@ export function RoomBody(p: RoomBodyProps) {
             audience={seatedPeople}
             viewerCount={seatedCount}
             queue={linePeople}
-            micHolder={micSeat ? asPerson(micSeat) : null}
+            micHolder={micSeat && runsLine(room) ? asPerson(micSeat) : null}
             micLive={!!room.mic_user_id && call.speaking.has(room.mic_user_id)}
             strip={strip}
             dock={dock}
@@ -358,9 +395,9 @@ export function RoomBody(p: RoomBodyProps) {
       <View pointerEvents="box-none" style={{ position: "absolute", left: 10, right: 10, bottom: controlsBand + 8, gap: 8 }}>
         {p.ended && <EndedCard room={room} mine={isHostViewer} onWatch={p.onWatchReplay} onHome={p.onHome} />}
         {call.mediaError && <MediaErrorCard message={call.mediaError} settings={call.mediaErrorSettings} onDismiss={call.clearMediaError} />}
-        {p.invite && <InviteCard inviterName={p.invite.inviterName} busy={p.inviteBusy} onJoin={() => p.onRespondInvite(true)} onDecline={() => p.onRespondInvite(false)} />}
+        {p.invite && <InviteCard inviterName={p.invite.inviterName} busy={p.inviteBusy} refused={p.invite.refused} onJoin={() => p.onRespondInvite(true)} onDecline={() => p.onRespondInvite(false)} onClose={p.onCloseInvite} />}
         <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" }}>
-          {meId ? <QueuePill amMicHolder={amMicHolder} position={myQueuePos} /> : <View />}
+          {meId ? <QueuePill amMicHolder={amMicHolder} position={myQueuePos} requested={handRequested} /> : <View />}
           {canManage && <HostButton requests={requests.length} onPress={() => setHostOpen(true)} />}
         </View>
       </View>
@@ -369,11 +406,13 @@ export function RoomBody(p: RoomBodyProps) {
         <RoomControls
           call={call}
           onStage={onStage(myRole)}
-          canRaise={!!meId && room.status === "live" && !isHostRole(myRole) && myRole !== "speaker"}
+          canRaise={canRaise}
           handRaised={p.handRaised}
           handBusy={p.handBusy}
           requestsLocked={!!room.speaker_requests_locked && !p.handRaised}
           amMicHolder={amMicHolder}
+          canStepDown={canStepDown}
+          joinsLine={stageMode(room) === "queue"}
           onToggleHand={p.onToggleHand}
           onStepDown={p.onStepDown}
           onChat={() => setChatOpen(true)}

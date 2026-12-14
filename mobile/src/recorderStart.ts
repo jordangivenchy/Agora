@@ -7,11 +7,18 @@
    second. The same schedule as the site's (lib/askAgain): again after a
    second and a half, then at growing gaps for about a minute and a half;
    a start that never answers is given 20 s; each failure is left in the
-   room's diagnostics with its reason. */
+   room's diagnostics with its reason.
+
+   A big room's broadcast is not a recording. Since 2026-12-14 the site
+   starts a stream by itself for a room over its audience ceiling, and
+   the room's stream address is then that broadcast's (under overflow/).
+   A room with only that still has its recording to start, as on the
+   site's host page. */
 import { useEffect, useRef, useState } from "react";
 import { apiFetch, type ApiAuth } from "./api";
 import { supabase } from "./supabase";
 import { recordRetryDelay } from "../../src/lib/askAgain";
+import { isOverflowPath } from "../../src/lib/recordingParts";
 
 const START_LIMIT_MS = 20_000;
 /* The host turned recordings off, their storage is full, a private room
@@ -49,7 +56,7 @@ export function useRecorderStart(room: RecordedRoom | null, meId: string | null,
     if (timer.current) clearTimeout(timer.current);
   }, []);
   useEffect(() => {
-    if (asking.current || !room || room.status !== "live" || room.hls_url || !meId || meId !== room.host_id || !callUp) return;
+    if (asking.current || !room || room.status !== "live" || (room.hls_url && !isOverflowPath(room.hls_url)) || !meId || meId !== room.host_id || !callUp) return;
     asking.current = true;
     const roomId = room.id;
     const attempt = fails.current;

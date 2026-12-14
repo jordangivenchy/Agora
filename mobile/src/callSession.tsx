@@ -11,7 +11,9 @@ export interface ActiveCall {
   hostName: string;
   serverUrl: string;
   token: string;
-  /** Whether the token lets you publish; a promotion re-mints and updates it. */
+  /** Whether the token let you publish when you joined. From then on the
+      call itself is asked (liveRoom's canPublish): the site changes the
+      permission in place when the seat changes (stageCall.ts). */
   onStage: boolean;
   /** The seat this call sits in, kept by the room screen: leaving from the
       bar gives it up, as leaving in the room does. */
@@ -34,12 +36,19 @@ interface CallState {
   /** The last call that ended without us asking; cleared by the next join. */
   dropped: Dropped | null;
   join(call: ActiveCall): void;
-  /** A new token for the same room (the LiveKit room reconnects with it). */
+  /** What the room screen knows of the call it is in (its seat, whether
+      you host it, whether it is recorded). Not a way to change the token:
+      a connected call takes no notice of a new one (see rejoin). */
   update(patch: Partial<ActiveCall>): void;
   /** Ours: hang up. */
   leave(): void;
   /** Not ours: the room went away under us. */
   dropCall(): void;
+  /** Ours, to come straight back: the call is taken down and remembered
+      as a drop with no verdict, so the room screen joins again with a new
+      token, as it does after a drop that was an accident. The last resort
+      when the call will not follow the seat (stageCall.ts). */
+  rejoin(): void;
 }
 
 const Ctx = createContext<CallState | null>(null);
@@ -71,7 +80,14 @@ export function CallProvider({ children }: { children: ReactNode }) {
       return null;
     });
   }, []);
-  const value = useMemo(() => ({ active, dropped, join, update, leave, dropCall }), [active, dropped, join, update, leave, dropCall]);
+  const rejoin = useCallback(() => {
+    pendingReason = undefined;
+    setActive((a) => {
+      if (a) setDropped({ roomId: a.roomId, at: Date.now(), reason: undefined });
+      return null;
+    });
+  }, []);
+  const value = useMemo(() => ({ active, dropped, join, update, leave, dropCall, rejoin }), [active, dropped, join, update, leave, dropCall, rejoin]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

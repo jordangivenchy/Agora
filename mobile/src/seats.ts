@@ -3,7 +3,7 @@
    the same row security. Everyone in the room sees changes as they land
    through Supabase realtime. */
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
-import type { Seat } from "./stageModel";
+import { missingFunction, type Seat, type StageMode } from "./stageModel";
 import { apiFetch, type ApiAuth } from "./api";
 import { callSid } from "./callPresence";
 
@@ -46,18 +46,42 @@ export function heartbeat(supabase: SupabaseClient, roomId: string): void {
   void supabase.rpc("touch_seat", { p_room: roomId }).then(undefined, () => {});
 }
 
-/* Host and co-host. */
+/* Host and co-host. Moving someone on or off the stage, locking
+   requests and choosing the room's way up are the database's own
+   functions (the site's HostControls, 2026-12-13): each checks who is
+   asking. The direct writes stay only for a database without them. */
+type Asked = { error: { message: string; code?: string } | null };
+type SeatRef = Pick<Seat, "id" | "user_id">;
+
+/** host_set_stage_role: a host or co-host moves people between the
+    audience and the stage; only the room's owner makes or unmakes a
+    co-host, or moves one. */
+async function setStageRole(supabase: SupabaseClient, roomId: string, seat: SeatRef, role: "cohost" | "speaker" | "audience"): Promise<Asked> {
+  const asked = await supabase.rpc("host_set_stage_role", { p_room: roomId, p_user: seat.user_id, p_stage_role: role });
+  if (!missingFunction(asked.error)) return asked;
+  return await supabase.from("debate_participants").update({ stage_role: role, hand_raised_at: null }).eq("id", seat.id);
+}
+
 export const host = {
-  bringUp: (supabase: SupabaseClient, seatId: string) =>
-    supabase.from("debate_participants").update({ stage_role: "speaker", hand_raised_at: null }).eq("id", seatId),
+  bringUp: (supabase: SupabaseClient, roomId: string, seat: SeatRef) => setStageRole(supabase, roomId, seat, "speaker"),
   dismiss: (supabase: SupabaseClient, seatId: string) =>
     supabase.from("debate_participants").update({ hand_raised_at: null }).eq("id", seatId),
-  toAudience: (supabase: SupabaseClient, seatId: string) =>
-    supabase.from("debate_participants").update({ stage_role: "audience", hand_raised_at: null }).eq("id", seatId),
-  setCohost: (supabase: SupabaseClient, seatId: string, make: boolean) =>
-    supabase.from("debate_participants").update({ stage_role: make ? "cohost" : "speaker" }).eq("id", seatId),
-  lockRequests: (supabase: SupabaseClient, roomId: string, locked: boolean) =>
-    supabase.from("debate_rooms").update({ speaker_requests_locked: locked }).eq("id", roomId),
+  /** Whoever is at the mic steps down from it (which frees the mic for
+      the line too); anyone else just goes back to their seat. */
+  toAudience: async (supabase: SupabaseClient, room: { id: string; mic_user_id?: string | null }, seat: SeatRef): Promise<Asked> =>
+    seat.user_id === room.mic_user_id ? await supabase.rpc("step_down_from_mic", { p_room: room.id }) : setStageRole(supabase, room.id, seat, "audience"),
+  setCohost: (supabase: SupabaseClient, roomId: string, seat: SeatRef, make: boolean) => setStageRole(supabase, roomId, seat, make ? "cohost" : "speaker"),
+  /** Through the database's function, so a co-host can do it too: the
+      room's own row is only its owner's to write. */
+  lockRequests: async (supabase: SupabaseClient, roomId: string, locked: boolean): Promise<Asked> => {
+    const asked = await supabase.rpc("host_lock_speaker_requests", { p_room: roomId, p_locked: locked });
+    if (!missingFunction(asked.error)) return asked;
+    return await supabase.from("debate_rooms").update({ speaker_requests_locked: locked }).eq("id", roomId);
+  },
+  /** The line, or a panel. Switching to a panel frees the mic spot
+      (whoever held it stays on the stage as a speaker) and stops the
+      line advancing by itself. */
+  setMode: (supabase: SupabaseClient, roomId: string, mode: StageMode) => supabase.rpc("host_set_stage_mode", { p_room: roomId, p_mode: mode }),
 };
 
 /** Any change to the room's seats or the room itself calls back; returns the unsubscribe. */

@@ -5,7 +5,7 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { apiFetch, SITE, type ApiAuth } from "./api";
 import type { RoomHost } from "./rooms";
-import type { Seat } from "./stageModel";
+import { INVITE_OPEN_MS, inviteTimeLeft, missingFunction, stageRefusalText, type Seat } from "./stageModel";
 
 export interface RoomFraming {
   about?: string | null;
@@ -31,6 +31,10 @@ export interface RoomDetail {
   speaker_requests_locked: boolean | null;
   queue_auto_advance: boolean | null;
   mic_user_id: string | null;
+  /** How people come up to speak: 'queue' (the line to the mic, what a
+      room starts with) or 'panel' (the host brings people up). Read it
+      through stageModel's stageMode. */
+  stage_mode?: string | null;
   thumbnail_url: string | null;
   hls_url: string | null;
   recording_url: string | null;
@@ -47,7 +51,7 @@ export interface RoomDetail {
 
 export const ROOM_SELECT =
   "id, motion, status, scheduled_start, started_at, ended_at, created_at, viewer_count, host_id, topic_key, community_id, pro_size, con_size, " +
-  "speaker_requests_locked, queue_auto_advance, mic_user_id, thumbnail_url, hls_url, recording_url, recording_visibility, framing, host_left_at, is_private, access_mode, " +
+  "speaker_requests_locked, queue_auto_advance, mic_user_id, stage_mode, thumbnail_url, hls_url, recording_url, recording_visibility, framing, host_left_at, is_private, access_mode, " +
   "host:users!host_id(username, display_name, avatar_url)";
 
 export function roomHost(room: RoomDetail): RoomHost | null {
@@ -148,6 +152,9 @@ export function fmtElapsed(fromIso: string | null): string {
 
 /* ── The speaker queue (the DB timestamps are the queue) ─────────── */
 export const stepDownFromMic = (supabase: SupabaseClient, roomId: string) => supabase.rpc("step_down_from_mic", { p_room: roomId });
+/** A speaker a host brought up goes back to the audience by themselves:
+    their own seat, which is always theirs to step down from. */
+export const stepDownToAudience = (supabase: SupabaseClient, seatId: string) => supabase.from("debate_participants").update({ stage_role: "audience" }).eq("id", seatId);
 export const advanceQueue = (supabase: SupabaseClient, roomId: string) => supabase.rpc("advance_speaker_queue", { p_room: roomId });
 
 /* ── Coming back after the screen locked ─────────────────────────── */
@@ -166,8 +173,12 @@ export async function restoreSeat(supabase: SupabaseClient, roomId: string, user
   }
 }
 
-/* ── Stage invites: the consent moment ───────────────────────────── */
-export interface PendingInvite { id: string; inviterName: string }
+/* ── Stage invites: the consent moment ─────────────────────────────
+   An invite is open for two minutes (stageModel.ts); after that the
+   database refuses it, and the card says so. `lapsesAt` is when, by
+   this phone's own clock; `refused` is why it can no longer be taken,
+   in words for the person. */
+export interface PendingInvite { id: string; inviterName: string; lapsesAt: number; refused?: string | null }
 
 export async function inviterName(supabase: SupabaseClient, inviterId: string): Promise<string> {
   try {
@@ -179,12 +190,16 @@ export async function inviterName(supabase: SupabaseClient, inviterId: string): 
   }
 }
 
+/** The invite waiting for this person, if one is. One that lapsed while they were away is not shown. */
 export async function fetchPendingInvite(supabase: SupabaseClient, roomId: string, userId: string): Promise<PendingInvite | null> {
   try {
-    const { data } = await supabase.from("stage_invites").select("id, inviter_id").eq("room_id", roomId).eq("invitee_id", userId).eq("status", "pending").order("created_at", { ascending: false }).limit(1);
-    const row = (data as { id: string; inviter_id: string }[] | null)?.[0];
+    const { data } = await supabase.from("stage_invites").select("id, inviter_id, created_at").eq("room_id", roomId).eq("invitee_id", userId).eq("status", "pending").order("created_at", { ascending: false }).limit(1);
+    const row = (data as { id: string; inviter_id: string; created_at: string | null }[] | null)?.[0];
     if (!row) return null;
-    return { id: row.id, inviterName: await inviterName(supabase, row.inviter_id) };
+    const seen = Date.now();
+    const left = inviteTimeLeft(row.created_at, seen);
+    if (left <= 0) return null;
+    return { id: row.id, inviterName: await inviterName(supabase, row.inviter_id), lapsesAt: seen + left };
   } catch {
     return null;
   }
@@ -196,7 +211,9 @@ export function watchInvites(supabase: SupabaseClient, roomId: string, userId: s
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "stage_invites", filter: `invitee_id=eq.${userId}` }, (payload) => {
       const row = payload.new as { id: string; room_id: string; inviter_id: string; status: string };
       if (row.room_id !== roomId || row.status !== "pending") return;
-      void inviterName(supabase, row.inviter_id).then((name) => onInvite({ id: row.id, inviterName: name }));
+      /* Just sent: the whole window, counted on this phone's own clock from now. */
+      const lapsesAt = Date.now() + INVITE_OPEN_MS;
+      void inviterName(supabase, row.inviter_id).then((name) => onInvite({ id: row.id, inviterName: name, lapsesAt }));
     })
     .subscribe();
   return () => {
@@ -204,16 +221,60 @@ export function watchInvites(supabase: SupabaseClient, roomId: string, userId: s
   };
 }
 
-/** Accepting promotes this participant to speaker; declining just records the answer. */
-export async function respondToInvite(supabase: SupabaseClient, inviteId: string, accept: boolean, roomId: string, userId: string, seat: Seat | null): Promise<void> {
-  await supabase.from("stage_invites").update({ status: accept ? "accepted" : "declined", responded_at: new Date().toISOString() }).eq("id", inviteId);
-  if (!accept) return;
-  if (seat) await supabase.from("debate_participants").update({ stage_role: "speaker", hand_raised_at: null }).eq("id", seat.id);
-  else await supabase.from("debate_participants").insert({ room_id: roomId, user_id: userId, role: "spectator", stance: null, stage_role: "speaker" });
+/** Accepting is one step on the database (accept_stage_invite): it checks
+    the invite is still open and its sender still a host, marks it taken
+    and seats this person as a speaker, all together. Declining just
+    records the answer. Null when it went through; when the database
+    refuses, why, in words for the person (the card shows them). The two
+    separate writes stay only for a database without the function. */
+export async function respondToInvite(supabase: SupabaseClient, inviteId: string, accept: boolean, roomId: string, userId: string, seat: Seat | null): Promise<string | null> {
+  if (!accept) {
+    await supabase.from("stage_invites").update({ status: "declined", responded_at: new Date().toISOString() }).eq("id", inviteId);
+    return null;
+  }
+  const asked = await supabase.rpc("accept_stage_invite", { p_invite: inviteId });
+  if (!asked.error) return null;
+  if (!missingFunction(asked.error)) return stageRefusalText(asked.error.message);
+  const answered = await supabase.from("stage_invites").update({ status: "accepted", responded_at: new Date().toISOString() }).eq("id", inviteId);
+  if (answered.error) return stageRefusalText(answered.error.message);
+  const seated = seat
+    ? await supabase.from("debate_participants").update({ stage_role: "speaker", hand_raised_at: null }).eq("id", seat.id)
+    : await supabase.from("debate_participants").insert({ room_id: roomId, user_id: userId, role: "spectator", stance: null, stage_role: "speaker" });
+  return seated.error ? stageRefusalText(seated.error.message) : null;
 }
 
 export const sendInvite = (supabase: SupabaseClient, roomId: string, inviterId: string, inviteeId: string) =>
   supabase.from("stage_invites").insert({ room_id: roomId, inviter_id: inviterId, invitee_id: inviteeId });
+
+/* The host's side: the invites still waiting for an answer in this room
+   (two minutes, then they lapse). Their rows read "Invited" instead of
+   offering another. */
+export interface OpenInvite { invitee_id: string; created_at: string }
+
+export async function fetchOpenInvites(supabase: SupabaseClient, roomId: string): Promise<OpenInvite[]> {
+  try {
+    const { data } = await supabase.from("stage_invites").select("invitee_id, created_at").eq("room_id", roomId).eq("status", "pending").gt("created_at", new Date(Date.now() - INVITE_OPEN_MS).toISOString());
+    return (data as OpenInvite[] | null) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** Any invite sent, answered or taken back in this room calls back; returns the unsubscribe.
+    Each watch has a channel name of its own: the host's sheet starts one
+    every time it opens, and a name still being let go of from the last
+    time would be handed back already subscribed, which can't be listened
+    to again. */
+let inviteWatches = 0;
+export function watchRoomInvites(supabase: SupabaseClient, roomId: string, onChange: () => void): () => void {
+  const channel: RealtimeChannel = supabase
+    .channel(`app-host-invites-${roomId}-${++inviteWatches}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "stage_invites", filter: `room_id=eq.${roomId}` }, onChange)
+    .subscribe();
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}
 
 /* ── The host's room-level switches ──────────────────────────────── */
 export const setAutoAdvance = (supabase: SupabaseClient, roomId: string, on: boolean) => supabase.from("debate_rooms").update({ queue_auto_advance: on }).eq("id", roomId);

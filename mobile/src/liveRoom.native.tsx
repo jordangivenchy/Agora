@@ -13,12 +13,17 @@ import type { HlsMode } from "./token";
 import { inertCall, type CallApi, type CallTile, type CameraDevice } from "./roomCall";
 import { useCallReactions } from "./callReactions";
 import { useTalking } from "./callTalk";
+import { useStageFollow } from "./stageCall";
+import { useSession } from "./session";
+import { success } from "./haptics";
 
-export function LiveCall({ username, hls, children }: { username: string; hls: HlsMode | null; children: (call: CallApi) => ReactNode }) {
+/* `seat` is what the room's seats say of you: on stage or not, null while
+   they haven't been read. The call is made to agree with it (stageCall.ts). */
+export function LiveCall({ username, hls, seat, children }: { username: string; hls: HlsMode | null; seat: boolean | null; children: (call: CallApi) => ReactNode }) {
   const lk = loadLiveKit();
   const { active } = useCall();
   if (!lk || !active) return <>{children(inertCall({ hls, connected: !!hls }))}</>;
-  return <LkCall lk={lk} username={username} hls={hls}>{children}</LkCall>;
+  return <LkCall lk={lk} roomId={active.roomId} username={username} hls={hls} seat={seat}>{children}</LkCall>;
 }
 
 function explain(kind: "microphone" | "camera", e: unknown): { message: string; settings: boolean } {
@@ -34,7 +39,7 @@ function explain(kind: "microphone" | "camera", e: unknown): { message: string; 
   return { message: `Could not start the ${kind}: ${msg || "unknown error"}`, settings: false };
 }
 
-function LkCall({ lk, username, hls, children }: { lk: LiveKit; username: string; hls: HlsMode | null; children: (call: CallApi) => ReactNode }) {
+function LkCall({ lk, roomId, username, hls, seat, children }: { lk: LiveKit; roomId: string; username: string; hls: HlsMode | null; seat: boolean | null; children: (call: CallApi) => ReactNode }) {
   const room = lk.useRoomContext();
   const state = lk.useConnectionState();
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled, microphoneTrack } = lk.useLocalParticipant();
@@ -60,7 +65,10 @@ function LkCall({ lk, username, hls, children }: { lk: LiveKit; username: string
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [cameras, setCameras] = useState<CameraDevice[]>([]);
   const [activeCameraId, setActiveCameraId] = useState<string | null>(null);
-  const canPublish = localParticipant.permissions?.canPublish ?? false;
+  /* What the call allows this connection to send, followed as the server
+     changes it: brought up, or sent back to the audience, in place. */
+  const allowed = lk.useLocalParticipantPermissions() ?? localParticipant.permissions;
+  const canPublish = allowed?.canPublish ?? false;
 
   const refreshCameras = useCallback(async () => {
     try {
@@ -78,11 +86,14 @@ function LkCall({ lk, username, hls, children }: { lk: LiveKit; username: string
      capture that fails here leaves the first press to try again and say
      why. */
   const connected = state === ConnectionState.Connected;
+  /* Set while that warm-up is under way: a press waits for it (below)
+     and finds the mic there to unmute, instead of starting a second one. */
+  const warming = useRef<Promise<void> | null>(null);
   useEffect(() => {
     if (!connected || !canPublish) return;
     if (localParticipant.getTrackPublication(Track.Source.Microphone)) return;
     let cancelled = false;
-    (async () => {
+    const work = (async () => {
       try {
         const track = await createLocalAudioTrack();
         if (cancelled || room.state !== ConnectionState.Connected || localParticipant.getTrackPublication(Track.Source.Microphone)) {
@@ -95,16 +106,48 @@ function LkCall({ lk, username, hls, children }: { lk: LiveKit; username: string
         /* the first press tries again and explains */
       }
     })();
+    warming.current = work;
+    void work.then(() => {
+      if (warming.current === work) warming.current = null;
+    });
     return () => {
       cancelled = true;
     };
   }, [connected, canPublish, localParticipant, room]);
+
+  /* ── The call follows the seat (stageCall.ts) ── */
+  const { session, pass } = useSession();
+  const accessToken = session?.access_token;
+  const auth = useMemo(() => ({ token: accessToken, pass }), [accessToken, pass]);
+  const { rejoin } = useCall();
+  useStageFollow({ auth, roomId, connected, seat, granted: canPublish, me: localParticipant, rejoin, onUp: success });
+
+  /* A press on the mic or camera in the moment between coming up and
+     the call allowing it waits for the permission (a second, usually;
+     four at most) instead of failing with "no publish rights", and then
+     for the mic that starts by itself once it may. */
+  const grantedRef = useRef(canPublish);
+  const grantWaiters = useRef<(() => void)[]>([]);
+  useEffect(() => {
+    grantedRef.current = canPublish;
+    if (canPublish) grantWaiters.current.splice(0).forEach((done) => done());
+  }, [canPublish]);
+  const untilGranted = useCallback(async () => {
+    if (!grantedRef.current) {
+      await new Promise<void>((resolve) => {
+        grantWaiters.current.push(resolve);
+        setTimeout(resolve, 4000);
+      });
+    }
+    if (warming.current) await Promise.race([warming.current, new Promise<void>((resolve) => setTimeout(resolve, 4000))]);
+  }, []);
 
   /* Its own lock, so a camera still starting never holds the mic. */
   const micBusy = useRef(false);
   const toggleMic = useCallback(async () => {
     if (micBusy.current) return;
     micBusy.current = true;
+    await untilGranted();
     setMediaError(null);
     try {
       await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
@@ -113,11 +156,12 @@ function LkCall({ lk, username, hls, children }: { lk: LiveKit; username: string
     } finally {
       micBusy.current = false;
     }
-  }, [localParticipant, isMicrophoneEnabled]);
+  }, [localParticipant, isMicrophoneEnabled, untilGranted]);
 
   const toggleCam = useCallback(async () => {
     if (mediaBusy) return;
     setMediaBusy(true);
+    await untilGranted();
     setMediaError(null);
     try {
       await localParticipant.setCameraEnabled(!isCameraEnabled, { facingMode: facing });
@@ -127,7 +171,7 @@ function LkCall({ lk, username, hls, children }: { lk: LiveKit; username: string
     } finally {
       setMediaBusy(false);
     }
-  }, [localParticipant, isCameraEnabled, facing, mediaBusy, refreshCameras]);
+  }, [localParticipant, isCameraEnabled, facing, mediaBusy, refreshCameras, untilGranted]);
 
   const flipCamera = useCallback(async () => {
     const track = localParticipant.getTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined;

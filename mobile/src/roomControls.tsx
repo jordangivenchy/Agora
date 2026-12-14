@@ -4,7 +4,7 @@
    carries state: yellow for transmitting, red for leave. The reaction
    tray and the More drawer hang off the row. */
 import { useEffect, useState } from "react";
-import { Modal, Text, View } from "react-native";
+import { Alert, Modal, Text, View } from "react-native";
 import { Pressable } from "./pressable";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
@@ -41,6 +41,10 @@ export interface ControlsProps {
   handBusy: boolean;
   requestsLocked: boolean;
   amMicHolder: boolean;
+  /** A speaker a host brought up, who can go back to the audience by themselves (as the mic holder can step down from the mic). */
+  canStepDown: boolean;
+  /** The room is known to run the line to the mic: a raised hand joins it. Otherwise a raised hand asks to speak. */
+  joinsLine: boolean;
   onToggleHand: () => void;
   onStepDown: () => void;
   onChat: () => void;
@@ -76,8 +80,14 @@ export function RoomControls(p: ControlsProps) {
         <Ctl icon="happy-outline" label="Send a reaction" on={reactOpen} disabled={!call.connected && !hlsAudience} onPress={() => { setMoreOpen(false); setReactOpen((v) => !v); }} />
         {p.amMicHolder ? (
           <Ctl icon="mic" label="Give up the mic" on onTint="#1f9d55" onPress={p.onStepDown} />
+        ) : p.canStepDown ? (
+          /* The site's "Step down" has its word under it. Here the row is
+             icons only and the mic button sits two places away, so this
+             has an icon of its own and asks first: a slip would cost a
+             speaker their place until a host brought them up again. */
+          <Ctl icon="arrow-down-circle-outline" label="Go back to the audience" onPress={() => Alert.alert("Step down?", "You'll go back to the audience. A host can bring you up again.", [{ text: "Stay", style: "cancel" }, { text: "Step down", onPress: p.onStepDown }])} />
         ) : (
-          <Ctl icon="hand-left-outline" label={p.handRaised ? "Lower your hand" : p.requestsLocked ? "Speaker requests are locked" : "Raise your hand to request to speak"} on={p.handRaised} disabled={!p.canRaise || p.requestsLocked || p.handBusy} onPress={p.onToggleHand} />
+          <Ctl icon="hand-left-outline" label={p.handRaised ? "Lower your hand" : p.requestsLocked ? "Speaker requests are locked" : p.joinsLine ? "Raise your hand to join the line for the mic" : "Raise your hand to ask to speak"} on={p.handRaised} disabled={!p.canRaise || p.requestsLocked || p.handBusy} onPress={p.onToggleHand} />
         )}
         <Ctl icon="chatbubble-ellipses-outline" label="Chat" onPress={p.onChat} badge={p.chatBadge} />
         <Ctl icon="ellipsis-vertical" label="More options" on={moreOpen} onPress={() => { setReactOpen(false); setMoreOpen((v) => !v); }} />

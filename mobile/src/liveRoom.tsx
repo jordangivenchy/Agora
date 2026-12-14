@@ -5,7 +5,7 @@ import { Linking } from "react-native";
 import type { HlsMode } from "./token";
 import { inertCall, type CallApi } from "./roomCall";
 
-export function LiveCall({ hls, children }: { username: string; hls: HlsMode | null; children: (call: CallApi) => ReactNode }) {
+export function LiveCall({ hls, children }: { username: string; hls: HlsMode | null; seat: boolean | null; children: (call: CallApi) => ReactNode }) {
   return <>{children(inertCall({ hls, connected: !!hls }))}</>;
 }
 

@@ -13,7 +13,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AppState, StyleSheet, View } from "react-native";
 import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
-import { success } from "../../src/haptics";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { supabase } from "../../src/supabase";
 import { useSession } from "../../src/session";
@@ -22,15 +21,17 @@ import { useCall } from "../../src/callSession";
 import { mintToken, type HlsMode } from "../../src/token";
 import { hostName } from "../../src/rooms";
 import { fetchSeats, heartbeat, raiseHand, subscribeRoom, takeSeat, vacateSeat } from "../../src/seats";
-import { deriveStageRole, isHostRole, onStage, sortRequests, type Seat, type StageRole } from "../../src/stageModel";
+import { aisleLine, deriveStageRole, isHostRole, onStage, runsLine, stageRefusalText, type Seat, type StageRole } from "../../src/stageModel";
 import {
   advanceQueue, clearHostLeft, egress, endDiscussion, fetchCommunityName, fetchGate, fetchPendingInvite, fetchRoom, isFollowing, parseRoomParam, resolvePrefix,
-  respondToInvite, restoreSeat, setFollowing, stepDownFromMic, touchSeat, watchInvites, type Gate, type PendingInvite, type RoomDetail, type RoomFraming,
+  respondToInvite, restoreSeat, setFollowing, stepDownFromMic, stepDownToAudience, touchSeat, watchInvites, type Gate, type PendingInvite, type RoomDetail, type RoomFraming,
 } from "../../src/roomData";
 import { LiveCall } from "../../src/liveRoom";
 import { RoomBody } from "../../src/roomBody";
 import { DeniedDoor, ScheduledDoor, TroubleCard } from "../../src/roomCards";
 import { showToast } from "../../src/toast";
+import { syncStage } from "../../src/stageSync";
+import { isOverflowPath } from "../../../src/lib/recordingParts";
 import { LoadingScreen } from "../../src/sky";
 import { useReduceMotion } from "../../src/motion";
 import { colors } from "../../src/theme";
@@ -80,6 +81,8 @@ function Room({ roomId }: { roomId: string }) {
 
   const [room, setRoom] = useState<RoomDetail | null>(null);
   const [seats, setSeats] = useState<Seat[]>([]);
+  /* The seats have been read at least once: until then an empty list is "not known", not "nobody". */
+  const [seatsRead, setSeatsRead] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [unreadable, setUnreadable] = useState(false);
   const [denied, setDenied] = useState<Gate | null>(null);
@@ -106,7 +109,7 @@ function Room({ roomId }: { roomId: string }) {
       setUnreadable(false);
       setRoom(r);
       setFirstStatus((prev) => prev ?? r.status);
-      if (list) setSeats(list);
+      if (list) { setSeats(list); setSeatsRead(true); }
       return r;
     } catch {
       /* a failed request is not a missing room: keep what we have */
@@ -218,21 +221,15 @@ function Room({ roomId }: { roomId: string }) {
     return () => clearInterval(t);
   }, [heartbeatOn, roomId]);
 
-  /* Brought up, or sent back down: the token has to change with it. */
-  const reminting = useRef(false);
-  useEffect(() => {
-    if (!active || !inThisRoom || !room) return;
-    const want = onStage(myRole);
-    if (want === active.onStage || reminting.current) return;
-    reminting.current = true;
-    (async () => {
-      const m = await mintToken(auth, roomId);
-      reminting.current = false;
-      if (!m.ok || !m.minted) return;
-      update({ token: m.minted.token, onStage: m.minted.onStage });
-      if (m.minted.onStage) success();
-    })();
-  }, [myRole, active, inThisRoom, room, roomId, auth, update]);
+  /* Brought up, or sent back down: the call has to change with it. This
+     used to ask for a new token and hand it to the call it was already
+     in, which a connected call takes no notice of. The call now follows
+     the seat in place (src/stageCall.ts, run by LiveCall below), told
+     what the seats say of you: null until they have been read, so a
+     screen that has only just come back to a running call never takes a
+     speaker for a listener. The room's owner is on stage whatever the
+     seats say. */
+  const seatOnStage: boolean | null = !room || !meId ? null : meId === room.host_id ? true : seatsRead ? onStage(myRole) : null;
 
   /* Watching the broadcast: a raised hand near the front of the line, a stream that died, or a promotion re-asks for a seat on the call. */
   const hlsRef = useRef(hls);
@@ -264,6 +261,19 @@ function Room({ roomId }: { roomId: string }) {
     void fetchPendingInvite(supabase, roomId, meId).then((inv) => { if (inv) setInvite(inv); });
     return watchInvites(supabase, roomId, meId, setInvite);
   }, [meId, roomId]);
+  /* An invite is open for two minutes (stageModel.ts). When it lapses the
+     card says so rather than vanishing under a hand reaching for it; the
+     database would refuse it from here anyway. */
+  const inviteId = invite?.id ?? null;
+  const inviteLapsesAt = invite?.lapsesAt ?? 0;
+  const inviteOpen = !!invite && !invite.refused;
+  useEffect(() => {
+    if (!inviteId || !inviteOpen) return;
+    const t = setTimeout(() => {
+      setInvite((cur) => (cur && cur.id === inviteId && !cur.refused ? { ...cur, refused: stageRefusalText("invite_expired") } : cur));
+    }, Math.max(0, inviteLapsesAt - Date.now()));
+    return () => clearTimeout(t);
+  }, [inviteId, inviteLapsesAt, inviteOpen]);
 
   /* Following the host. */
   const hostId = room?.host_id ?? null;
@@ -283,18 +293,22 @@ function Room({ roomId }: { roomId: string }) {
     if (!error) setFollowingState(!following);
   };
 
-  /* Open-mic mode: the host's client brings up the front of the line whenever the mic is free. */
+  /* Open-mic mode: the host's client brings up the front of the line whenever the mic is free.
+     Only in a room that runs a line: a panel has no mic to pass (stageModel.ts). */
   const advanceGuard = useRef(0);
   useEffect(() => {
     if (!room || !meId || !isHostRole(myRole)) return;
-    if (!room.queue_auto_advance || room.mic_user_id || room.status !== "live") return;
-    const line = sortRequests(seats.filter((s) => !s.left_at && s.hand_raised_at && !isHostRole(deriveStageRole(s, room.host_id))));
-    if (line.length === 0) return;
+    if (!runsLine(room) || !room.queue_auto_advance || room.mic_user_id || room.status !== "live") return;
+    if (aisleLine(seats, room).length === 0) return;
     const t = Date.now();
     if (t - advanceGuard.current < 2000) return;
     advanceGuard.current = t;
-    void advanceQueue(supabase, roomId).then(() => refresh());
-  }, [room, meId, myRole, seats, roomId, refresh]);
+    void advanceQueue(supabase, roomId).then(({ error }) => {
+      /* Whoever just reached the mic can speak now, without waiting on their own phone to notice (stageSync.ts). */
+      if (!error) void syncStage(auth, roomId);
+      void refresh();
+    });
+  }, [room, meId, myRole, seats, roomId, refresh, auth]);
 
   /* Default recording: the host's phone starts the room's stream once connected, and asks again if the start fails (src/recorderStart). */
   useRecorderStart(room, meId, callUp, auth);
@@ -323,22 +337,37 @@ function Room({ roomId }: { roomId: string }) {
     setHandBusy(true);
     const err = await raiseHand(supabase, roomId, !handRaised);
     setHandBusy(false);
-    if (err) showToast(err);
+    if (err) showToast(stageRefusalText(err));
     else void refresh();
   }
+  /* Back to your seat. From the mic, the database frees it for the next
+     in line; a speaker a host brought onto a panel just returns their
+     own seat to the audience (always theirs to do). */
   async function stepDown() {
-    await stepDownFromMic(supabase, roomId);
+    if (meId && room?.mic_user_id === meId) await stepDownFromMic(supabase, roomId);
+    else if (mySeat) await stepDownToAudience(supabase, mySeat.id);
     void refresh();
   }
+  /* Accepting is one step on the database (roomData's respondToInvite).
+     When it refuses (the invite lapsed or was withdrawn, or the room
+     ended) the card says why, with OK to close it, instead of quietly
+     closing. */
   async function respondInvite(accept: boolean) {
-    if (!invite || !meId) return;
+    if (!invite || !meId || invite.refused) return;
+    const answered = invite.id;
     setInviteBusy(true);
     try {
-      await respondToInvite(supabase, invite.id, accept, roomId, meId, mySeat);
+      const refused = await respondToInvite(supabase, answered, accept, roomId, meId, mySeat);
+      if (refused) {
+        setInvite((cur) => (cur && cur.id === answered ? { ...cur, refused } : cur));
+        return;
+      }
       void refresh();
+      setInvite((cur) => (cur && cur.id === answered ? null : cur));
+    } catch {
+      setInvite((cur) => (cur && cur.id === answered ? null : cur));
     } finally {
       setInviteBusy(false);
-      setInvite(null);
     }
   }
 
@@ -348,7 +377,7 @@ function Room({ roomId }: { roomId: string }) {
   const hosting = !!room && !!meId && isHostRole(myRole) && !duel && room.status !== "ended";
   const seatId = mySeat?.id ?? null;
   /* And for the recorder check, which goes on wherever you are in the app (recordingWatch.tsx). */
-  const recording = !!room && room.status === "live" && !!room.hls_url && meId === room.host_id;
+  const recording = !!room && room.status === "live" && !!room.hls_url && !isOverflowPath(room.hls_url) && meId === room.host_id;
   useEffect(() => {
     if (!active || active.roomId !== roomId) return;
     if ((active.seatId ?? null) === seatId && !!active.hosting === hosting && !!active.recording === recording) return;
@@ -418,7 +447,7 @@ function Room({ roomId }: { roomId: string }) {
     body = <TroubleCard message={joinError} onRetry={() => { joinTries.current = 0; setJoinError(null); void ensureJoined(); }} onBack={goHome} />;
   } else if (room && !arrivedEnded) {
     body = (
-      <LiveCall username={username} hls={hls}>
+      <LiveCall username={username} hls={hls} seat={seatOnStage}>
         {(call) => (
           <>
             <CallUp up={(inThisRoom && call.connected) || !!hls} onChange={setCallUp} />
@@ -438,6 +467,7 @@ function Room({ roomId }: { roomId: string }) {
               invite={invite}
               inviteBusy={inviteBusy}
               onRespondInvite={(a) => void respondInvite(a)}
+              onCloseInvite={() => setInvite(null)}
               onLeave={onLeave}
               onRefresh={() => void refresh()}
               following={following}

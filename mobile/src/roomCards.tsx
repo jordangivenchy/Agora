@@ -26,7 +26,22 @@ function Btn({ label, onPress, primary, danger, disabled }: { label: string; onP
   );
 }
 
-export function InviteCard({ inviterName, busy, onJoin, onDecline }: { inviterName: string; busy: boolean; onJoin: () => void; onDecline: () => void }) {
+/* The consent moment: "«host» has invited you to join the discussion."
+   When the invite can no longer be taken (lapsed after its two minutes,
+   withdrawn, or the room has ended) the card says so, with one button to
+   close it (the site's InvitePrompt). `refused` is why, in words for the
+   person. */
+export function InviteCard({ inviterName, busy, refused, onJoin, onDecline, onClose }: { inviterName: string; busy: boolean; refused?: string | null; onJoin: () => void; onDecline: () => void; onClose?: () => void }) {
+  if (refused) {
+    return (
+      <View style={[CARD, { padding: 10, paddingLeft: 12, flexDirection: "row", alignItems: "center", gap: 10 }]} accessibilityRole="alert">
+        <Text style={{ flex: 1, color: colors.text, fontFamily: fonts.body, fontSize: 13, lineHeight: 18 }}>{refused}</Text>
+        <View style={{ width: 84, flexDirection: "row" }}>
+          <Btn label="OK" onPress={onClose ?? onDecline} />
+        </View>
+      </View>
+    );
+  }
   return (
     <View style={[CARD, { padding: 12, gap: 10 }]} accessibilityRole="alert">
       <Text style={{ color: colors.text, fontFamily: fonts.body, fontSize: 13 }}>
@@ -54,15 +69,26 @@ export function MediaErrorCard({ message, settings, onDismiss }: { message: stri
   );
 }
 
-export function QueuePill({ amMicHolder, position }: { amMicHolder: boolean; position: number | null }) {
-  if (!amMicHolder && position === null) return null;
+/* Where a raised hand stands. In a room that runs a line: the place in
+   it, next, or the mic. In a panel room there is no line to stand in, so
+   a raised hand is a request (`requested`), and this says where it went. */
+export function QueuePill({ amMicHolder, position, requested = false }: { amMicHolder: boolean; position: number | null; requested?: boolean }) {
+  if (!amMicHolder && position === null) {
+    if (!requested) return null;
+    return (
+      <View style={{ alignSelf: "flex-start", flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 6, height: 34, paddingHorizontal: 11, borderRadius: 999, backgroundColor: "#0e0e11", borderWidth: 1, borderColor: "#2a2a33" }}>
+        <Ionicons name="hand-left" size={13} color={colors.text} />
+        <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.text, fontFamily: fonts.bold, fontSize: 11 }}>Hand raised. A host can bring you up.</Text>
+      </View>
+    );
+  }
   const tone = amMicHolder ? "#1f9d55" : position === 1 ? colors.yellow : "#2a2a33";
   const ink = amMicHolder ? "#fff" : position === 1 ? colors.ink : colors.text;
   return (
     <View style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, height: 34, paddingHorizontal: 11, borderRadius: 999, backgroundColor: amMicHolder || position === 1 ? tone : "#0e0e11", borderWidth: 1, borderColor: tone }}>
       <Ionicons name={amMicHolder ? "mic" : position === 1 ? "sparkles" : "people-outline"} size={13} color={ink} />
       <Text style={{ color: ink, fontFamily: fonts.bold, fontSize: 11 }}>
-        {amMicHolder ? "You have the mic" : position === 1 ? "YOU'RE NEXT" : `#${position} in queue · ${(position ?? 1) - 1} ahead of you`}
+        {amMicHolder ? "You have the mic" : position === 1 ? "You're next" : `#${position} in line · ${(position ?? 1) - 1} ahead of you`}
       </Text>
     </View>
   );
