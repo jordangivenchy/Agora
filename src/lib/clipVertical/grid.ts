@@ -99,43 +99,23 @@ export function planTiles(count: number): TilePlan {
 }
 
 /* ── A face in its window ──
-   A person is their profile picture in a circle (VerticalClip), and the
-   words being said run across the frame's foot, over the bottom row of
-   windows. A face is never under the words: a window they cross keeps
-   its face in the part above them. Where that part is too short for a
-   face of any size under a name (the bottom row of three), the window
-   is laid out like a line of a call's list: a small face with the name
-   beside it. */
+   A person is their profile picture in a circle (VerticalClip), in the
+   middle of their window: where the call puts it, and where a camera's
+   picture would be. The words being said run across the frame's foot,
+   over the bottom row of windows and whatever is in them.
 
-/** The words' bottom edge, from the frame's foot, the size of their
-    type and of a line of it (vertical-clip.css `.vc-caption`). */
-export const WORDS = { foot: 180, type: 33, line: 1.22, lines: 2 } as const;
-/** Where the words begin, from the frame's top, with a little air. */
-export const WORDS_TOP = Math.floor(FRAME_H - WORDS.foot - WORDS.lines * WORDS.type * WORDS.line - 12);
-/** A window with less room than this above the words is laid out as a line. */
-export const LINE_UNDER = 210;
+   For a day the bottom row's faces were kept clear of the words: moved
+   up into the part of the window above them, or, with three rows, made
+   a small face beside the name. Jordan, 2026-12-14: "their profile
+   picture not being in the center makes no sense. And to be honest,
+   it's really not the end of the world if the captions kind of block it
+   a little bit. I think right now it looks too intentional". Do not
+   lay a window out around the words again. */
 
-export interface FacePlan {
-  /** The height of the window's part above the words: the face is centred in it. */
-  room: number;
-  /** The face's width, its ring included. */
-  size: number;
-  /** A small face with the name beside it. */
-  line: boolean;
-}
-
-/** A face for each window. Windows of one width wear one size of face,
-    so a row that the words cross does not have smaller people in it than
-    the row above. */
-export function planFaces(tiles: readonly Box[]): FacePlan[] {
-  const room = tiles.map((b) => Math.max(0, Math.min(b.h, WORDS_TOP - b.y)));
-  const fits = tiles.map((b, i) => Math.min(b.w * 0.46, room[i] * 0.56));
-  return tiles.map((b, i) => {
-    if (room[i] < LINE_UNDER) return { room: room[i], line: true, size: Math.round(Math.max(56, Math.min(112, room[i] - 34))) };
-    let size = fits[i];
-    tiles.forEach((o, k) => {
-      if (room[k] >= LINE_UNDER && Math.abs(o.w - b.w) < 1) size = Math.min(size, fits[k]);
-    });
-    return { room: room[i], line: false, size: Math.round(size) };
-  });
+/** How wide the face in each window is, its ring included: a little
+    under half the window's width, or over half its height, whichever is
+    less. Every window of one shape wears one size, whichever row it is
+    in. */
+export function faceSizes(tiles: readonly Box[]): number[] {
+  return tiles.map((b) => Math.round(Math.min(b.w * 0.46, b.h * 0.56)));
 }

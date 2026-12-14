@@ -32,7 +32,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { floorAt, floorChanges, speakingAt } from "@/lib/floor";
-import { FRAME_H, FRAME_W, planFaces, planTiles, topRow, MOST_TILES, type Box, type FacePlan } from "@/lib/clipVertical/grid";
+import { FRAME_H, FRAME_W, faceSizes, planTiles, topRow, MOST_TILES, type Box } from "@/lib/clipVertical/grid";
 import { seatingAt } from "@/lib/clipVertical/order";
 import { captionAt, captionsFor } from "@/lib/clipVertical/captions";
 import { factAt } from "@/lib/clipVertical/factLine";
@@ -58,28 +58,28 @@ function Eye() {
 
 const placed = (box: Box) => ({ transform: `translate(${box.x}px, ${box.y}px)`, width: box.w, height: box.h });
 
-function Tile({ person, box, face, talking }: { person: ClipSpeaker; box: Box; face: FacePlan; talking: boolean }) {
-  const name = <span className="vc-name">{person.name}</span>;
+/* A window of the call: the face in its middle, in every row (the words
+   being said run over the bottom one: lib/clipVertical/grid), and the
+   name in its corner. */
+function Tile({ person, box, face, talking }: { person: ClipSpeaker; box: Box; face: number; talking: boolean }) {
   return (
-    <div className={`vc-tile${talking ? " is-talking" : ""}${face.line ? " is-line" : ""}`} style={placed(box)}>
-      {/* The part of the window above the words being said (planFaces). */}
-      <span className="vc-fill" style={{ height: face.room }}>
-        <CameraOffFace name={person.name.trim() || "?"} avatarUrl={person.avatar} side={person.side} size={face.size} />
-        {face.line && name}
+    <div className={`vc-tile${talking ? " is-talking" : ""}`} style={placed(box)}>
+      <span className="vc-fill">
+        <CameraOffFace name={person.name.trim() || "?"} avatarUrl={person.avatar} side={person.side} size={face} />
       </span>
-      {!face.line && name}
+      <span className="vc-name">{person.name}</span>
     </div>
   );
 }
 
 /* "+N", as the call's last window past nine has it: the first faces
-   behind it, overlapping, and how many. It is in the bottom row, which
-   the words being said run over, so it keeps to the part above them. */
-function MoreTile({ people, box, face }: { people: ClipSpeaker[]; box: Box; face: FacePlan }) {
-  const size = face.line ? Math.min(face.size, 84) : Math.round(Math.max(64, Math.min(150, face.size * 0.62)));
+   behind it, overlapping, and how many, in the window's middle like any
+   other face. */
+function MoreTile({ people, box, face }: { people: ClipSpeaker[]; box: Box; face: number }) {
+  const size = Math.round(Math.max(64, Math.min(150, face * 0.62)));
   return (
-    <div className={`vc-tile vc-more${face.line ? " is-line" : ""}`} style={placed(box)}>
-      <span className="vc-fill" style={{ height: face.room }}>
+    <div className="vc-tile vc-more" style={placed(box)}>
+      <span className="vc-fill">
         <span className="vc-more-faces">
           {people.slice(0, 3).map((p, i) => (
             <span key={p.id} className="vc-more-face" style={{ zIndex: 3 - i, marginLeft: i ? -Math.round(size * 0.3) : 0 }}>
@@ -115,7 +115,7 @@ export default function VerticalClip({ script, t, running, crowdT }: VerticalCli
   }, [script.turns, ids]);
   const captions = useMemo(() => captionsFor(script.turns), [script.turns]);
   const plan = useMemo(() => planTiles(people.length), [people.length]);
-  const faces = useMemo(() => planFaces(plan.tiles), [plan]);
+  const faces = useMemo(() => faceSizes(plan.tiles), [plan]);
   const top = topRow(people.length);
 
   const { order } = useMemo(() => seatingAt(ids, changes, t, top), [ids, changes, t, top]);

@@ -167,14 +167,12 @@
   border: 6px solid #e2b96b;
   transition: border-color 60ms linear, border-width 60ms linear;
 }
-/* The face, centred in the part of the window above the words being
-   said (lib/clipVertical/grid planFaces sets that part's height and the
-   face's size): a face is never under the words. */
+/* The face, in the middle of the window, as in a call (its size:
+   lib/clipVertical/grid faceSizes). The words being said may run over
+   it in the bottom row; the window is not laid out around them. */
 .vc-fill {
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -197,30 +195,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A window with little room above the words (the bottom row of three):
-   a small face with the name beside it, like a line of the call's list. */
-.vc-tile.is-line .vc-fill {
-  justify-content: flex-start;
-  gap: 14px;
-  padding: 0 18px;
-}
-.vc-tile.is-line .ag-pane-avatar { border-width: 4px; }
-.vc-tile.is-line .vc-name {
-  position: static;
-  min-width: 0;
-  max-width: none;
-}
 /* "+N" (the call's `.ag-lt--more`): the faces behind it, overlapping on
    opaque discs so one does not show through another, and the count. */
 .vc-more { color: #f5f5f0; }
 .vc-more .vc-fill {
   flex-direction: column;
   gap: 14px;
-}
-.vc-more.is-line .vc-fill {
-  flex-direction: row;
-  justify-content: center;
-  gap: 16px;
 }
 .vc-more-faces { display: flex; align-items: center; }
 .vc-more-face {

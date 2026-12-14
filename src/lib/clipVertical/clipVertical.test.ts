@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { floorChanges, type Turn } from "@/lib/floor";
 import { captionAt, captionsFor, captionsOf } from "./captions";
 import { factAt, factCard, siteName } from "./factLine";
-import { BIG_H, FRAME_H, FRAME_W, GAP, LINE_UNDER, MOST_TILES, SIDE, WORDS, WORDS_TOP, bowlHeight, planFaces, planTiles, rowsFor, topRow } from "./grid";
+import { BIG_H, FRAME_H, FRAME_W, GAP, MOST_TILES, SIDE, bowlHeight, faceSizes, planTiles, rowsFor, topRow } from "./grid";
 import { promote, seatingAt } from "./order";
 import { sampleScript } from "./sample";
 import { openingOrder, sampleNotes, sampleReactions, turnInClip } from "./script";
@@ -71,52 +71,46 @@ describe("the speakers' tiles", () => {
   });
 });
 
-/* A person is their profile picture in a circle, and the words being
-   said run over the bottom of the frame. */
+/* A person is their profile picture in a circle, in the middle of their
+   window. The words being said run over the bottom row; a window is not
+   laid out around them (Jordan, 2026-12-14). */
 describe("a face in its window", () => {
   const COUNTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 13];
 
-  it("is never under the words being said, whatever the count", () => {
-    expect(WORDS_TOP).toBeLessThan(FRAME_H - WORDS.foot - WORDS.lines * WORDS.type * WORDS.line);
+  it("fits its window with room round it, whatever the count", () => {
     for (const n of COUNTS) {
       const { tiles } = planTiles(n);
-      planFaces(tiles).forEach((face, i) => {
-        const box = tiles[i];
-        const middle = box.y + face.room / 2;
-        expect(middle + face.size / 2, `${n} people, window ${i}`).toBeLessThanOrEqual(WORDS_TOP);
-        expect(middle - face.size / 2, `${n} people, window ${i}`).toBeGreaterThanOrEqual(box.y);
-        expect(face.size, `${n} people, window ${i}`).toBeLessThanOrEqual(box.w);
+      const sizes = faceSizes(tiles);
+      expect(sizes).toHaveLength(tiles.length);
+      sizes.forEach((size, i) => {
+        expect(size, `${n} people, window ${i}`).toBeLessThanOrEqual(tiles[i].w / 2);
+        expect(size, `${n} people, window ${i}`).toBeLessThanOrEqual(tiles[i].h * 0.6);
       });
     }
   });
 
-  it("is one size across windows of one width, so the row the words cross has people as large as the row above", () => {
-    for (const n of [2, 4, 6]) {
-      const sizes = new Set(planFaces(planTiles(n).tiles).filter((f) => !f.line).map((f) => f.size));
-      expect(sizes.size, `${n} people`).toBe(1);
+  it("is the same size in every row: the row the words cross has people as large as the row above", () => {
+    for (const n of [2, 4, 6, 9, 13]) {
+      expect(new Set(faceSizes(planTiles(n).tiles)).size, `${n} people`).toBe(1);
+    }
+    /* Rows of different widths (five is three over two): one size a width. */
+    for (const n of [5, 7, 8]) {
+      const { tiles } = planTiles(n);
+      const byWidth = new Map<number, Set<number>>();
+      faceSizes(tiles).forEach((size, i) => byWidth.set(Math.round(tiles[i].w), (byWidth.get(Math.round(tiles[i].w)) ?? new Set()).add(size)));
+      for (const sizes of byWidth.values()) expect(sizes.size, `${n} people`).toBe(1);
     }
   });
 
   it("is large enough to know someone by: a sixth of a phone's width with two across, an eighth with three", () => {
-    for (const n of [2, 4]) for (const f of planFaces(planTiles(n).tiles)) expect(f.size).toBeGreaterThanOrEqual(FRAME_W / 6);
-    for (const n of [6, 9]) for (const f of planFaces(planTiles(n).tiles).filter((face) => !face.line)) expect(f.size).toBeGreaterThanOrEqual(FRAME_W / 8);
+    for (const n of [2, 4]) for (const size of faceSizes(planTiles(n).tiles)) expect(size).toBeGreaterThanOrEqual(FRAME_W / 6);
+    for (const n of [6, 9, 13]) for (const size of faceSizes(planTiles(n).tiles)) expect(size).toBeGreaterThanOrEqual(FRAME_W / 8);
   });
 
-  it("with three rows, the bottom one is a small face with the name beside it; no other window is", () => {
-    for (const n of COUNTS) {
-      const { tiles } = planTiles(n);
-      const rows = rowsFor(n);
-      const lastRowFrom = n === 3 ? Infinity : tiles.length - rows[rows.length - 1];
-      planFaces(tiles).forEach((face, i) => {
-        const wanted = n !== 3 && rows.length === 3 && i >= lastRowFrom;
-        expect(face.line, `${n} people, window ${i}`).toBe(wanted);
-        if (face.line) {
-          expect(face.room).toBeLessThan(LINE_UNDER);
-          expect(face.size).toBeGreaterThanOrEqual(56);
-          expect(face.size).toBeLessThan(face.room);
-        }
-      });
-    }
+  it("is sized by its window alone: where the words run does not come into it", () => {
+    /* The same window lower in the frame, under the words, wears the same face. */
+    const box = { x: 48, y: 730, w: 320, h: 386 };
+    expect(faceSizes([box, { ...box, y: 1518 }])).toEqual([147, 147]);
   });
 });
 
