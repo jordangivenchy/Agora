@@ -6,6 +6,45 @@ The short version: the app is close. Communities, moderation, messages, search, 
 
 ---
 
+## Brought over on 14 December
+
+Between 10 and 14 December the site gained about thirty changes and the app none. This is what was brought across, in the worktree, on 14 December. The tables further down were written on 7 December; where a row below disagrees with them, this section is the newer one.
+
+"Seen" means looked at on the simulator. Nothing here was tried in a live call: that needs two signed-in people.
+
+| What the site gained | In the app now | Seen? What's left |
+|---|---|---|
+| Room chat keeps up past 100 lines | Reads the newest hundred, adds lines as they arrive, reads again when the connection comes back | Seen with a real 50-line chat (read only). No room has more than 100 lines to try it on |
+| The recorder is asked again when a start fails | Same schedule as the site's | Not tried (needs a live room) |
+| A big room's broadcast is not a recording | The host's phone still starts the recording when the room's stream is only the broadcast | Not tried |
+| Emoji: tray stays open, hold to repeat, sent in batches | Yes | Seen with made-up emoji; not over a real call |
+| "About this room" at the top of Chat | A card with Hide, and a switch to bring it back | Seen |
+| Voice rings from each speaker's own word | The app reads them; it doesn't send its own yet | Not tried |
+| Microphone keeps sending while quiet | Yes, from the next call joined | Not heard on a phone |
+| "Original mic sound" switch | **No** | iPhones ignore the request as the call library stands; needs native work and a new build |
+| Host deletes a recording | Delete beside Edit, "Delete it" after a live, "Delete recording" in the details; each asks first | Seen in the made-up states. A real delete was not tried |
+| Host chooses "Show the audience" for a recording | The switch is in the details | Seen. The app doesn't draw that view itself; it's watched on a computer |
+| Updates page and "What's new" | An Updates page, and the last slide on Home | Seen |
+| A clip as a vertical video | "Vertical video" on the clip page, then "Download vertical video" (opens in the browser) | Seen in each state with made-up answers. The site hasn't finished one yet either |
+| News: questions on each story, rooms about it | Yes, using the site's own matching | Seen with made-up questions: no story has drafted questions today, on the site either |
+| The amphitheater's new look, the line along the path to the mic | Arrives by itself: the app runs the site's own stage | Seen |
+| Roundtable rooms | Nothing to bring | Switched off on the site |
+| Coming up on stage in about a second, without rejoining | The app asks the site to match the call to the seat, asks again a moment later, and rejoins once only if that fails. A press on the mic in that moment waits instead of failing. Someone sent back stops sending at once | **Not tried.** Before this, someone brought up from the app, or by a host on the app, could not speak until they left and came back |
+| Nobody can put themselves on stage; accepting an invite is one checked step | Accepting goes through the same step. If the invite is no longer good the card says "That invite is no longer open." with OK | Seen (the card). Not tried against a real invite |
+| Invites lapse after two minutes | Yes: a lapsed one isn't shown on entering, and an open card turns into the "no longer open" note | Seen (the card) |
+| One way up per room: the line, or a panel | The Room tab has "How people come up to speak" (The line / Panel), and each shows only its own controls, as on the site | Seen with made-up people. Switching a real room was not tried |
+| A panel speaker can step down by themselves | Yes. In the app it has its own icon and asks first (the site's button has its word under it; the app's row is icons only) | Seen |
+| Co-hosts: lock requests; can't move another co-host or the owner | Yes, through the site's checked steps; what's refused is hidden or said in words | Not tried |
+| A big room's broadcast starts by itself | The app's "HLS broadcast" Start/Stop button is gone (in a recorded room its Stop ended the recording). The owner sees "Big room: new listeners join the broadcast, about 10 seconds behind." while it's on | Seen (button gone). The line itself needs a big room |
+
+Things to know before these reach a phone:
+
+- **A phone build is needed.** None of this is on Jordan's or Alan's phone.
+- **The call changes are the risky part.** How the app's call follows a seat was rewritten from reading the code, with no live call to try it in. It should be tried with two accounts (one on the site, one on the app; then both on the app) before anyone relies on it: bring someone up, send them back, accept an invite, switch between the line and a panel.
+- **The recording-address seal** (branch `claude/cranky-jackson-a3d620`) will have one more place to change when it lands: `fetchNewsTies` in `mobile/src/home.ts` reads `recording_url`, as the site's News page does.
+
+---
+
 ## The gaps that matter most, ranked by how soon a beta user would notice
 
 1. **Nothing reaches you on the phone.** When someone you follow goes live, a reminder fires, someone replies to you or a friend messages you, the app says nothing. It doesn't buzz the phone, and if you're in the app it shows no pop-up either. Only the number on the bell changes. The site shows a pop-up while you're looking and a Chrome alert when you're not. Pop-ups in the app need no Apple account. Alerts on a locked phone need the paid Apple Developer account and a way for the server to send them.
@@ -69,7 +108,8 @@ These aren't site features, but no beta user sees the app until they're done:
 | Side column on wide screens (Live now, Who to follow, Queue, Upcoming) | Yes | No | Desktop layout; not needed on a phone |
 | Explore (search, field, status and language filters) | Yes | Yes | Only reachable from Home's "Popular rooms" |
 | Trending | 30 rooms, ranked by viewers and views | **Partly** | 12 rooms sorted only by status; three topic chips missing (see the ranked list) |
-| News: major stories, more headlines, Read at, Start a discussion, Queue a conversation | Yes | Yes | The app shows "In line" but has no button to leave the queue |
+| News: major stories, more headlines, Read at, Start a discussion, Queue a conversation | Yes | Yes | — |
+| News: the questions drafted from each story, how many are in line, rooms already on it | Yes | Yes | Added 14 December. The for/against split the site shows on hover isn't shown |
 | News: Today's Motion (Agree / Disagree, rooms on it) | Yes | No | — |
 | News: suggested motions | Yes | No | — |
 | Create menu (Create a Discussion, Write a post, New community) | Yes | Yes | — |
@@ -142,7 +182,7 @@ These aren't site features, but no beta user sees the app until they're done:
 | Camera layouts: gallery, several speakers, pin someone | Yes | Yes | — |
 | Small faces for people without a camera | Yes | No | Everyone gets a full tile in the app |
 | One-on-one match from the queue | Amphitheatre behind the two | Partly | The app shows only the two pictures |
-| Raise hand, queue for the mic, step down | Yes | Yes | — |
+| Raise hand, the line for the mic or a panel, step down | Yes | Yes | The line / panel choice added 14 December |
 | Matchmaking queue with a side and an opponent | Yes | Yes | — |
 | Mic and camera on and off, switch camera | Yes | Yes | The app also flips front and back |
 | Choose the microphone, "Test speaker" sound | Yes | Partly | The app picks speaker or earpiece and AirPods instead |
@@ -150,11 +190,11 @@ These aren't site features, but no beta user sees the app until they're done:
 | Share your screen | Yes | **No** | Watching someone else's share works |
 | Host controls: requests, audience, stage, invite up, make speaker, co-host, mute, mute all, send to audience, remove, lock, end | Yes | Yes | — |
 | Host: change the room picture mid-room | Yes | Yes | — |
-| Host: start and stop the broadcast for big audiences | Yes | Yes | — |
+| Broadcast for big audiences | Starts by itself | Starts by itself | Since 14 December neither has a button; the owner sees a line while it's on |
 | Host: recording check every 20 seconds | Yes | **No** | See the ranked list, item 5 |
-| "About this room" | Rich text, can stay on screen | Partly | Plain text sheet |
+| "About this room" | Rich text, can stay on screen | Partly | Plain text. Since 14 December it sits at the top of Chat as a card that can be hidden |
 | Room chat (rules first, live) | Yes | Yes | Links can be tapped in the app, not on the site |
-| Emoji reactions | Yes | Yes | — |
+| Emoji reactions | Yes | Yes | Since 14 December the tray stays open and a held emoji repeats, as on the site |
 | "N in audience" | Yes | Yes | — |
 | Invite to the stage (they say yes or no) | Yes | Yes | — |
 | Invite a friend into the room | From anyone's menu | Partly | Only from people on stage or in the strip, not from chat names |
@@ -193,7 +233,7 @@ These aren't site features, but no beta user sees the app until they're done:
 | Make a clip | Drag the ends on a strip, loops while you choose | Partly | Ends move 5 seconds at a time or "Here" |
 | Clip page | Plays just the clip, Download, Post to community, More clips | Partly | The seek bar covers the whole recording; no Download |
 | Download a clip as a video | Yes | No | — |
-| "For TikTok" upright clip | No (removed 16 Nov) | **Broken** | The button always fails (ranked item 3) |
+| A clip as a vertical video | Yes (since 14 December) | Yes | Added 14 December: "Vertical video", then "Download vertical video", which opens it in the browser to save. The old "For TikTok" button was removed on 7 December |
 | List of clips (Most watched / Yours) | No | App only | — |
 | Clips from this discussion, on the replay | No | App only | Can miss this room's less-watched clips: it only looks among the 24 most-watched clips overall |
 
