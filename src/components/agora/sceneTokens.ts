@@ -67,6 +67,13 @@ export const STONE = {
   /** Outer step ring beneath the tablet's edge. */
   stepRadius: 7.55,
   stepRise: 0.085,
+  /** How far out the slabs reach, as a share of the tablet's radius;
+      past it is the dark edge band. (The texture bake's 0.985.) */
+  slabShare: 0.985,
+  /** The ring inlaid around the mic spot, as a share of the tablet's
+      radius: the first joint ring of the slab layout, so the inlay sits
+      where a joint already runs. The worn path ends at it. */
+  micRing: 0.13,
   /** Marble palette, HSL-ish anchors used by the texture bake. */
   sideColor: 0x6a6355,
   stepColor: 0x847c6c,

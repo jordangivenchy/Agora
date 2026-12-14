@@ -17,9 +17,11 @@ import * as THREE from "three";
 import {
   MIC_POS,
   PORTAL_Z,
-  VISIBLE_SLOTS,
   renderedCount,
   slotPosition,
+  PATH_HALF_WIDTH,
+  SLOT_MARK_R,
+  slotMarks,
 } from "./queueLayout";
 import { GROUND, LANTERN_ANGLES, SCREEN, SKY, STAGE_LIGHT, STARS, STONE } from "./sceneTokens";
 import { softwareWebGL } from "@/lib/stageQuality";
@@ -439,6 +441,145 @@ function buildSideStairs(scene: THREE.Scene) {
   }
 }
 
+/* The way to the mic on the marble's three maps (colour, relief,
+   polish). `c` is the canvas's centre, which is the mic spot; the
+   tablet's rim is `c` pixels out, and "up" on the canvas is the aisle
+   (the cap is laid so its top edge faces the seats). `R` is where the
+   slabs end, just inside the rim.
+
+   Its own random walk, so nothing else that draws from the marble's
+   sequence (the slabs, and the tufts and rocks placed after them) moves. */
+function drawMicWay(ctx: CanvasRenderingContext2D, c: number, R: number, map: "albedo" | "bump" | "rough") {
+  const unit = c / STONE.radius; // pixels to a world unit
+  const k = c / 1024; // the maps are drawn at two sizes; strokes scale with them
+  const half = PATH_HALF_WIDTH * unit;
+  const ring = STONE.micRing * R;
+  const wear = mulberry32(hashString("agora-mic-way"));
+  const marks = slotMarks(STONE.radius * STONE.slabShare).filter((m) => m.onTablet);
+  /* The bronze band's width on a 2048 map: about a quarter of a world
+     unit, which is what it takes to still read as a ring from the back
+     rows. */
+  const RING_BAND = 34;
+  /* And of a slot mark's ring. */
+  const MARK_BAND = 14;
+  /* The path's band, soft at both sides: `mid` at the centre line,
+     nothing at the edges. From the ring out to the rim. */
+  const band = (mid: string, clear: string, spread = 1.3) => {
+    const g = ctx.createLinearGradient(c - half * spread, 0, c + half * spread, 0);
+    g.addColorStop(0, clear);
+    g.addColorStop(0.3, mid);
+    g.addColorStop(0.7, mid);
+    g.addColorStop(1, clear);
+    ctx.fillStyle = g;
+    ctx.fillRect(c - half * spread, 0, half * spread * 2, c - ring);
+  };
+  const circle = (y: number, r: number) => {
+    ctx.beginPath();
+    ctx.arc(c, y, r, 0, Math.PI * 2);
+  };
+  ctx.save();
+
+  if (map === "albedo") {
+    /* Worn stone is a shade darker and warmer than the floor beside it:
+       feet polish it and carry dust into it. A soft band first, then
+       footfalls of uneven weight, so its edge wanders the way a real
+       desire line does and never reads as a painted strip. Kept light:
+       at twice this weight it read as a scorch mark under the lamps. */
+    ctx.globalCompositeOperation = "multiply";
+    band("rgb(228, 218, 201)", "rgb(255, 255, 255)");
+    for (let y = c - ring; y > 0; y -= 22 * k) {
+      const x = c + (wear() - 0.5) * half * 1.5;
+      const r = (46 + wear() * 52) * k;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      /* Each one barely there: three or four overlap at any point. */
+      const shade = 238 + Math.floor(wear() * 12);
+      g.addColorStop(0, `rgb(${shade}, ${shade - 3}, ${shade - 9})`);
+      g.addColorStop(1, "rgb(255, 255, 255)");
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    /* A place to stand at each spot in line: a small bronze ring let
+       into the path, the mic ring's own metal at a quarter of its size,
+       so the marks and the ring read as one piece of work. */
+    ctx.globalCompositeOperation = "source-over";
+    for (const m of marks) {
+      const y = c - m.fromMic * unit;
+      const r = SLOT_MARK_R * unit - MARK_BAND * k * 0.5;
+      circle(y, r);
+      ctx.lineWidth = MARK_BAND * k;
+      ctx.strokeStyle = "rgb(70, 54, 33)";
+      ctx.stroke();
+      circle(y, r - (MARK_BAND / 2 - 3) * k);
+      ctx.lineWidth = 2 * k;
+      ctx.strokeStyle = "rgba(255, 224, 168, 0.42)";
+      ctx.stroke();
+    }
+    /* A few long scuffs, paler, running the way people walk. */
+    for (let n = 0; n < 26; n++) {
+      const x = c + (wear() - 0.5) * half * 1.6;
+      const y0 = wear() * (c - ring - 140 * k);
+      ctx.beginPath();
+      ctx.moveTo(x, y0);
+      ctx.bezierCurveTo(
+        x + (wear() - 0.5) * 16 * k, y0 + 40 * k,
+        x + (wear() - 0.5) * 16 * k, y0 + 90 * k,
+        x + (wear() - 0.5) * 22 * k, y0 + (110 + wear() * 60) * k
+      );
+      ctx.lineWidth = (1 + wear() * 1.6) * k;
+      ctx.strokeStyle = `rgba(244, 238, 226, ${0.05 + wear() * 0.06})`;
+      ctx.stroke();
+    }
+    /* The mic spot: a band of dark bronze let into the floor where the
+       innermost joint ran, with a line of light on its inner lip. The
+       path stops at it; the spot inside stays clean marble. */
+    circle(c, ring);
+    ctx.lineWidth = RING_BAND * k;
+    ctx.strokeStyle = "rgb(70, 54, 33)";
+    ctx.stroke();
+    for (const edge of [-RING_BAND / 2, RING_BAND / 2]) {
+      circle(c, ring + edge * k);
+      ctx.lineWidth = 3 * k;
+      ctx.strokeStyle = "rgba(24, 19, 12, 0.85)";
+      ctx.stroke();
+    }
+    circle(c, ring - (RING_BAND / 2 - 6) * k);
+    ctx.lineWidth = 2.4 * k;
+    ctx.strokeStyle = "rgba(255, 224, 168, 0.5)";
+    ctx.stroke();
+  } else if (map === "bump") {
+    /* Worn a little hollow; the marks and the ring sit in fine grooves. */
+    band("rgba(0, 0, 0, 0.07)", "rgba(0, 0, 0, 0)");
+    for (const m of marks) {
+      circle(c - m.fromMic * unit, SLOT_MARK_R * unit - MARK_BAND * k * 0.5);
+      ctx.lineWidth = MARK_BAND * k;
+      ctx.strokeStyle = "#3a3a3a";
+      ctx.stroke();
+    }
+    for (const edge of [-RING_BAND / 2, RING_BAND / 2]) {
+      circle(c, ring + edge * k);
+      ctx.lineWidth = 2.6 * k;
+      ctx.strokeStyle = "#2a2a2a";
+      ctx.stroke();
+    }
+  } else {
+    /* Polished by feet: smoother than the floor beside it, so the
+       lanterns lay a longer sheen down the path. The bronze is smoother
+       still. */
+    band("rgba(52, 52, 52, 0.42)", "rgba(52, 52, 52, 0)");
+    circle(c, ring);
+    ctx.lineWidth = RING_BAND * k;
+    ctx.strokeStyle = "#565656";
+    ctx.stroke();
+    for (const m of marks) {
+      circle(c - m.fromMic * unit, SLOT_MARK_R * unit - MARK_BAND * k * 0.5);
+      ctx.lineWidth = MARK_BAND * k;
+      ctx.strokeStyle = "#565656";
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 /* Marble Agora: the discussion floor as one flat tablet of pale marble.
 
    The photoreal weight is carried by two textures baked here at build
@@ -605,6 +746,13 @@ function buildClassicStone(scene: THREE.Scene): THREE.PointLight[] {
       ctx.fillRect(c + r * Math.cos(a), c + r * Math.sin(a), 2, 2);
     }
 
+    // ── The way to the mic, worn into the marble (queueLayout has the
+    //    plan): a path up the aisle side of the tablet, a round mark at
+    //    each place in line, and a ring inlaid around the mic spot where
+    //    it ends. Drawn before the light, so the light falls on it like
+    //    on the rest of the floor.
+    drawMicWay(ctx, c, R, "albedo");
+
     // ── The baked light. Vignette first (multiply), then the warm
     //    center bloom (screen), then a whisper of edge light at the rim.
     ctx.globalCompositeOperation = "multiply";
@@ -658,6 +806,7 @@ function buildClassicStone(scene: THREE.Scene): THREE.PointLight[] {
       ctx.fillStyle = rng() > 0.5 ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.05)";
       ctx.fillRect(c + r * Math.cos(a), c + r * Math.sin(a), 2, 2);
     }
+    drawMicWay(ctx, c, R, "bump");
   }
 
   /* Roughness: slabs polished-ish (mid-dark), joints rough (bright), a
@@ -680,6 +829,7 @@ function buildClassicStone(scene: THREE.Scene): THREE.PointLight[] {
       ctx.strokeStyle = "#dadada"; // joints scatter light
       ctx.stroke();
     }
+    drawMicWay(ctx, c, R, "rough");
   }
 
   const albedoTex = new THREE.CanvasTexture(albedo);
@@ -1291,37 +1441,115 @@ function buildStageGlow(scene: THREE.Scene): THREE.PointLight[] {
 }
 
 /* ── Speaker queue architecture ─────────────────────────────────────
-   Slot plates down the center aisle and the tunnel portal at the
-   orchestra rim. Static geometry — the queue members themselves live in
-   a separate group the queue effect owns. (The mic totem that stood at
-   the medallion was removed by request: the clean marble center is the
-   stage, and the mic holder standing there is the marker.) */
+   The path's ground stretch and the tunnel portal at the orchestra rim.
+   Static geometry — the queue members themselves live in a separate
+   group the queue effect owns. (The mic totem that stood at the
+   medallion was removed by request: the clean marble center is the
+   stage, and the ring inlaid around the mic spot is its marker.) */
 function buildQueuePath(scene: THREE.Scene) {
-  /* Slot plates: small worn discs marking the visible line — proud enough
-     of the path band to read as deliberate markers, not z-fighting slivers. */
-  const plateMat = new THREE.MeshStandardMaterial({ color: 0x6b6156, flatShading: true });
-  for (let i = 0; i < VISIBLE_SLOTS; i++) {
-    const s = slotPosition(i);
-    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.55, 0.1, 14), plateMat);
-    plate.position.set(s.x, 0.05, s.z);
-    plate.receiveShadow = true;
-    scene.add(plate);
-  }
+  /* The path is one line from the portal to the mic. On the marble it is
+     part of the marble (drawMicWay, in the tablet's own maps). Here is
+     the rest of it: the stretch from the portal across the ground to the
+     tablet's step, drawn on a flat sheet with soft edges, in the same
+     worn stone. Nothing stands up from the floor any more: the slot
+     plates, the box strip (most of which ran hidden under the tablet)
+     and the stone step left over from the old raised medallion are gone. */
+  const tabletEdge = MIC_POS.z - STONE.radius; // where the marble starts
+  const stepEdge = MIC_POS.z - STONE.stepRadius; // where its step ring starts
+  const outer = PORTAL_Z - 0.3; // a little way into the portal
+  const inner = tabletEdge + 0.05; // tucked under the marble's lip
+  const length = inner - outer;
+  const width = PATH_HALF_WIDTH * 2 * 1.3;
 
-  /* Stone path: one band from the portal all the way to the medallion,
-     ending tucked inside the base disc (the pavers part around the
-     corridor in buildPlaza, so nothing clips). A low stone step carries
-     the last stretch up onto the medallion — from there the medallion's
-     own discs stair up to the mic. */
-  const pathMat = new THREE.MeshStandardMaterial({ color: 0x5d564b, flatShading: true });
-  const strip = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.05, 6.9), pathMat);
-  strip.position.set(0, 0.025, -8.0);
-  strip.receiveShadow = true;
-  scene.add(strip);
-  const step = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.24, 0.5), pathMat);
-  step.position.set(0, 0.12, -4.8); // rises flush with the base disc top
-  step.receiveShadow = true;
-  scene.add(step);
+  const W = 256;
+  const H = 1024;
+  const cnv = document.createElement("canvas");
+  cnv.width = W;
+  cnv.height = H;
+  const ctx = cnv.getContext("2d")!;
+  const wear = mulberry32(hashString("agora-mic-way-ground"));
+  const perUnit = H / length; // canvas top is the portal end
+  /* Flagstones the width of the path, with dark joints between them. */
+  ctx.fillStyle = "hsl(40, 9%, 37%)";
+  ctx.fillRect(0, 0, W, H);
+  let y = 0;
+  while (y < H) {
+    const h = (0.75 + wear() * 0.5) * perUnit;
+    const tone = 34 + wear() * 7;
+    const g = ctx.createLinearGradient(0, y, W, y + h);
+    g.addColorStop(0, `hsl(41, 10%, ${tone + 2}%)`);
+    g.addColorStop(1, `hsl(39, 8%, ${tone - 2}%)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, y, W, h);
+    ctx.fillStyle = "rgba(26, 23, 18, 0.85)";
+    ctx.fillRect(0, y + h - 3, W, 3);
+    y += h;
+  }
+  for (let n = 0; n < 900; n++) {
+    ctx.fillStyle = wear() > 0.5 ? "rgba(250, 246, 236, 0.035)" : "rgba(40, 36, 28, 0.05)";
+    ctx.fillRect(wear() * W, wear() * H, 2, 2);
+  }
+  /* The marks of the places in line that are off the marble. */
+  for (const m of slotMarks(STONE.radius * STONE.slabShare)) {
+    if (m.onTablet) continue;
+    const z = MIC_POS.z - m.fromMic;
+    if (z < outer || z > stepEdge) continue;
+    const my = (z - outer) * perUnit;
+    const r = (SLOT_MARK_R / width) * W;
+    ctx.beginPath();
+    ctx.ellipse(W / 2, my, r, SLOT_MARK_R * perUnit, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "hsl(40, 9%, 31%)";
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(22, 19, 14, 0.8)";
+    ctx.stroke();
+  }
+  /* Soft sides: the stone thins out into the ground instead of ending
+     on a ruled line. */
+  ctx.globalCompositeOperation = "destination-in";
+  const sides = ctx.createLinearGradient(0, 0, W, 0);
+  sides.addColorStop(0, "rgba(0, 0, 0, 0)");
+  sides.addColorStop(0.2, "rgba(0, 0, 0, 1)");
+  sides.addColorStop(0.8, "rgba(0, 0, 0, 1)");
+  sides.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = sides;
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = "source-over";
+
+  const tex = new THREE.CanvasTexture(cnv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  /* Laid well clear of the ground (which is at −0.05) and drawn after
+     it without writing depth, so at the audience camera's shallow angle
+     there is nothing for it to flicker against. */
+  const sheet = (map: THREE.Texture) =>
+    new THREE.MeshStandardMaterial({
+      map,
+      roughness: 1,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(width, length), sheet(tex));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(0, 0.03, (outer + inner) / 2);
+  ground.receiveShadow = true;
+  ground.renderOrder = 1;
+  scene.add(ground);
+  /* The same stone carried across the tablet's low step ring, so the
+     path does not break where it climbs onto the marble. */
+  const lipTex = tex.clone();
+  lipTex.repeat.set(1, (tabletEdge - stepEdge) / length);
+  lipTex.offset.set(0, 0);
+  lipTex.needsUpdate = true;
+  const lip = new THREE.Mesh(new THREE.PlaneGeometry(width, tabletEdge - stepEdge), sheet(lipTex));
+  lip.rotation.x = -Math.PI / 2;
+  lip.position.set(0, STONE.stepRise + 0.012, (tabletEdge + stepEdge) / 2);
+  lip.receiveShadow = true;
+  lip.renderOrder = 2;
+  scene.add(lip);
 
   /* Tunnel portal at the orchestra rim: an arch in the first terrace face
      with a dark throat behind it — the line visibly continues inside.

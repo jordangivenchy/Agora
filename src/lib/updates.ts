@@ -41,6 +41,13 @@ export const UPDATES: Update[] = [
     text: "Hosts choose how people come up to speak in their room: a line that reaches the mic one at a time, or a panel the host brings people onto. The room shows only the controls for the one in use.",
   },
   {
+    id: "path-to-the-mic",
+    state: "shipped",
+    date: "2026-12-13",
+    title: "A path that leads to the mic",
+    text: "The way from the tunnel to the mic is now one worn path across the marble, with a mark for each place in line and a bronze ring around the spot where the speaker stands. The stray stone block in the middle of the floor is gone.",
+  },
+  {
     id: "on-stage-in-a-second",
     state: "shipped",
     date: "2026-12-13",
