@@ -14,6 +14,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from "react";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   MIC_POS,
   PORTAL_Z,
@@ -339,6 +340,9 @@ function sectorShape(r0: number, r1: number, a0: number, a1: number): THREE.Shap
 function buildTerraces(scene: THREE.Scene) {
   const stoneA = new THREE.MeshStandardMaterial({ color: 0x6b6156, flatShading: true });
   const stoneB = new THREE.MeshStandardMaterial({ color: 0x5e554b, flatShading: true });
+  /* One mesh for each of the two stones, not one for every stretch of
+     every row: twenty-two draws become two. */
+  const laid: [THREE.BufferGeometry[], THREE.BufferGeometry[]] = [[], []];
   for (let i = 0; i < ROWS; i++) {
     const r0 = INNER_R + i * ROW_STEP;
     const height = BASE_H + i * STEP_H;
@@ -357,11 +361,17 @@ function buildTerraces(scene: THREE.Scene) {
         bevelEnabled: false,
       });
       geo.rotateX(-Math.PI / 2);
-      const mesh = new THREE.Mesh(geo, i % 2 === 0 ? stoneA : stoneB);
-      mesh.receiveShadow = true;
-      scene.add(mesh);
+      laid[i % 2].push(geo);
     }
   }
+  laid.forEach((pieces, k) => {
+    const geo = mergeGeometries(pieces);
+    pieces.forEach((g) => g.dispose());
+    if (!geo) return;
+    const mesh = new THREE.Mesh(geo, k === 0 ? stoneA : stoneB);
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  });
   // Outer boundary wall
   const wallGeo = new THREE.ExtrudeGeometry(
     sectorShape(OUTER_R, OUTER_R + 0.9, (EDGE - 3) * DEG, (183 - EDGE) * DEG),
@@ -395,6 +405,12 @@ function buildSideStairs(scene: THREE.Scene) {
      into a crack of night. Every overlap hides inside taller stone or
      lies flush with stone of the same colour. */
   const TUCK = 0.03;
+  /* Both flights are drawn as two stones' worth of mesh, not one mesh a
+     piece (there are thirty-two pieces): from the audience's side of the
+     floor the near ends of both flights are in the picture, and each
+     piece was a draw of its own. */
+  const laidA: THREE.BufferGeometry[] = [];
+  const laidB: THREE.BufferGeometry[] = [];
   for (const side of [1, -1]) {
     /* A flight is laid along its edge line — the radial the terraces end
        on — so it runs straight: one direction for every step, its inner
@@ -408,10 +424,8 @@ function buildSideStairs(scene: THREE.Scene) {
     const lay = (profile: THREE.Shape, v0: number, v1: number, stone: THREE.Material) => {
       const geo = new THREE.ExtrudeGeometry(profile, { depth: v1 - v0, bevelEnabled: false });
       geo.translate(0, 0, side === 1 ? v0 : -v1);
-      const mesh = new THREE.Mesh(geo, stone);
-      mesh.rotation.y = edge; // local x runs up the edge line, out from the orchestra
-      mesh.receiveShadow = true;
-      scene.add(mesh);
+      geo.rotateY(edge); // local x runs up the edge line, out from the orchestra
+      (stone === stoneA ? laidA : laidB).push(geo);
     };
     for (let row = 0; row < ROWS; row++) {
       const u0 = INNER_R + row * ROW_STEP;
@@ -438,6 +452,14 @@ function buildSideStairs(scene: THREE.Scene) {
       stair.closePath();
       lay(stair, GAP, GAP + WIDTH, stone);
     }
+  }
+  for (const [laid, stone] of [[laidA, stoneA], [laidB, stoneB]] as const) {
+    const geo = mergeGeometries(laid);
+    laid.forEach((g) => g.dispose());
+    if (!geo) continue;
+    const mesh = new THREE.Mesh(geo, stone);
+    mesh.receiveShadow = true;
+    scene.add(mesh);
   }
 }
 
@@ -1322,7 +1344,10 @@ function buildCountLabel(scene: THREE.Object3D, extra: number) {
   const tex = new THREE.CanvasTexture(cnv);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-  sprite.position.set(0, BASE_H + ROWS * STEP_H + 3.4, -(OUTER_R + 0.5));
+  /* Just over the back wall. The audience's vantage looks across the
+     bowl now, and anything much higher than the wall is off the top of
+     its picture. */
+  sprite.position.set(0, BASE_H + ROWS * STEP_H + 1.4, -(OUTER_R + 0.5));
   sprite.scale.set(13, 2.6, 1);
   sprite.renderOrder = 5;
   scene.add(sprite);
@@ -1723,6 +1748,78 @@ function buildSky(scene: THREE.Scene): THREE.PointsMaterial[] {
   return mats;
 }
 
+/* Where the camera stands for each view, and what it looks at.
+
+   audience: from across the floor at about the height of the top rows,
+   looking some 30° down, so the people in the seats are figures seen
+   from the front and not the tops of heads from the sky. Two things pull
+   against each other here. Nearer makes everyone larger, and puts the
+   ends of the rows off the sides of the picture: from here everyone is
+   in it up to 86 seated. Past that the last seats at each end of the
+   fourth row, and of each row behind it, are just off the sides (a row
+   fills from its middle, so they fill last): 19 in 20 are in the
+   picture at 120, and 4 in 5 of a full bowl. What the others send rises
+   from the foot of the picture (CrowdVoices), as it does for a seat
+   behind the chat. The first hundred people are each drawn between
+   one and three quarter times and three times as tall as they were
+   from overhead. Looking higher
+   drops the marble toward the foot and brings in more sky: this leaves
+   a sliver of sky over the top row, and the mic spot about three
+   quarters of the way down, clear of the buttons.
+
+   speaker: near floor level, gazing up. Two numbers tune this framing
+   and they pull against each other:
+   - pos y is the eye height. Lower = more floor-level, and it raises
+     how much marble survives at the frame's foot.
+   - look y is the pitch. Higher = the horizon (and its faint blue
+     earth-curve band) drops toward the control row, and the starfield
+     takes the frame — but past ~13 the marble leaves the bottom of the
+     frame entirely (measured: at pos y 4.2, look y 16.5 put the band at
+     the buttons and lost the floor).
+   Current values put the band roughly midway between the video boxes
+   and the view toggle with a marble sliver at the foot.
+
+   close: the audience's vantage brought down to the front rows
+   (`closeUp`): lower and a little nearer, so the few people in them are
+   figures and not specks. No nearer than this: the first two rows end
+   beside the stage, and from closer their last seats leave the sides of
+   the picture. The stage stays whole, with the mic spot in it. */
+type Vantage = { pos: readonly [number, number, number]; look: readonly [number, number, number] };
+export const VANTAGE: { audience: Vantage; speaker: Vantage; close: Vantage } = {
+  audience: { pos: [0, 16, 17], look: [0, 0.9, -9] },
+  speaker: { pos: [0, 3.9, -20.5], look: [0, 9.3, 10] },
+  close: { pos: [0, 11, 16], look: [0, 0.8, -8] },
+};
+
+/* The lens's vertical angle, in degrees, for a frame this wide to its
+   height. A fixed 42° lens crops the stage focus as soon as the frame
+   narrows, so the lens is solved rather than guessed: work out the
+   horizontal angle the focus region subtends, convert it to the
+   vertical angle that guarantees it at this shape, and never go below
+   the 42° the wide layout is composed for. The environment yields as
+   the frame narrows (brief §13).
+
+   15.18 is the width the old holo panels occupied (13.68 + margin).
+   The panels are gone — video lives in the DOM stage now — but the
+   speaker vantage was composed around that region and the DOM boxes
+   overlay exactly it, so the framing target survives the panels. */
+const STAGE_FOCUS_W = 15.18;
+export function lensFor(mainAspect: number): number {
+  const panelHalfWidth = SCREEN.spreadX + STAGE_FOCUS_W / 2;
+  const fitDistance = SCREEN.z - VANTAGE.speaker.pos[2];
+  /* Side breathing room is a luxury of wide frames. On a tall phone,
+     asking for 16% margin drove the required lens past 90° and the
+     panels cropped anyway — so the margin tightens as the frame
+     narrows, spending the angle on the participants instead. */
+  const margin = mainAspect < 1.1 ? 1.04 : 1.16;
+  const neededHFov = 2 * Math.atan((panelHalfWidth * margin) / fitDistance);
+  const neededVFov = 2 * Math.atan(Math.tan(neededHFov / 2) / mainAspect);
+  /* The ceiling exists to stop the perspective going fish-eye; it has
+     to clear the ~86° a portrait phone genuinely needs, or the fit it
+     is protecting silently fails. */
+  return Math.min(96, Math.max(42, THREE.MathUtils.radToDeg(neededVFov)));
+}
+
 export default function AgoraScene3D({
   roomId,
   audience,
@@ -1941,25 +2038,12 @@ export default function AgoraScene3D({
     const anchorC = new THREE.Vector3();
     const anchorE = new THREE.Vector3();
     const anchorG = new THREE.Vector3();
+    const at = (v: readonly [number, number, number]) => new THREE.Vector3(v[0], v[1], v[2]);
     const CAMS: Record<AgoraView, { pos: THREE.Vector3; look: THREE.Vector3 }> = {
-      audience: { pos: new THREE.Vector3(0, 40, 18.5), look: new THREE.Vector3(0, 1, -7) },
-      /* Near floor level, gazing up. Two numbers tune this framing and
-         they pull against each other:
-         - pos.y is the eye height. Lower = more floor-level, and it
-           raises how much marble survives at the frame's foot.
-         - look.y is the pitch. Higher = the horizon (and its faint blue
-           earth-curve band) drops toward the control row, and the
-           starfield takes the frame — but past ~13 the marble leaves
-           the bottom of the frame entirely (measured: at pos.y 4.2,
-           look.y 16.5 put the band at the buttons and lost the floor).
-         Current values put the band roughly midway between the video
-         boxes and the view toggle with a marble sliver at the foot. */
-      speaker: { pos: new THREE.Vector3(0, 3.9, -20.5), look: new THREE.Vector3(0, 9.3, 10) },
+      audience: { pos: at(VANTAGE.audience.pos), look: at(VANTAGE.audience.look) },
+      speaker: { pos: at(VANTAGE.speaker.pos), look: at(VANTAGE.speaker.look) },
     };
-    /* The audience's vantage brought down to the front rows (`closeUp`):
-       lower and nearer, so the few people in them are figures and not
-       specks, with the far half of the stage still in the picture. */
-    const CLOSE = { pos: new THREE.Vector3(0, 14, 12), look: new THREE.Vector3(0, 1.5, -9) };
+    const CLOSE = { pos: at(VANTAGE.close.pos), look: at(VANTAGE.close.look) };
     const aimed = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
     /* Where the camera is headed: the view's vantage, or for the
        audience's a place between it and the close one. */
@@ -2021,20 +2105,7 @@ export default function AgoraScene3D({
     crowdRef.current = crowd;
 
     /* ── Resize ── */
-    /* A fixed 42° lens crops the stage focus as soon as the frame
-       narrows, so the lens is solved rather than guessed: work out the
-       horizontal angle the focus region subtends, convert it to the
-       vertical FOV that guarantees it at this aspect, and never go below
-       the 42° the wide layout is composed for. The environment yields as
-       the frame narrows (brief §13).
-
-       15.18 is the width the old holo panels occupied (13.68 + margin).
-       The panels are gone — video lives in the DOM stage now — but the
-       speaker vantage was composed around that region and the DOM boxes
-       overlay exactly it, so the framing target survives the panels. */
-    const STAGE_FOCUS_W = 15.18;
-    const panelHalfWidth = SCREEN.spreadX + STAGE_FOCUS_W / 2;
-    const fitDistance = SCREEN.z - CAMS.speaker.pos.z;
+    /* The lens is solved for the frame, not fixed: see lensFor. */
     /* The canvas now spans the whole viewport, including behind the chat
        rail, so the amphitheatre shows through the rail's glass instead of
        the rail being a dark box cut out of the scene.
@@ -2078,17 +2149,7 @@ export default function AgoraScene3D({
          panels have to fit the part of the screen the viewer is actually
          watching, not the part hidden behind chat. */
       const mainAspect = mainW / h;
-      /* Side breathing room is a luxury of wide frames. On a tall phone,
-         asking for 16% margin drove the required lens past 90° and the
-         panels cropped anyway — so the margin tightens as the frame
-         narrows, spending the angle on the participants instead. */
-      const margin = mainAspect < 1.1 ? 1.04 : 1.16;
-      const neededHFov = 2 * Math.atan((panelHalfWidth * margin) / fitDistance);
-      const neededVFov = 2 * Math.atan(Math.tan(neededHFov / 2) / mainAspect);
-      /* The ceiling exists to stop the perspective going fish-eye; it has
-         to clear the ~86° a portrait phone genuinely needs, or the fit it
-         is protecting silently fails. */
-      camera.fov = Math.min(96, Math.max(42, THREE.MathUtils.radToDeg(neededVFov)));
+      camera.fov = lensFor(mainAspect);
 
       /* railW is 0 when the layout stacks (the rail moves below the
          stage), which makes this the identity transform. */

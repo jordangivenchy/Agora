@@ -41,6 +41,13 @@ export const UPDATES: Update[] = [
     text: "Hosts choose how people come up to speak in their room: a line that reaches the mic one at a time, or a panel the host brings people onto. The room shows only the controls for the one in use.",
   },
   {
+    id: "room-from-across-the-floor",
+    state: "shipped",
+    date: "2026-12-13",
+    title: "The room, seen from across the floor",
+    text: "The audience view now looks across the amphitheater from about the height of the top rows, not straight down from the sky, so the people in the seats look like people and stand two to three times as tall. The view of the audience inside a recording comes down the same way.",
+  },
+  {
     id: "big-rooms-broadcast-themselves",
     state: "shipped",
     date: "2026-12-13",
