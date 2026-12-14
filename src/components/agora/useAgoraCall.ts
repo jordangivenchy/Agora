@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { logRoomEvent, noteRoomAction } from "@/lib/roomDiag";
+import { syncStagePermissions } from "@/lib/stagePermissions";
 import { micCapture, readOriginalMic, useOriginalMic } from "@/lib/micSound";
 import {
   ConnectionState,
@@ -119,7 +120,9 @@ interface Options {
   /** Signed-in user id, or null — guests get a throwaway identity. */
   userId: string | null;
   username: string;
-  /** True for host / cohost / speaker: request a publishing token. */
+  /** True for host / cohost / speaker: on the stage, by their seat. May
+      change during a call; the call's own permission then follows it in
+      place (no leaving and rejoining). */
   canPublish: boolean;
   /** Viewer is in the close-up speaker view — pull full-res video.
       In the distant audience view the medium layer is indistinguishable. */
@@ -166,6 +169,8 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
      that outlasted LiveKit's own reconnect window). The visibility
      handler below reconnects on return; the page re-takes its seat. */
   const droppedRef = useRef(false);
+  /* A connection is being made right now (token asked for, not yet up). */
+  const connectingRef = useRef(false);
   const everConnectedRef = useRef(false);
   const retriesRef = useRef(0);
   const [reconnects, setReconnects] = useState(0);
@@ -180,11 +185,12 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
   const hqRef = useRef(highQuality);
   const roomRef = useRef<Room | null>(null);
 
-  /* Switching views retunes already-subscribed video layers. */
+  /* Switching views, or coming on or off the stage, retunes
+     already-subscribed video layers. */
   useEffect(() => {
     const room = roomRef.current;
-    if (!room || canPublish) return;
-    const q = highQuality ? VideoQuality.HIGH : VideoQuality.MEDIUM;
+    if (!room) return;
+    const q = canPublish || highQuality ? VideoQuality.HIGH : VideoQuality.MEDIUM;
     room.remoteParticipants.forEach((p) => {
       p.videoTrackPublications.forEach((pub) => {
         if (pub.isSubscribed) pub.setVideoQuality(q);
@@ -204,12 +210,43 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
   /* Display name only — read through a ref so it settling (Guest → real
      username as data loads) never tears down and rebuilds the call. */
   const usernameRef = useRef(username);
+  /* Whether this person is on the stage, read the same way: being
+     brought up or sent back changes what the call lets them send, in
+     place, and never rebuilds the call. */
+  const canPublishRef = useRef(canPublish);
   /* The connection's own callbacks read these; written after each
      commit, never during render. */
   useLayoutEffect(() => {
     hqRef.current = highQuality;
     usernameRef.current = username;
-  }, [highQuality, username]);
+    canPublishRef.current = canPublish;
+  }, [highQuality, username, canPublish]);
+
+  /* What the call itself allows this connection to send, as the call
+     says it: from the token at first, then whenever the server changes
+     it (api/stage/sync). `canPublish` is what the seat says; the two
+     agree a moment after a seat changes. */
+  const [granted, setGranted] = useState(false);
+  const grantedRef = useRef(false);
+  const grantWaiters = useRef<(() => void)[]>([]);
+  const noteGranted = useCallback((g: boolean) => {
+    grantedRef.current = g;
+    setGranted(g);
+    if (g) grantWaiters.current.splice(0).forEach((done) => done());
+  }, []);
+  /* For a press on the mic or camera in the moment between coming up
+     and the call allowing it: wait for the permission (a second at
+     most, usually) instead of failing with "no publish rights". */
+  const untilGranted = useCallback(
+    () =>
+      grantedRef.current
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            grantWaiters.current.push(resolve);
+            setTimeout(resolve, 4000);
+          }),
+    []
+  );
 
   /* Rebuild the tile list from every live video track in the room.
 
@@ -303,6 +340,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
       publishDefaults: phone ? { simulcast: false, videoCodec: "h264", dtx: false } : { simulcast: true, dtx: false },
     });
     roomRef.current = room;
+    connectingRef.current = true;
     let cancelled = false;
     const audioEls: HTMLMediaElement[] = [];
     const recovering = everConnectedRef.current;
@@ -387,7 +425,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
                small dock tiles — the 360p simulcast layer is all they can
                see. On-stage participants (and the recorder, which runs
                with highQuality) keep full quality. */
-            if (!canPublish && track.kind === Track.Kind.Video) {
+            if (!canPublishRef.current && track.kind === Track.Kind.Video) {
               (publication as RemoteTrackPublication).setVideoQuality(
                 hqRef.current ? VideoQuality.HIGH : VideoQuality.MEDIUM
               );
@@ -423,10 +461,19 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
               /* forwarded garbage — ignore */
             }
           })
+          .on(RoomEvent.ParticipantPermissionsChanged, (_prev, participant) => {
+            /* The server changed what this connection may send: brought
+               up, or sent back to the audience. */
+            if (participant.identity !== room.localParticipant.identity) return;
+            noteGranted(!!room.localParticipant.permissions?.canPublish);
+          })
           .on(RoomEvent.ConnectionStateChanged, (s) => {
             setConnected(s === ConnectionState.Connected);
             if (s === ConnectionState.Connected) {
               notePeople();
+              /* After the library's own reconnect the call may be going
+                 by the token again. */
+              noteGranted(!!room.localParticipant.permissions?.canPublish);
               retriesRef.current = 0;
               if (everConnectedRef.current && recovering) setReconnects((n) => n + 1);
               everConnectedRef.current = true;
@@ -486,11 +533,11 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
             username: usernameRef.current,
             /* The token API grants publish only to "debater"; guests are
                forced subscribe-only server-side regardless. */
-            role: canPublish ? "debater" : "spectator",
+            role: canPublishRef.current ? "debater" : "spectator",
           }),
         });
         if (!res.ok) {
-          logRoomEvent(roomId, "token_fail", `http ${res.status}`, { canPublish });
+          logRoomEvent(roomId, "token_fail", `http ${res.status}`, { canPublish: canPublishRef.current });
           throw new Error(`livekit token ${res.status}`);
         }
         const body = await res.json();
@@ -499,6 +546,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
           /* The room is over the audience ceiling: watch the broadcast
              instead of connecting. The effect's cleanup still runs (the
              Room was never connected — disconnect is a no-op). */
+          connectingRef.current = false;
           setHlsMode({ url: body.url, viewerCount: body.viewerCount });
           return;
         }
@@ -511,36 +559,120 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
           room.disconnect();
           return;
         }
+        connectingRef.current = false;
         setConnected(true);
         notePeople();
-        logRoomEvent(roomId, "connected", null, { canPublish, nonce: connectNonce, recovering });
+        noteGranted(!!room.localParticipant.permissions?.canPublish);
+        logRoomEvent(roomId, "connected", null, { canPublish: canPublishRef.current, nonce: connectNonce, recovering });
         refreshTiles();
 
         watchPlayback();
       } catch (e) {
+        connectingRef.current = false;
         console.warn("agora call connect failed", e);
-        logRoomEvent(roomId, "connect_fail", e instanceof Error ? e.message : String(e), { canPublish, nonce: connectNonce });
+        logRoomEvent(roomId, "connect_fail", e instanceof Error ? e.message : String(e), { canPublish: canPublishRef.current, nonce: connectNonce });
         setMediaError("Couldn't connect to the live call — reload to retry.");
       }
     })();
 
     return () => {
       cancelled = true;
-      if (everConnectedRef.current) logRoomEvent(roomId, "call_teardown", null, { canPublish, nonce: connectNonce });
+      if (everConnectedRef.current) logRoomEvent(roomId, "call_teardown", null, { canPublish: canPublishRef.current, nonce: connectNonce });
       disarm();
       audioEls.forEach((el) => el.remove());
       room.disconnect();
       roomRef.current = null;
+      connectingRef.current = false;
       setConnected(false);
+      noteGranted(false);
       setMicOn(false);
       setCamOn(false);
+      setScreenOn(false);
       setSpeakingIds(new Set());
       setVideoTiles([]);
       setGuests(0);
     };
+    /* `canPublish` is deliberately not here: it is read through its ref.
+       A seat changing used to tear this whole call down and build it
+       again with a new token, which is what made coming up on stage slow
+       and, on a poor connection, fail. The effect below changes the
+       permission in place instead. */
     // `external` is stable for the life of a broadcast page load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, roomId, userId, guestId, canPublish, voices, senderGate, refreshTiles, external?.token, connectNonce]);
+  }, [ready, roomId, userId, guestId, voices, senderGate, refreshTiles, noteGranted, external?.token, connectNonce]);
+
+  /* The seat and the call disagree: this person was just brought up (or
+     took an invite, or reached the front of the line), or was just sent
+     back to the audience. Ask the server to make the call match the seat
+     (api/stage/sync); the call then tells this connection, above, and
+     nothing is torn down.
+
+     Sent back: stop sending at once, here, without waiting to be told.
+
+     If the answer has not come in four seconds (the route is not deployed
+     yet, or LiveKit did not take the change), fall back to what this did
+     before: rejoin with a new token, once. So this is never slower than
+     it was. */
+  const rejoinedFor = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!connected || external || !userId) return;
+    if (canPublish === granted) {
+      rejoinedFor.current = null;
+      return;
+    }
+    const room = roomRef.current;
+    if (!room) return;
+    if (!canPublish) {
+      const mine = [...room.localParticipant.trackPublications.values()];
+      for (const pub of mine) {
+        if (pub.track) room.localParticipant.unpublishTrack(pub.track, true).catch(() => {});
+      }
+    }
+    logRoomEvent(roomId, "stage_sync", canPublish ? "up" : "down");
+    void syncStagePermissions(roomId);
+    const again = setTimeout(() => void syncStagePermissions(roomId), 1200);
+    const rejoin = setTimeout(() => {
+      if (rejoinedFor.current === canPublish) return;
+      rejoinedFor.current = canPublish;
+      logRoomEvent(roomId, "stage_sync_rejoin", canPublish ? "up" : "down");
+      setConnectNonce((n) => n + 1);
+    }, 4000);
+    return () => {
+      clearTimeout(again);
+      clearTimeout(rejoin);
+    };
+  }, [connected, canPublish, granted, external, userId, roomId]);
+
+  /* Off the stage, by the seat or by the call (a host's press reaches
+     the call before this page reads its seat): nothing is being sent,
+     and the buttons say so. Coming back up starts muted, as the first
+     time did. */
+  useEffect(() => {
+    if (canPublish && granted) return;
+    queueMicrotask(() => {
+      setMicOn(false);
+      setCamOn(false);
+      setScreenOn(false);
+    });
+  }, [canPublish, granted]);
+
+  /* Brought up with no call to change a permission in: watching the
+     broadcast (a room over its audience ceiling), or the call is down.
+     Ask for a token now; the server sees the seat and lets this person
+     into the call, able to speak. A connection already on its way is left
+     alone: the effect above puts it right once it is up.
+
+     Once per time it happens. If the server still answers "watch the
+     broadcast", the seat is not what the page thinks, and asking again
+     would only loop. */
+  const inBroadcast = hlsMode !== null;
+  useEffect(() => {
+    if (!canPublish || external) return;
+    const up = roomRef.current?.state === ConnectionState.Connected;
+    if (up || (connectingRef.current && !inBroadcast)) return;
+    logRoomEvent(roomId, inBroadcast ? "stage_from_broadcast" : "stage_from_down");
+    queueMicrotask(() => setConnectNonce((n) => n + 1));
+  }, [canPublish, inBroadcast, external, roomId]);
 
   /* Back on screen (unlocked, foregrounded, restored from the back-forward
      cache): if the call died while we were away, reconnect. */
@@ -618,7 +750,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
      why. */
   useEffect(() => {
     const room = roomRef.current;
-    if (!room || !connected || !canPublish || external) return;
+    if (!room || !connected || !canPublish || !granted || external) return;
     if (room.localParticipant.getTrackPublication(Track.Source.Microphone)) return;
     let cancelled = false;
     (async () => {
@@ -637,7 +769,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     return () => {
       cancelled = true;
     };
-  }, [connected, canPublish, external]);
+  }, [connected, canPublish, granted, external]);
 
   /* Mute and unmute answer at once; the track follows. Its own lock, so
      a camera still starting never holds the mic. */
@@ -651,6 +783,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     setMicOn(next);
     try {
       noteRoomAction(roomId, next ? "mic_on" : "mic_off");
+      if (next) await untilGranted();
       await room.localParticipant.setMicrophoneEnabled(next);
       logRoomEvent(roomId, next ? "mic_on" : "mic_off");
     } catch (e) {
@@ -660,7 +793,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     } finally {
       micBusyRef.current = false;
     }
-  }, [micOn, roomId]);
+  }, [micOn, roomId, untilGranted]);
 
   /* Screen share rides the same publish path as the camera, so it obeys
      the same canPublish grant — a spectator cannot start one. Browsers
@@ -673,6 +806,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     setMediaBusy(true);
     const next = !screenOn;
     try {
+      if (next) await untilGranted();
       await room.localParticipant.setScreenShareEnabled(next, next ? SCREEN_CAPTURE : undefined, next ? SCREEN_PUBLISH : undefined);
       setScreenOn(next);
       setMediaError(null);
@@ -687,7 +821,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     } finally {
       setMediaBusy(false);
     }
-  }, [mediaBusy, screenOn, refreshTiles]);
+  }, [mediaBusy, screenOn, refreshTiles, untilGranted]);
 
   const refreshCameras = useCallback(
     () =>
@@ -784,6 +918,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     try {
       const next = !camOn;
       noteRoomAction(roomId, next ? "camera_on" : "camera_off");
+      if (next) await untilGranted();
       await room.localParticipant.setCameraEnabled(next);
       setCamOn(next);
       logRoomEvent(roomId, next ? "camera_on" : "camera_off");
@@ -796,7 +931,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
     } finally {
       setMediaBusy(false);
     }
-  }, [camOn, mediaBusy, refreshTiles, refreshCameras]);
+  }, [camOn, mediaBusy, refreshTiles, refreshCameras, roomId, untilGranted]);
 
   /* A tap on an emoji: on your own screen at once, every one. To the
      room in packets: the first tap after a pause goes straight out, and
@@ -889,6 +1024,7 @@ export function useAgoraCall({ roomId, userId, username, canPublish, ready, high
         state: room.state,
         me: room.localParticipant?.identity,
         canPublish,
+        granted,
         canPlayAudio: room.canPlaybackAudio,
         localTracks: [...room.localParticipant.trackPublications.values()].map(
           (p) => `${p.kind}:${p.isMuted ? "muted" : "LIVE"}`

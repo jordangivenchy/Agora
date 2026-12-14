@@ -11,7 +11,10 @@ import { REACTIONS, VoiceBus, type CrowdProbe } from "./crowdTalk";
 import AgoraSidebar from "./AgoraSidebar";
 import RoomFrame from "./RoomFrame";
 import InvitePrompt from "./InvitePrompt";
-import { stageRefusalText } from "./stage";
+import HostControls from "./HostControls";
+import { aisleLine, outOfSeat, runsLine, stageRefusalText, type StageParticipant } from "./stage";
+import type { User } from "@supabase/supabase-js";
+import type { DebateRoom } from "@/types/database";
 import { createClient } from "@/lib/supabase-browser";
 import "@/app/agora/agora.css";
 
@@ -37,17 +40,66 @@ const ABOUT_SHORT = "Should cities cap rents? Two economists, twenty minutes eac
 const ABOUT_LONG =
   "Should cities cap rents? Two economists, twenty minutes each, then your questions.\n\nHouse rules: one question per person, keep it under thirty seconds, and no reading out long quotes.\n\nSources both sides agreed to use are pinned in the community. We will stop on the hour, and the recording goes up tonight for anyone who has to leave early.";
 
-export default function CrowdPreview({ people, guests, emoji, chat, about = "", invite = "" }: { people: number; guests: number; emoji: number; chat: number; about?: string; invite?: string }) {
+/* `stage`: a made-up room run as a line ("queue"), as a panel ("panel"),
+   or by a database without the mode ("legacy"), with four hands up and,
+   in a line, someone at the mic; and the host's controls over it. The
+   seats, the aisle and the controls all read the same rules (stage.ts),
+   so this is where to see that a raised hand walks out in a line and
+   stays seated in a panel. Nothing here is in the database: the
+   controls' buttons are refused there (nobody is signed in). */
+const HANDS = [3, 7, 11, 5];
+const ME = "host-me";
+
+export default function CrowdPreview({ people, guests, emoji, chat, about = "", invite = "", stage = "" }: { people: number; guests: number; emoji: number; chat: number; about?: string; invite?: string; stage?: string }) {
   const [aboutSlot, setAboutSlot] = useState<HTMLDivElement | null>(null);
   const [inviteUp, setInviteUp] = useState(true);
   const [supabase] = useState(() => createClient());
   const [bus] = useState(() => new VoiceBus());
   const [probe] = useState<CrowdProbe>(() => ({ locate: null, moving: null }));
   const [view, setView] = useState<AgoraView>("audience");
-  const audience = useMemo(
+  const everyone = useMemo(
     () => Array.from({ length: people }, (_, i) => ({ id: `person-${i}`, username: `person${i}`, name: NAMES[i % NAMES.length], avatarUrl: null })),
     [people]
   );
+  const staged = useMemo(() => {
+    if (!stage) return null;
+    const mode = stage === "queue" || stage === "panel" ? stage : undefined;
+    const micId = mode === "panel" ? null : "person-1";
+    const room = {
+      id: NO_ROOM,
+      host_id: ME,
+      status: "live",
+      stage_mode: mode,
+      mic_user_id: micId,
+      speaker_requests_locked: false,
+      queue_auto_advance: false,
+    } as unknown as DebateRoom & { stage_mode?: string | null; mic_user_id?: string | null };
+    const seats = everyone.map((who, i) => {
+      const hand = HANDS.indexOf(i);
+      return {
+        id: `row-${i}`,
+        room_id: NO_ROOM,
+        user_id: who.id,
+        role: "spectator",
+        stance: null,
+        stage_role: who.id === micId || (mode === "panel" && i === 2) ? "speaker" : "audience",
+        hand_raised_at: hand >= 0 ? new Date(Date.UTC(2026, 11, 13, 20, 0, hand)).toISOString() : null,
+        left_at: null,
+        mic_muted: false,
+        user: { username: who.username, display_name: who.name, avatar_url: null },
+      } as unknown as StageParticipant;
+    });
+    const face = (p: StageParticipant) => everyone.find((who) => who.id === p.user_id)!;
+    const mic = runsLine(room) ? seats.find((p) => p.user_id === micId) : undefined;
+    return {
+      room,
+      seats,
+      seated: seats.filter((p) => p.stage_role === "audience" && !outOfSeat(p, room)).map(face),
+      line: aisleLine(seats, room).map(face),
+      mic: mic ? face(mic) : null,
+    };
+  }, [stage, everyone]);
+  const audience = staged ? staged.seated : everyone;
 
   useEffect(() => {
     const total = people + guests;
@@ -94,8 +146,19 @@ export default function CrowdPreview({ people, guests, emoji, chat, about = "", 
           probe={probe}
           view={view}
           onSwitchView={() => setView((v) => (v === "audience" ? "speaker" : "audience"))}
+          speakerQueue={staged?.line}
+          micHolder={staged?.mic}
         />
         <CrowdVoices bus={bus} probe={probe} />
+        {staged && (
+          <HostControls
+            room={staged.room}
+            participants={staged.seats}
+            currentUser={{ id: ME } as User}
+            myRole="host"
+            onChanged={() => undefined}
+          />
+        )}
         {invite && inviteUp && (
           <div className="ag-notices">
             <InvitePrompt

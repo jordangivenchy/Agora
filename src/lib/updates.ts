@@ -35,6 +35,19 @@ export type Update = ShippedUpdate | NextUpdate;
 
 export const UPDATES: Update[] = [
   {
+    id: "line-or-panel",
+    state: "next",
+    title: "A line to the mic, or a panel",
+    text: "Hosts choose how people come up to speak in their room: a line that reaches the mic one at a time, or a panel the host brings people onto. The room shows only the controls for the one in use.",
+  },
+  {
+    id: "on-stage-in-a-second",
+    state: "shipped",
+    date: "2026-12-13",
+    title: "On stage in about a second",
+    text: "When a host brings you up, or you take an invite, you can speak almost at once. Before, your call was dropped and joined again first, which was slow and sometimes failed. An invite to the stage now stays open for two minutes, and says so if it has lapsed.",
+  },
+  {
     id: "post-together",
     state: "next",
     title: "Post a recording together",

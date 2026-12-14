@@ -53,6 +53,76 @@ export function sortRequests(list: StageParticipant[]): StageParticipant[] {
   );
 }
 
+/* ── One way up, per room ─────────────────────────────────────────────
+   Raising a hand always means "I'd like to speak". What happens next is
+   the room's choice (debate_rooms.stage_mode), and each screen shows only
+   that choice's controls:
+
+     queue  The line. A raised hand walks into the aisle and waits in
+            order; the host brings the front of the line to the mic, one
+            speaker at a time.
+     panel  A raised hand stays in its seat and shows in the host's
+            requests; the host brings anyone onto the stage, several at
+            once, by bringing up a request or inviting someone.
+
+   null is a database without the column yet: both, as it was before. */
+export type StageMode = "queue" | "panel";
+
+type ModeRoom = { stage_mode?: string | null } | null | undefined;
+type LineRoom = Pick<DebateRoom, "host_id"> & { stage_mode?: string | null; mic_user_id?: string | null };
+
+export function stageMode(room: ModeRoom): StageMode | null {
+  const m = room?.stage_mode;
+  return m === "queue" || m === "panel" ? m : null;
+}
+
+/* Whether this room runs the line (or might: an unknown mode keeps it). */
+export function runsLine(room: ModeRoom): boolean {
+  return stageMode(room) !== "panel";
+}
+
+/* Everyone waiting to speak, first to raise a hand first: in the room,
+   hand up, not on the stage and not already at the mic. The line in a
+   queue room, the host's requests in a panel room; the same people and
+   the same order for every screen and for the database. */
+export function handsUp(participants: StageParticipant[], room: LineRoom): StageParticipant[] {
+  return sortRequests(
+    participants.filter(
+      (p) =>
+        !p.left_at &&
+        !!p.hand_raised_at &&
+        p.user_id !== room.mic_user_id &&
+        deriveStageRole(p, room) === "audience"
+    )
+  );
+}
+
+/* The people standing in the aisle. In a panel room, nobody. */
+export function aisleLine(participants: StageParticipant[], room: LineRoom): StageParticipant[] {
+  return runsLine(room) ? handsUp(participants, room) : [];
+}
+
+/* Out of their seat: at the mic, or (in a room with a line) waiting in
+   the aisle. Everyone else in the audience is drawn sitting. */
+export function outOfSeat(p: StageParticipant, room: LineRoom): boolean {
+  if (p.user_id === room.mic_user_id) return true;
+  return runsLine(room) && !!p.hand_raised_at;
+}
+
+/* An invite to the stage stays open for two minutes; after that the
+   database refuses it (accept_stage_invite: invite_expired) and the
+   screens stop showing it. How long one sent at `createdAt` has left, in
+   milliseconds: 0 once it has lapsed. A time in the future (this
+   device's clock is behind) counts as just sent. */
+export const INVITE_OPEN_MS = 120_000;
+
+export function inviteTimeLeft(createdAt: string | null | undefined, now: number): number {
+  const sent = createdAt ? Date.parse(createdAt) : NaN;
+  if (!Number.isFinite(sent)) return INVITE_OPEN_MS;
+  const age = Math.max(0, now - sent);
+  return Math.max(0, INVITE_OPEN_MS - age);
+}
+
 /* ── The database's stage functions ───────────────────────────────────
    Going up on an invite (accept_stage_invite) and a host moving someone
    (host_set_stage_role) are functions on the database, which checks who

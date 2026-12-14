@@ -2,28 +2,44 @@
 
 /* Host Controls — the curation surface only hosts and co-hosts see.
    Deliberately compact: a pill above the control bar that unfolds into a
-   small panel, never a dashboard. Four tabs:
-     Requests — raised hands, oldest first: Invite / Dismiss
-     Audience — searchable list: Invite / Make Speaker / Profile / Remove
-     Stage    — current speakers: Mute / To audience / (host) co-host mgmt
-     Room     — lock requests, mute all, end discussion
-   All writes go straight to Supabase; realtime pushes the result to every
-   client. Actions that need the stage migration fail soft with a hint. */
+   small panel, never a dashboard. Four tabs, and one way up per room
+   (stage.ts has the model; the Room tab switches it):
 
-import { useEffect, useMemo, useRef, useState } from "react";
+     The line (queue)
+       Line     — raised hands in order: Bring up next / Dismiss
+       Audience — searchable list: Profile / Remove
+     Panel
+       Requests — raised hands: Bring up / Dismiss
+       Audience — searchable list: Invite / Make speaker / Profile / Remove
+     Both
+       Stage    — current speakers: Mute / To audience / (host) co-host mgmt
+       Room     — the mode, lock requests, mute all, end discussion
+
+   A database without the mode column shows both sets, as it did before.
+   Moving someone on or off the stage goes through the database's
+   functions, which check who is asking; realtime pushes the result to
+   every client, and the call's permissions are made to match at once
+   (lib/stagePermissions). */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/icons";
 import { createClient } from "@/lib/supabase-browser";
 import type { User } from "@supabase/supabase-js";
 import {
   type StageParticipant,
   type StageRole,
+  type StageMode,
   deriveStageRole,
+  handsUp,
+  inviteTimeLeft,
+  INVITE_OPEN_MS,
   isHostRole,
-  sortRequests,
   ROLE_LABEL,
   missingFunction,
+  stageMode,
   stageRefusalText,
 } from "./stage";
+import { syncStagePermissions } from "@/lib/stagePermissions";
 import type { DebateRoom } from "@/types/database";
 import { displayName } from "@/lib/names";
 import { MAX_THUMB_BYTES, makeSquareThumb } from "@/lib/thumbs";
@@ -33,6 +49,7 @@ interface Props {
     speaker_requests_locked?: boolean;
     queue_auto_advance?: boolean;
     mic_user_id?: string | null;
+    stage_mode?: string | null;
     thumbnail_url?: string | null;
   };
   participants: StageParticipant[];
@@ -155,10 +172,14 @@ export default function HostControls({ room, participants, currentUser, myRole, 
     () => active.map((p) => ({ p, role: deriveStageRole(p, room) })),
     [active, room]
   );
-  const requests = useMemo(
-    () => sortRequests(active.filter((p) => p.hand_raised_at && !onStageRole(deriveStageRole(p, room)))),
-    [active, room]
-  );
+  /* Everyone with a hand up, first to raise first: the line in a queue
+     room, the requests in a panel room. */
+  const requests = useMemo(() => handsUp(active, room), [active, room]);
+  /* Which way up this room runs; null for a database without the column
+     (both sets of controls, as before). */
+  const mode = stageMode(room);
+  const line = mode !== "panel";
+  const panel = mode !== "queue";
   const audienceList = useMemo(() => {
     const q = search.trim().toLowerCase();
     return withRole
@@ -179,7 +200,15 @@ export default function HostControls({ room, participants, currentUser, myRole, 
     return role !== "audience";
   }
 
-  async function run(key: string, fn: () => Promise<{ error: { message: string } | null }>) {
+  /* `stage`: the action changed who is on the stage, so the call's
+     permissions are made to match now: the person brought up can speak
+     within a moment, and one sent back stops being heard, without
+     waiting on their own page to notice. */
+  async function run(
+    key: string,
+    fn: () => PromiseLike<{ error: { message: string } | null }>,
+    opts: { stage?: boolean } = {}
+  ) {
     setBusy(key);
     setNotice(null);
     try {
@@ -188,6 +217,7 @@ export default function HostControls({ room, participants, currentUser, myRole, 
         const missingSchema = /stage_role|stage_invites|speaker_requests_locked/.test(error.message);
         setNotice(missingSchema ? MIGRATION_HINT : stageRefusalText(error.message));
       } else {
+        if (opts.stage) void syncStagePermissions(room.id);
         onChanged();
       }
     } finally {
@@ -195,14 +225,54 @@ export default function HostControls({ room, participants, currentUser, myRole, 
     }
   }
 
+  /* Invites that are still waiting for an answer (two minutes, then they
+     lapse): their rows read "Invited" instead of offering another. */
+  const [invites, setInvites] = useState<{ invitee_id: string; created_at: string }[]>([]);
+  const [invitesReadAt, setInvitesReadAt] = useState(0);
+  const loadInvites = useCallback(async () => {
+    const { data } = await supabase
+      .from("stage_invites")
+      .select("invitee_id, created_at")
+      .eq("room_id", room.id)
+      .eq("status", "pending")
+      .gt("created_at", new Date(Date.now() - INVITE_OPEN_MS).toISOString());
+    setInvites(data ?? []);
+    setInvitesReadAt(Date.now());
+  }, [supabase, room.id]);
+  useEffect(() => {
+    if (!open) return;
+    queueMicrotask(() => void loadInvites());
+    const channel = supabase
+      .channel(`agora-host-invites-${room.id}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "stage_invites", filter: `room_id=eq.${room.id}` },
+        () => void loadInvites()
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [open, loadInvites, supabase, room.id]);
+  /* When the next one lapses, look again. */
+  useEffect(() => {
+    if (!open || invites.length === 0) return;
+    const soonest = Math.min(...invites.map((i) => inviteTimeLeft(i.created_at, invitesReadAt)));
+    const t = setTimeout(() => void loadInvites(), Math.max(1000, soonest + 500));
+    return () => clearTimeout(t);
+  }, [open, invites, invitesReadAt, loadInvites]);
+  const invited = useMemo(() => new Set(invites.map((i) => i.invitee_id)), [invites]);
+
   const invite = (p: StageParticipant) =>
-    run(`invite-${p.user_id}`, async () =>
-      supabase.from("stage_invites").insert({
+    run(`invite-${p.user_id}`, async () => {
+      const sent = await supabase.from("stage_invites").insert({
         room_id: room.id,
         inviter_id: currentUser.id,
         invitee_id: p.user_id,
-      })
-    );
+      });
+      if (!sent.error) void loadInvites();
+      return sent;
+    });
 
   /* Moving someone on or off the stage is the database's
      host_set_stage_role: it checks the asker is a host of this room (the
@@ -222,7 +292,7 @@ export default function HostControls({ room, participants, currentUser, myRole, 
   };
 
   const makeSpeaker = (p: StageParticipant) =>
-    run(`speaker-${p.user_id}`, () => setStageRole(p, "speaker"));
+    run(`speaker-${p.user_id}`, () => setStageRole(p, "speaker"), { stage: true });
 
   const dismiss = (p: StageParticipant) =>
     run(`dismiss-${p.user_id}`, async () =>
@@ -234,32 +304,53 @@ export default function HostControls({ room, participants, currentUser, myRole, 
       supabase.from("debate_participants").update({ mic_muted: muted }).eq("id", p.id)
     );
 
+  /* Whoever is at the mic steps down from it (which frees the mic for
+     the line too); anyone else just goes back to their seat. */
   const toAudience = (p: StageParticipant) =>
-    run(`down-${p.user_id}`, () => setStageRole(p, "audience"));
+    run(
+      `down-${p.user_id}`,
+      () =>
+        p.user_id === room.mic_user_id
+          ? supabase.rpc("step_down_from_mic", { p_room: room.id })
+          : setStageRole(p, "audience"),
+      { stage: true }
+    );
 
   const removeFromSpace = (p: StageParticipant) =>
-    run(`remove-${p.user_id}`, async () =>
-      supabase
-        .from("debate_participants")
-        .update({ left_at: new Date().toISOString() })
-        .eq("id", p.id)
+    run(
+      `remove-${p.user_id}`,
+      async () =>
+        supabase
+          .from("debate_participants")
+          .update({ left_at: new Date().toISOString() })
+          .eq("id", p.id),
+      { stage: true }
     );
 
   const setCohost = (p: StageParticipant, make: boolean) =>
     run(`cohost-${p.user_id}`, () => setStageRole(p, make ? "cohost" : "speaker"));
 
+  /* Through the database's function, so a co-host can do it too: the
+     room's own row is only its owner's to write, and a co-host's press
+     used to change nothing and say nothing. */
   const toggleLock = () =>
-    run("lock", async () =>
-      supabase
-        .from("debate_rooms")
-        .update({ speaker_requests_locked: !room.speaker_requests_locked })
-        .eq("id", room.id)
-    );
+    run("lock", async () => {
+      const locked = !room.speaker_requests_locked;
+      const asked = await supabase.rpc("host_lock_speaker_requests", { p_room: room.id, p_locked: locked });
+      if (!missingFunction(asked.error)) return asked;
+      return supabase.from("debate_rooms").update({ speaker_requests_locked: locked }).eq("id", room.id);
+    });
+
+  /* The line, or a panel. Switching to a panel frees the mic spot (whoever
+     held it stays on the stage as a speaker) and stops the line advancing
+     by itself. */
+  const setMode = (next: StageMode) =>
+    run("mode", async () => supabase.rpc("host_set_stage_mode", { p_room: room.id, p_mode: next }));
 
   /* ── Speaker queue: bring the front of the line to the mic, or let it
      advance automatically whenever the mic frees (open-mic mode). ── */
   const bringUpNext = () =>
-    run("advance", async () => supabase.rpc("advance_speaker_queue", { p_room: room.id }));
+    run("advance", async () => supabase.rpc("advance_speaker_queue", { p_room: room.id }), { stage: true });
 
   const toggleAutoAdvance = () =>
     run("auto", async () =>
@@ -305,7 +396,7 @@ export default function HostControls({ room, participants, currentUser, myRole, 
           <div className="ag-host-tabs">
             {(
               [
-                ["requests", `Requests${requests.length ? ` · ${requests.length}` : ""}`],
+                ["requests", `${mode === "queue" ? "Line" : "Requests"}${requests.length ? ` · ${requests.length}` : ""}`],
                 ["audience", "Audience"],
                 ["stage", "Stage"],
                 ["room", "Room"],
@@ -326,38 +417,60 @@ export default function HostControls({ room, participants, currentUser, myRole, 
           <div className="ag-host-body">
             {tab === "requests" && (
               <>
-                <div className="ag-host-row ag-host-queuectl">
-                  <button
-                    className="ag-host-act primary"
-                    disabled={busy !== null || requests.length === 0}
-                    onClick={bringUpNext}
-                    title={
-                      room.mic_user_id
-                        ? "Swap the mic to the next person in line"
-                        : "Bring the front of the line to the mic"
-                    }
-                  >
-                    <Icon name="mic" size={13} /> Bring up next
-                  </button>
-                  {isPrimaryHost && (
+                {line && (
+                  <div className="ag-host-row ag-host-queuectl">
                     <button
-                      className={`ag-host-act ${room.queue_auto_advance ? "primary" : ""}`}
-                      disabled={busy !== null}
-                      onClick={toggleAutoAdvance}
-                      title="When on, the mic passes to the next in line automatically whenever it frees"
+                      className="ag-host-act primary"
+                      disabled={busy !== null || requests.length === 0}
+                      onClick={bringUpNext}
+                      title={
+                        room.mic_user_id
+                          ? "Swap the mic to the next person in line"
+                          : "Bring the front of the line to the mic"
+                      }
                     >
-                      Auto-advance: {room.queue_auto_advance ? "On" : "Off"}
+                      <Icon name="mic" size={13} /> Bring up next
                     </button>
-                  )}
-                </div>
-                {requests.length === 0 && <div className="ag-host-empty">No raised hands.</div>}
-                {requests.map((p) => (
+                    {isPrimaryHost && (
+                      <button
+                        className={`ag-host-act ${room.queue_auto_advance ? "primary" : ""}`}
+                        disabled={busy !== null}
+                        onClick={toggleAutoAdvance}
+                        title="When on, the mic passes to the next in line automatically whenever it frees"
+                      >
+                        Auto-advance: {room.queue_auto_advance ? "On" : "Off"}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {requests.length === 0 && (
+                  <div className="ag-host-empty">{mode === "queue" ? "Nobody is in line." : "No raised hands."}</div>
+                )}
+                {requests.map((p, i) => (
                   <div key={p.id} className="ag-host-row">
-                    <span className="ag-host-hand"><Icon name="hand" size={13} /></span>
+                    {mode === "queue" ? (
+                      <span className="ag-host-pos" aria-label={`Number ${i + 1} in line`}>{i + 1}</span>
+                    ) : (
+                      <span className="ag-host-hand"><Icon name="hand" size={13} /></span>
+                    )}
                     <RowIdentity p={p} role="audience" />
-                    <button className="ag-host-act primary" disabled={busy !== null} onClick={() => invite(p)}>
-                      Invite
-                    </button>
+                    {/* A panel: they asked, so bring them straight up (their
+                        mic arrives muted). The line has "Bring up next". A
+                        database without the mode keeps the older Invite. */}
+                    {mode === "panel" && (
+                      <button className="ag-host-act primary" disabled={busy !== null} onClick={() => makeSpeaker(p)}>
+                        Bring up
+                      </button>
+                    )}
+                    {mode === null && (
+                      <button
+                        className="ag-host-act primary"
+                        disabled={busy !== null || invited.has(p.user_id)}
+                        onClick={() => invite(p)}
+                      >
+                        {invited.has(p.user_id) ? "Invited" : "Invite"}
+                      </button>
+                    )}
                     <button className="ag-host-act" disabled={busy !== null} onClick={() => dismiss(p)}>
                       Dismiss
                     </button>
@@ -379,12 +492,22 @@ export default function HostControls({ room, participants, currentUser, myRole, 
                   <div key={p.id} className="ag-host-row">
                     {p.hand_raised_at && <span className="ag-host-hand"><Icon name="hand" size={13} /></span>}
                     <RowIdentity p={p} role="audience" />
-                    <button className="ag-host-act primary" disabled={busy !== null} onClick={() => invite(p)}>
-                      Invite
-                    </button>
-                    <button className="ag-host-act" disabled={busy !== null} onClick={() => makeSpeaker(p)}>
-                      Make speaker
-                    </button>
+                    {/* Bringing someone of your choosing onto the stage is
+                        what a panel is; the line has one way up. */}
+                    {panel && (
+                      <>
+                        <button
+                          className="ag-host-act primary"
+                          disabled={busy !== null || invited.has(p.user_id)}
+                          onClick={() => invite(p)}
+                        >
+                          {invited.has(p.user_id) ? "Invited" : "Invite"}
+                        </button>
+                        <button className="ag-host-act" disabled={busy !== null} onClick={() => makeSpeaker(p)}>
+                          Make speaker
+                        </button>
+                      </>
+                    )}
                     <a className="ag-host-act" href={`/users/${p.user?.username}`} target="_blank" rel="noreferrer">
                       Profile
                     </a>
@@ -431,6 +554,35 @@ export default function HostControls({ room, participants, currentUser, myRole, 
 
             {tab === "room" && (
               <div className="ag-host-roomctl">
+                {mode && (
+                  <div className="ag-host-sect ag-host-sect--top">
+                    <div className="ag-host-sect-title">How people come up to speak</div>
+                    <div className="ag-host-mode" role="radiogroup" aria-label="How people come up to speak">
+                      {(
+                        [
+                          ["queue", "The line"],
+                          ["panel", "Panel"],
+                        ] as [StageMode, string][]
+                      ).map(([key, label]) => (
+                        <button
+                          key={key}
+                          role="radio"
+                          aria-checked={mode === key}
+                          className={`ag-host-mode-opt${mode === key ? " is-on" : ""}`}
+                          disabled={busy !== null}
+                          onClick={() => mode !== key && setMode(key)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="ag-host-finehint">
+                      {mode === "queue"
+                        ? "A raised hand joins the line. You bring the front of the line to the mic, one speaker at a time."
+                        : "A raised hand is a request. You bring anyone onto the stage, and several people can be up at once."}
+                    </div>
+                  </div>
+                )}
                 <button className="ag-cam-item" disabled={busy !== null} onClick={toggleLock}>
                   <span className="ag-cam-ico" aria-hidden><Icon name={room.speaker_requests_locked ? "unlock" : "lock"} size={15} /></span>
                   <span className="ag-cam-name">

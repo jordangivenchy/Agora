@@ -8,6 +8,7 @@
    Host Controls panel is invisible to everyone else. */
 
 import { use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { syncStagePermissions } from "@/lib/stagePermissions";
 import { logRoomEvent, noteRoomAction, takeRoomAction } from "@/lib/roomDiag";
 import { useRouter } from "next/navigation";
 import useEscapeClose from "@/lib/useEscapeClose";
@@ -53,7 +54,11 @@ import {
   isHostRole,
   missingFunction,
   onStage,
-  sortRequests,
+  aisleLine,
+  inviteTimeLeft,
+  outOfSeat,
+  runsLine,
+  stageMode,
   stageRefusalText,
 } from "@/components/agora/stage";
 import type { User } from "@supabase/supabase-js";
@@ -320,6 +325,7 @@ function AgoraRoom({ roomId }: { roomId: string }) {
         speaker_requests_locked?: boolean;
         queue_auto_advance?: boolean;
         mic_user_id?: string | null;
+        stage_mode?: string | null;
       })
     | null
   >(null);
@@ -655,7 +661,11 @@ function AgoraRoom({ roomId }: { roomId: string }) {
   useEffect(() => {
     if (!userId) return;
 
-    const surface = async (inviteId: string, inviterId: string) => {
+    /* An invite is open for two minutes (stage.ts). When it lapses the
+       prompt says so rather than vanishing under a hand reaching for
+       it; the database would refuse it from here anyway. */
+    let lapse: ReturnType<typeof setTimeout> | null = null;
+    const surface = async (inviteId: string, inviterId: string, openFor: number) => {
       let name = "The host";
       try {
         const { data } = await supabase
@@ -668,19 +678,28 @@ function AgoraRoom({ roomId }: { roomId: string }) {
         /* name is cosmetic */
       }
       setInvite({ id: inviteId, inviterName: name });
+      if (lapse) clearTimeout(lapse);
+      lapse = setTimeout(() => {
+        setInvite((cur) =>
+          cur && cur.id === inviteId && !cur.refused ? { ...cur, refused: stageRefusalText("invite_expired") } : cur
+        );
+      }, openFor);
     };
 
     (async () => {
       try {
         const { data } = await supabase
           .from("stage_invites")
-          .select("id, inviter_id")
+          .select("id, inviter_id, created_at")
           .eq("room_id", roomId)
           .eq("invitee_id", userId)
           .eq("status", "pending")
           .order("created_at", { ascending: false })
           .limit(1);
-        if (data?.[0]) surface(data[0].id, data[0].inviter_id);
+        const found = data?.[0];
+        /* One that lapsed while this person was away is not shown. */
+        const left = found ? inviteTimeLeft(found.created_at, Date.now()) : 0;
+        if (found && left > 0) surface(found.id, found.inviter_id, left);
       } catch {
         /* table not migrated yet */
       }
@@ -698,12 +717,15 @@ function AgoraRoom({ roomId }: { roomId: string }) {
         },
         (payload) => {
           const row = payload.new as { id: string; room_id: string; inviter_id: string; status: string };
-          if (row.room_id === roomId && row.status === "pending") surface(row.id, row.inviter_id);
+          /* Just sent: the whole window, counted on this device's own
+             clock from now. */
+          if (row.room_id === roomId && row.status === "pending") surface(row.id, row.inviter_id, inviteTimeLeft(null, 0));
         }
       )
       .subscribe();
     return () => {
       supabase.removeChannel(channel);
+      if (lapse) clearTimeout(lapse);
     };
   }, [userId, roomId, supabase]);
 
@@ -907,10 +929,10 @@ function AgoraRoom({ roomId }: { roomId: string }) {
      broadcast" instead of minting a WebRTC token: the stage surface
      renders the composited HLS stream and the publish controls hide.
      Chat and hand-raise are Supabase-driven and keep working.
-     Promotion is seamless: an approved raise-hand updates our
-     participants row, onStage(myRole) flips, and the call hook's
-     connect effect re-requests a token with the new role — the server
-     sees the stage row and hands out WebRTC. */
+     Being brought up from here: our participants row changes,
+     onStage(myRole) flips, and the call hook asks for a token then (its
+     "brought up with no call" effect; there is no call to change a
+     permission in). The server sees the stage row and hands out WebRTC. */
   const hlsAudience = !broadcast && !!call.hlsMode;
   /* The broadcast's sound, for the call card's sound button: the picture
      in its window is the room's, out of reach there. */
@@ -1185,10 +1207,11 @@ function AgoraRoom({ roomId }: { roomId: string }) {
           ({ p, stageRole }) =>
             p.role === "spectator" &&
             stageRole === "audience" &&
-            /* Queue members and the mic holder leave their seats — they
-               stand in the center aisle / at the medallion instead. */
-            !p.hand_raised_at &&
-            p.user_id !== room.mic_user_id
+            /* The mic holder stands at the medallion, and in a room that
+               runs a line a raised hand waits in the centre aisle; they
+               leave their seats. In a panel room a raised hand stays
+               seated (stage.ts). */
+            !outOfSeat(p, room)
         )
         .map(({ p }) => ({
           id: p.user_id,
@@ -1222,15 +1245,9 @@ function AgoraRoom({ roomId }: { roomId: string }) {
 
   const speakerQueue = useMemo(() => {
     if (!room) return [];
-    return sortRequests(
-      participants.filter(
-        (p) =>
-          !p.left_at &&
-          p.hand_raised_at &&
-          p.user_id !== room.mic_user_id &&
-          !isHostRole(deriveStageRole(p, room))
-      )
-    ).map((p) => ({
+    /* The people standing in the aisle: everyone with a hand up, in a
+       room that runs a line; nobody in a panel room. */
+    return aisleLine(participants, room).map((p) => ({
       id: p.user_id,
       username: p.user?.username ?? "?",
       name: displayName(p.user) || "?",
@@ -1267,13 +1284,23 @@ function AgoraRoom({ roomId }: { roomId: string }) {
       .rpc("advance_speaker_queue", { p_room: roomId })
       .then(({ error }) => {
         if (error) console.warn("auto-advance failed", error.message);
+        /* Whoever just reached the mic can speak now, without waiting
+           on their own page to notice. */
+        else void syncStagePermissions(roomId);
         fetchAll();
       });
   }, [room, currentUser, myRole, speakerQueue.length, roomId, supabase, fetchAll]);
 
-  async function stepDownFromMic() {
+  /* Back to your seat. From the mic, the database frees it for the next
+     in line; a speaker a host brought onto a panel just returns their
+     own seat to the audience (always theirs to do). The call stops
+     sending as soon as the page sees the seat change. */
+  async function stepDown() {
     try {
-      await supabase.rpc("step_down_from_mic", { p_room: roomId });
+      if (amMicHolder) await supabase.rpc("step_down_from_mic", { p_room: roomId });
+      else if (myParticipation) {
+        await supabase.from("debate_participants").update({ stage_role: "audience" }).eq("id", myParticipation.id);
+      }
       fetchAll();
     } catch (e) {
       console.warn("step down failed", e);
@@ -1640,6 +1667,11 @@ function AgoraRoom({ roomId }: { roomId: string }) {
   const handFastLaneRef = useRef(false);
   const requestsLocked = !!room?.speaker_requests_locked;
   const canRaise = !!currentUser && room?.status === "live" && !isHostRole(myRole) && myRole !== "speaker";
+  /* A speaker a host brought up (not a debater in their own seat, not a
+     host) can go back to the audience by themselves, as the mic holder
+     can step down from the mic. */
+  const canStepDown =
+    !!currentUser && room?.status === "live" && myRole === "speaker" && myParticipation?.role !== "debater" && !duel;
 
   async function toggleHand() {
     if (!currentUser || !room || handBusy) return;
@@ -1739,6 +1771,17 @@ function AgoraRoom({ roomId }: { roomId: string }) {
             .insert({ room_id: roomId, user_id: currentUser.id, role: "spectator", stance: null, stage_role: "speaker" });
         }
       }
+      /* On the stage as of now: the page shows it at once, which is what
+         starts the call letting this person speak (useAgoraCall), rather
+         than after the room has been read again. */
+      const me = currentUser.id;
+      setParticipants((prev) =>
+        prev.map((p) =>
+          p.user_id === me && (!p.stage_role || p.stage_role === "audience")
+            ? { ...p, stage_role: "speaker", hand_raised_at: null }
+            : p
+        )
+      );
       fetchAll();
       setInvite(null);
     } catch (e) {
@@ -2309,7 +2352,9 @@ function AgoraRoom({ roomId }: { roomId: string }) {
       ? "Speaker requests are locked"
       : handRaised
         ? "Lower your hand"
-        : "Raise your hand to request to speak";
+        : room && stageMode(room) === "queue"
+          ? "Raise your hand to join the line for the mic"
+          : "Raise your hand to ask to speak";
 
   /* Layout switcher: rendered in the control row on desktop and inside
      the More drawer on phones (agora.css shows one or the other). */
@@ -2551,7 +2596,7 @@ function AgoraRoom({ roomId }: { roomId: string }) {
           onSwitchView={() => setView((v) => (v === "audience" ? "speaker" : "audience"))}
           onViewSettled={() => setViewSettled(true)}
           speakerQueue={speakerQueue}
-          micHolder={view === "speaker" && layout !== "stage" ? null : micHolder}
+          micHolder={(view === "speaker" && layout !== "stage") || !runsLine(room) ? null : micHolder}
           micLive={!!(room.mic_user_id && call.speakingIds.has(room.mic_user_id))}
         />
 
@@ -2875,12 +2920,19 @@ function AgoraRoom({ roomId }: { roomId: string }) {
               {amMicHolder ? (
                 <><Icon name="mic" size={14} /> You have the mic</>
               ) : myQueuePos === 1 ? (
-                <><Icon name="sparkles" size={14} /> YOU&apos;RE NEXT</>
+                <><Icon name="sparkles" size={14} /> You&apos;re next</>
               ) : (
                 <>
-                  #{myQueuePos} in queue · {myQueuePos! - 1} ahead of you
+                  #{myQueuePos} in line · {myQueuePos! - 1} ahead of you
                 </>
               )}
+            </div>
+          )}
+          {/* A panel room has no line to stand in: a raised hand is a
+              request, and this says where it went. */}
+          {currentUser && handRaised && !amMicHolder && myQueuePos === null && room && !runsLine(room) && canRaise && (
+            <div className="ag-queue-pill">
+              <Icon name="hand" size={14} /> Hand raised. A host can bring you up.
             </div>
           )}
         </div>
@@ -3127,8 +3179,12 @@ function AgoraRoom({ roomId }: { roomId: string }) {
           </div>
 
           {/* ── Raise hand (or step down, when you hold the mic) ── */}
-          {amMicHolder ? (
-            <button className="ag-ctl ag-ctl--live" title="Give up the mic" onClick={stepDownFromMic}>
+          {amMicHolder || canStepDown ? (
+            <button
+              className="ag-ctl ag-ctl--live"
+              title={amMicHolder ? "Give up the mic" : "Go back to the audience"}
+              onClick={stepDown}
+            >
               <span className="ag-ctl-ico"><Icon name="mic" size={19} /></span>
               <span className="ag-ctl-label">Step down</span>
             </button>
