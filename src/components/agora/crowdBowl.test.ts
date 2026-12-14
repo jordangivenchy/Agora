@@ -149,7 +149,7 @@ describe("where the audience's camera stands", () => {
     return new THREE.Vector3(r * Math.cos(a), WALL_TOP + 0.66 * RIM.size, -r * Math.sin(a));
   };
 
-  describe("in the room: the whole amphitheater, from above", () => {
+  describe("the whole amphitheater, facing the crowd", () => {
     it("has every seat in the picture, empty or full, however many are in", () => {
       for (const aspect of WIDE) {
         const cam = shot(VANTAGE.audience, aspect);
@@ -170,11 +170,32 @@ describe("where the audience's camera stands", () => {
       expect(RIM_ANGLES.every((deg) => seen(wide, flame(deg)))).toBe(true);
     });
 
-    it("looks down into the bowl: from well above the top row, more down than across", () => {
+    it("faces the crowd, not down on it: from over the top wall, looking about 30° down", () => {
       const [, y, z] = VANTAGE.audience.pos;
       const [, ly, lz] = VANTAGE.audience.look;
-      expect(y).toBeGreaterThan(30);
-      expect(y - ly).toBeGreaterThan(z - lz);
+      expect(y).toBeGreaterThan(WALL_TOP * 2);
+      const down = (Math.atan2(y - ly, z - lz) * 180) / Math.PI;
+      expect(down).toBeGreaterThan(25);
+      expect(down).toBeLessThan(35);
+    });
+
+    it("is not a close look: at least as far from the floor as the bowl is wide across its front", () => {
+      /* Jordan saw this angle from 30 away and called it zoomed in. */
+      const [, y, z] = VANTAGE.audience.pos;
+      const [, ly, lz] = VANTAGE.audience.look;
+      expect(Math.hypot(y - ly, z - lz)).toBeGreaterThan(45);
+    });
+
+    it("stands people taller in the picture than the view from above did: the front rows by half, a full room by a third, nobody smaller", () => {
+      const feet = (s: { x: number; y: number; z: number; scale: number }) => new THREE.Vector3(s.x, s.y + 0.32 * s.scale, s.z);
+      const tall = (cam: THREE.Camera, s: { x: number; y: number; z: number; scale: number }) => Math.abs(head(s).project(cam).y - feet(s).project(cam).y);
+      const now = shot(VANTAGE.audience, 16 / 10);
+      const above = shot({ pos: [0, 41.5, 19.6], look: [0, 1, -7.8] }, 16 / 10);
+      const gains = (count: number) => seated(count).map((s) => tall(now, s) / tall(above, s)).sort((x, y) => x - y);
+      expect(gains(12)[0]).toBeGreaterThan(1.45);
+      const full = gains(seatCount(REST_LAYOUT));
+      expect(full[0]).toBeGreaterThan(1);
+      expect(full[Math.floor(full.length / 2)]).toBeGreaterThan(1.3);
     });
 
     it("keeps the mic spot in the lower half, clear of the buttons at the foot", () => {

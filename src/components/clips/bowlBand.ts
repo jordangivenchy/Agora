@@ -1,8 +1,8 @@
 /* Where the people are in an upright clip's band.
 
    The band is the strip across the top of an upright frame, and it shows
-   the whole amphitheater from where the room's audience sees it
-   (AgoraScene3D VANTAGE.audience). The scene is drawn for the band's own
+   the whole amphitheater from where the room's audience sees it, facing
+   the crowd (AgoraScene3D VANTAGE.audience). The scene is drawn for the band's own
    box, and its lens is solved for the box's shape (lensFor), so every
    row is in the picture, from the lanterns on the top wall down to the
    floor: in the wide band over a grid of speakers, and in the taller one
@@ -12,7 +12,8 @@
    enlarged and cropped to the people in it. Jordan, on seeing it move:
    "when it's super close like that ... the detail that we have doesn't
    make up for the lack of people ... we should just have it at the
-   distance that we originally pointed out."
+   distance that we originally pointed out." The angle was right and the
+   distance was not: see VANTAGE.
 
    The same arithmetic the scene's camera does, so where a head is can be
    worked out before a frame is drawn, and tested. */

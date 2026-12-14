@@ -1498,9 +1498,7 @@ function buildCountLabel(scene: THREE.Object3D, extra: number) {
   const tex = new THREE.CanvasTexture(cnv);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-  /* Just over the back wall. From above, the wall's top is close under
-     the top of the audience's picture: anything much higher than the
-     wall is off it. */
+  /* Just over the back wall, against the dark beyond it. */
   sprite.position.set(0, BASE_H + ROWS * STEP_H + 1.4, -(OUTER_R + 0.5));
   sprite.scale.set(13, 2.6, 1);
   sprite.renderOrder = 5;
@@ -1950,29 +1948,39 @@ export function buildSky(scene: THREE.Scene): THREE.PointsMaterial[] {
 
 /* Where the camera stands for each view, and what it looks at.
 
-   audience: high over the near side of the floor, looking down into the
-   bowl, so the whole amphitheater is in the picture: every row, the
-   sweep of them, the lit floor in the middle. For a day (2026-12-13) it
-   stood low across the floor instead, close on the people; Jordan, on
-   seeing it: "I don't like the zoom in audience I think it takes away
-   from the beauty that is the ampitheater." It is back where it was,
-   but for a step back of about a twentieth with the floor kept where it
-   sat in the picture: the top of the back wall was on the picture's top
-   edge, and the lanterns that stand on it now (RIM) are part of what
-   there is to see. What the low view was for, people in the upper rows
-   being lost in the dark, is answered with their light.
+   audience: out over the near side of the floor, facing the crowd and
+   looking some 30° down, from far enough back that the whole
+   amphitheater is in the picture: every seat, the lanterns on the top
+   wall, the lit floor in front. Two things Jordan asked for, and both
+   are held by tests (crowdBowl.test):
+
+   - Facing the crowd, not looking down on it. From above (56° down, how
+     it stood until 2026-12-13 and again for part of 2026-12-14) people
+     were the tops of heads. Jordan, 2026-12-14: "we should go back to
+     the new camera angle, just not as zoomed in. Like, I like the
+     distance we're at right now, maybe a little closer, and then with
+     the more crowd-facing, not top-down camera angle."
+   - The whole amphitheater, never a close look. On 2026-12-13 this same
+     angle stood two thirds as far away, (0, 16, 17), close on the
+     people. Jordan: "I don't like the zoom in audience I think it takes
+     away from the beauty that is the ampitheater", and later, of the
+     close pictures that were left: "the detail that we have doesn't
+     make up for the lack of people. Like this doesn't look good,
+     especially when the characters are that low poly and it's that
+     close up."
+
+   So it is that angle, on the same point of the floor, stood back until
+   the last seats at the ends of the rows are inside the picture's sides
+   at 16:10 (the narrowest the lens is not widened for, lensFor). That
+   is about as near as the whole bowl allows: a little nearer than the
+   view from above was, and people stand taller in the picture for being
+   seen from the front: the front rows by half, a full room by a third
+   on the whole, nobody smaller.
 
    It is the one place the audience is ever seen from, whatever the size
-   of the picture or of the crowd. Two smaller pictures used to come in
-   close on the people: the room cam beside a recording (on the front
-   rows while only they were filled, from 2026-12-10) and the band of an
-   upright clip (from across the floor). Jordan, 2026-12-14, on both:
-   "when it's super close like that ... the detail that we have doesn't
-   make up for the lack of people. Like this doesn't look good,
-   especially when the characters are that low poly and it's that close
-   up ... we should just have it at the distance that we originally
-   pointed out." Do not bring a close look back to make a few people
-   larger.
+   of the picture or of the crowd: the room, the room cam beside a
+   recording, the band of an upright clip. Do not bring a close look
+   back to make a few people larger.
 
    speaker: near floor level, gazing up. Two numbers tune this framing
    and they pull against each other:
@@ -1987,7 +1995,7 @@ export function buildSky(scene: THREE.Scene): THREE.PointsMaterial[] {
    and the view toggle with a marble sliver at the foot. */
 type Vantage = { pos: readonly [number, number, number]; look: readonly [number, number, number] };
 export const VANTAGE: Record<"audience" | "speaker", Vantage> = {
-  audience: { pos: [0, 41.5, 19.6], look: [0, 1, -7.8] },
+  audience: { pos: [0, 24.6, 32], look: [0, 0.9, -9] },
   speaker: { pos: [0, 3.9, -20.5], look: [0, 9.3, 10] },
 };
 

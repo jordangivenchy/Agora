@@ -23,11 +23,11 @@ describe("the amphitheater in an upright clip's band", () => {
     }
   });
 
-  it("is the whole bowl, not a close look: a full room's rows run from near the band's top to past its middle", () => {
+  it("is the whole bowl, not a close look: a full room's rows run from the band's upper third to past its middle", () => {
     for (const band of BANDS) {
       const ys: number[] = [];
       for (let i = 0; i < 252; i++) ys.push(headInBand(252, i, W, band)!.y);
-      expect(Math.min(...ys), `@${band}`).toBeLessThan(band * 0.25);
+      expect(Math.min(...ys), `@${band}`).toBeLessThan(band * 0.34);
       expect(Math.max(...ys), `@${band}`).toBeGreaterThan(band * 0.5);
     }
   });

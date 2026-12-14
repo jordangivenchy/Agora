@@ -64,7 +64,7 @@ export const UPDATES: Update[] = [
     state: "shipped",
     date: "2026-12-14",
     title: "Lanterns light the upper rows",
-    text: "A row of lanterns now stands along the top wall of the amphitheater, and their light comes down over the upper rows, so the people sitting high up are as easy to see as the ones by the stage. The whole amphitheater is in the audience view, lanterns and all.",
+    text: "A row of lanterns now stands along the top wall of the amphitheater, and their light comes down over the upper rows, so the people sitting high up are as easy to see as the ones by the stage. The audience view now faces the crowd from across the floor, where it used to look straight down on it, with the whole amphitheater in the picture, lanterns and all.",
   },
   {
     id: "whole-amphitheater-everywhere",
