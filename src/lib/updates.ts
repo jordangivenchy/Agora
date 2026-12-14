@@ -35,6 +35,12 @@ export type Update = ShippedUpdate | NextUpdate;
 
 export const UPDATES: Update[] = [
   {
+    id: "news-questions",
+    state: "next",
+    title: "Questions on every news story",
+    text: "Each story on the News page comes with questions to take a side on, drawn from the story. Tap one to join its line and be matched with someone on the other side. A story shows how many people are waiting on each question, and any room or recording already talking about it.",
+  },
+  {
     id: "vertical-clips",
     state: "next",
     title: "Clips as vertical videos",

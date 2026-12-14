@@ -25,7 +25,12 @@
  * ours — swap-proof against upstream field churn:
  *
  *   { sample: boolean, stories: [{ id, headline, url, publishedAt,
- *       sources: [{ name, domain }], imageUrl, summary, category, major }] }
+ *       sources: [{ name, domain }], imageUrl, summary, category, major,
+ *       motions?: [{ shape, text }] }] }
+ *
+ * `motions` are the questions to take a side on, drafted once per story
+ * (lib/newsMotions): absent until a draft is kept, empty for a story
+ * with no side to take.
  *
  * Stories come back RANKED (see lib/newsRank): near-duplicate headlines
  * from different outlets are clustered into one story carrying every
@@ -34,11 +39,22 @@
  * those, the ticker shows the rest, no overlap.
  */
 
-/* The upstream fetches also use Next's shared data cache (revalidate),
-   so every serverless instance reuses one fetch per window. */
+/* The provider is asked afresh every time (cache: "no-store"). These
+   requests used to go through Next's data cache as well (revalidate, an
+   hour), which answers with the copy it holds and fetches a new one
+   behind the answer: every refresh here was handed the provider's
+   reply to the refresh before it. On a site visited a few times a day
+   that is a day or more behind, and each request set aged on its own:
+   the feed of 2026-12-14 04:04 UTC had nothing newer than 2026-12-11
+   17:56 from the US desks beside stories of 2026-12-13 from the world
+   desks, though both are asked for in the same breath. The copy kept
+   below (memory, then the shared row, one refresh an hour across every
+   instance) is the only cache the feed needs. */
 import { rankStories, toUtcIso } from "@/lib/newsRank";
 import { preferLargerImages, upgradeImage } from "@/lib/newsImages";
 import { after } from "next/server";
+import { attachKept, canDraft, draftMissing, motionDesk } from "@/lib/newsMotions";
+import type { DraftedMotion } from "@/lib/motions";
 import { createAdminClient, hasAdminCredentials } from "@/lib/supabase-admin";
 import { promises as fs } from "fs";
 import os from "os";
@@ -49,7 +65,10 @@ import path from "path";
    interval across every server instance (the shared copy below), with
    headroom for local runs against the same key. */
 const TTL_MS = 60 * 60_000;
-const UPSTREAM_REVALIDATE_S = 60 * 60;
+
+/* The refresh runs behind the response: four provider requests, the
+   picture checks, then one drafting request of up to 45 s. */
+export const maxDuration = 120;
 
 /* The feed is answered from what we have and refreshed behind the
    response once it is older than the TTL, so a cold cache costs one
@@ -65,7 +84,8 @@ const ROW = "feed";
 const CACHE_FILE = path.join(os.tmpdir(), "agorasphere-news-cache.json");
 type Cached = { at: number; body: NewsPayload };
 let cache: Cached | null = null;
-let refreshing: Promise<void> | null = null;
+let refreshing: Promise<boolean> | null = null;
+let drafting: Promise<void> | null = null;
 if (process.env.VERCEL && !hasAdminCredentials()) {
   console.warn("[news] no SUPABASE_SERVICE_ROLE_KEY: the feed cache is per instance");
 }
@@ -129,23 +149,58 @@ async function remember(body: NewsPayload) {
   }
 }
 
+/* The questions already kept for these stories (a database read), so a
+   new feed carries them from its first answer. */
+async function withKept(body: NewsPayload): Promise<NewsPayload> {
+  const desk = body.sample ? null : motionDesk();
+  if (!desk) return body;
+  try {
+    return { ...body, stories: await attachKept(body.stories, desk) };
+  } catch (e) {
+    console.error("[news] the kept questions could not be read", e);
+    return body;
+  }
+}
+
 /* One refresh at a time here; callers share it. With `claimed` the
-   refresh first has to win the shared claim. */
-function refresh(claimed: boolean): Promise<void> {
+   refresh first has to win the shared claim. True when this instance
+   fetched the feed, which is the instance that then drafts for it. */
+function refresh(claimed: boolean): Promise<boolean> {
   if (!refreshing) {
     refreshing = (async () => {
-      if (claimed && !(await claim())) { console.log("[news] another instance is refreshing"); return; }
+      if (claimed && !(await claim())) { console.log("[news] another instance is refreshing"); return false; }
       console.log("[news] refreshing the feed");
-      await remember(await fetchFeed());
+      await remember(await withKept(await fetchFeed()));
+      return true;
     })()
-      .catch((e) => { console.error("[news] refresh failed; serving the last feed", e); })
+      .catch((e) => { console.error("[news] refresh failed; serving the last feed", e); return false; })
       .finally(() => { refreshing = null; });
   }
   return refreshing;
 }
 
+/* Questions for the stories that have none kept, after the feed itself
+   is saved: a slow or failed draft never holds a feed back. The feed is
+   saved again only if it is still the one that was drafted for. */
+function draft(): Promise<void> {
+  if (!drafting) {
+    drafting = (async () => {
+      const body = cache?.body;
+      const desk = body && !body.sample && canDraft() ? motionDesk() : null;
+      if (!body || !desk) return;
+      const stories = await draftMissing(body.stories, desk);
+      if (!stories) return;
+      console.log(`[news] questions drafted: ${stories.filter((s) => s.motions?.length).length} of ${stories.length} stories have some`);
+      if (cache?.body === body) await remember({ ...body, stories });
+    })()
+      .catch((e) => { console.error("[news] drafting failed; the feed goes without new questions", e); })
+      .finally(() => { drafting = null; });
+  }
+  return drafting;
+}
+
 type Source = { name: string; domain: string };
-type Story = { id: string; headline: string; url: string | null; publishedAt: string | null; sources: Source[]; imageUrl?: string | null; summary?: string | null; category?: string | null; major?: boolean };
+type Story = { id: string; headline: string; url: string | null; publishedAt: string | null; sources: Source[]; imageUrl?: string | null; summary?: string | null; category?: string | null; major?: boolean; motions?: DraftedMotion[] };
 type NewsPayload = { sample: boolean; stories: Story[] };
 
 /* Defensive mapper over Particle's story-cluster shape. Field names are
@@ -301,7 +356,7 @@ async function fetchFeed(): Promise<NewsPayload> {
       });
       const res = await fetch(`https://newsdata.io/api/1/latest?${params}`, {
         signal: AbortSignal.timeout(8000),
-        next: { revalidate: UPSTREAM_REVALIDATE_S },
+        cache: "no-store",
       });
       if (!res.ok) return [];
       const first = await res.json();
@@ -311,7 +366,7 @@ async function fetchFeed(): Promise<NewsPayload> {
         try {
           const res2 = await fetch(`https://newsdata.io/api/1/latest?${params}&page=${encodeURIComponent(nextPage)}`, {
             signal: AbortSignal.timeout(8000),
-            next: { revalidate: UPSTREAM_REVALIDATE_S },
+            cache: "no-store",
           });
           if (res2.ok) articles = articles.concat(normalizeNewsData(await res2.json()));
         } catch { /* one page is fine */ }
@@ -337,7 +392,7 @@ async function fetchFeed(): Promise<NewsPayload> {
     try {
       const res = await fetch(
         `https://gnews.io/api/v4/top-headlines?category=general&lang=en&country=us&max=10&apikey=${encodeURIComponent(gnewsKey)}`,
-        { signal: AbortSignal.timeout(8000), next: { revalidate: UPSTREAM_REVALIDATE_S } }
+        { signal: AbortSignal.timeout(8000), cache: "no-store" }
       );
       if (res.ok) {
         const stories = normalizeGNews(await res.json());
@@ -353,6 +408,7 @@ async function fetchFeed(): Promise<NewsPayload> {
       const res = await fetch(url, {
         headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
         signal: AbortSignal.timeout(8000),
+        cache: "no-store",
       });
       if (res.ok) {
         const stories = normalizeParticle(await res.json());
@@ -379,12 +435,12 @@ export async function GET() {
   const known = cache as Cached | null;
   if (known) {
     // Past the TTL: answer with what we have, refresh behind the response.
-    if (Date.now() - known.at >= TTL_MS) after(() => refresh(true));
+    if (Date.now() - known.at >= TTL_MS) after(async () => { if (await refresh(true)) await draft(); });
     return Response.json(known.body);
   }
   // Nothing anywhere yet (the first request after the first deploy):
-  // the one time the fetch is waited for.
-  await refresh(false);
+  // the one time the fetch is waited for. The drafting is not.
+  if (await refresh(false)) after(() => draft());
   const now = cache as Cached | null;
   return Response.json(now?.body ?? { sample: true, stories: SAMPLE });
 }

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { hasAdminCredentials } from "@/lib/supabase-admin";
+import { createAdminClient, hasAdminCredentials } from "@/lib/supabase-admin";
 import { getAppConfig } from "@/lib/appConfig";
 import { emailConfigured } from "@/lib/email";
-import { newsConfigured } from "@/lib/news";
+import { feedState, newsConfigured, newsProvider, type FeedState } from "@/lib/news";
 import { discordConfigured } from "@/lib/discord";
 import { gateConfigured } from "@/lib/discordGate";
 import { readHlsEnv } from "@/lib/recordingEgress";
@@ -20,7 +20,7 @@ export async function GET() {
     /* config table unreachable — leave false */
   }
 
-  const ai = await probeAi();
+  const [ai, newsFeed] = await Promise.all([probeAi(), readFeedState()]);
   return NextResponse.json({
     ok: true,
     ai,
@@ -28,6 +28,10 @@ export async function GET() {
     livekit: Boolean(process.env.LIVEKIT_API_KEY && process.env.LIVEKIT_API_SECRET),
     email: emailConfigured(),
     news: newsConfigured(),
+    /* `news` only says a key is set. These say what the page is given:
+       which provider is asked first, and how fresh the feed it has is. */
+    newsProvider: newsProvider(),
+    newsFeed,
     posthog: Boolean(process.env.POSTHOG_PERSONAL_API_KEY && process.env.POSTHOG_PROJECT_ID),
     /* Exactly what recording and the overflow broadcast read
        (lib/recordingEgress): all six settings, the region and the public
@@ -44,6 +48,19 @@ export async function GET() {
   });
 }
 
+
+/* The feed as the news route last saved it (news_cache), summed up. Null
+   without the service role, where there is no shared copy to read. */
+async function readFeedState(): Promise<FeedState | null> {
+  if (!hasAdminCredentials()) return null;
+  try {
+    const { data } = await createAdminClient().from("news_cache").select("body, fetched_at").eq("key", "feed").maybeSingle();
+    const row = data as { body?: unknown; fetched_at?: string | null } | null;
+    return row ? feedState(row.body, row.fetched_at ?? null) : null;
+  } catch {
+    return null;
+  }
+}
 
 /* Live AI probe: a one-token Gemini call (cached 10 min) so /api/health
    shows whether the key actually works, not just whether it's set. */

@@ -23,6 +23,15 @@ export interface GenerateParams {
   history: ChatTurn[];
   question: string;
   maxOutputTokens?: number;
+  /** The answer is JSON for a program to read. Gemini is asked for JSON
+      and to keep its thinking short: what it thinks counts against
+      maxOutputTokens, and an answer cut off halfway cannot be read. */
+  json?: boolean;
+  /** How long to wait for Gemini when the usual 20 s is too short. */
+  timeoutMs?: number;
+  /** Ask this provider and no other: for work nobody is waiting on,
+      which should not fall through to a provider that bills for it. */
+  only?: "gemini" | "anthropic";
 }
 
 export interface GenerateResult {
@@ -54,6 +63,14 @@ const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL ?? "claude-opus-5";
 const DEFAULT_MAX_TOKENS = 1024;
 const GEMINI_TIMEOUT_MS = 20_000;
 
+/* The current Flash models think at length before answering unless told
+   otherwise, and the thinking is spent out of maxOutputTokens (see
+   lib/factCheck/check.ts, which met this first). "low" is the least
+   every current Flash model takes; a model that won't take the setting
+   at all is asked again without it. */
+const SHORT_THINKING = { thinkingLevel: "low" } as const;
+const noThinkingSetting = new Set<string>();
+
 async function callGemini(params: GenerateParams): Promise<GenerateResult> {
   // 429/5xx from Gemini are usually momentary demand spikes; one short retry
   // rescues most of them without holding the chatbox open long enough to matter.
@@ -80,8 +97,9 @@ async function callGeminiOnce(params: GenerateParams): Promise<GenerateResult> {
     { role: "user", parts: [{ text: params.question }] },
   ];
 
+  const thinking = !!params.json && !noThinkingSetting.has(GEMINI_MODEL);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? GEMINI_TIMEOUT_MS);
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -92,17 +110,24 @@ async function callGeminiOnce(params: GenerateParams): Promise<GenerateResult> {
         contents,
         generationConfig: {
           maxOutputTokens: params.maxOutputTokens ?? DEFAULT_MAX_TOKENS,
+          ...(params.json ? { responseMimeType: "application/json" } : {}),
+          ...(thinking ? { thinkingConfig: SHORT_THINKING } : {}),
         },
       }),
     });
 
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
+      if (res.status === 400 && thinking && /thinking/i.test(detail)) {
+        noThinkingSetting.add(GEMINI_MODEL);
+        return await callGeminiOnce(params);
+      }
       throw new Error(`Gemini ${res.status}: ${detail.slice(0, 300)}`);
     }
 
     const data = await res.json();
     const answer: string = (data.candidates?.[0]?.content?.parts ?? [])
+      .filter((part: { thought?: boolean }) => !part.thought)
       .map((part: { text?: string }) => part.text ?? "")
       .join("")
       .trim();
@@ -169,7 +194,7 @@ export function configuredProviders(): ("gemini" | "anthropic")[] {
 }
 
 export async function generateAnswer(params: GenerateParams): Promise<GenerateResult> {
-  const providers = configuredProviders();
+  const providers = configuredProviders().filter((p) => !params.only || p === params.only);
   if (providers.length === 0) throw new NoProviderConfiguredError();
 
   const causes: { provider: string; error: unknown }[] = [];

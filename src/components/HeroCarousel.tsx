@@ -35,7 +35,7 @@ import {
 import { createPortal } from "react-dom";
 import { outletIcon } from "@/lib/outlets";
 import { expandQueue, openQueue, useQueue } from "@/lib/queue";
-import { topicFor } from "@/components/NewsPage";
+import { topicFor } from "@/lib/news";
 import { Icon } from "@/components/icons";
 import { roomPath } from "@/lib/urls";
 import { enterRoom } from "@/lib/enterRoom";

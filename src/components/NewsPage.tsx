@@ -1,17 +1,24 @@
 "use client";
 
-/* News tab — the day's world headlines, each one a discussion waiting to
-   happen. The gold-framed Today's Motion (a real news_topics row) sits on
-   top; below it the live ranked feed from /api/news: major stories as
-   image cards, the rest as a list. Every story has a real "Read article"
-   link to the outlet and a one-click "Start a discussion" that prefills
-   the create modal with the headline as the motion. Curated news_topics
-   rows (suggested motions) render as their own section when present. */
+/* News tab — the day's headlines, each one a tap from a conversation.
+
+   The ranked feed from /api/news: major stories as picture cards, the
+   rest as smaller ones. On every story, the questions drafted from it
+   (a headline reports; a question has two sides), each with the number
+   of people waiting in its line: a tap opens the queue on that question
+   with the side still to pick. Above them, any room already talking
+   about the story (live, or a posted recording), and under them the
+   outlet's own article and "Start a discussion".
+
+   Today's Motion and the curated topics are news_topics rows; the table
+   has been empty since it was made, and with no rows neither section is
+   drawn, nor is anything asked on their behalf beyond the one read. */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import useScrollMemory from "@/lib/useScrollMemory";
 import { createClient } from "@/lib/supabase-browser";
-import { leaveQueue as leaveTopicQueue, openQueue, useQueue } from "@/lib/queue";
+import { expandQueue, openQueue, useQueue } from "@/lib/queue";
 import { Icon } from "@/components/icons";
 import useEscapeClose from "@/lib/useEscapeClose";
 import type { SeedNewsItem } from "@/lib/seed-content";
@@ -19,6 +26,10 @@ import { useRouter } from "next/navigation";
 import { requestCreate } from "@/components/GlobalActions";
 import { navigateTo } from "@/lib/progress";
 import { outletIcon } from "@/lib/outlets";
+import { topicFor } from "@/lib/news";
+import { MOTION_SHAPES, type DraftedMotion } from "@/lib/motions";
+import { questionsFor, roomsFor, sameWords, type AskedTopic, type RoomRow, type StoryQuestion, type StoryRoom, type TopicLine } from "@/lib/newsTies";
+import { replayPath, roomPath } from "@/lib/urls";
 
 interface Props {
   /** Always open as a route; false only when hosted as an overlay. */
@@ -46,20 +57,19 @@ type Story = {
   summary?: string | null;
   category?: string | null;
   major?: boolean;
+  /** Drafted questions: absent until a draft is kept, empty for a story with no side to take. */
+  motions?: DraftedMotion[];
 };
 
-/* NewsData categories → our topic keys (world desk → Foreign Policy). */
-export function topicFor(category: string | null | undefined): string {
-  switch (category) {
-    case "politics": return "politics-law";
-    case "business": return "economics";
-    case "science":
-    case "technology": return "science-tech";
-    case "sports": return "sports";
-    case "entertainment": return "culture";
-    default: return "foreign-policy";
-  }
-}
+/* Who is waiting and what is on, asked again this often while the page is in view. */
+const TIES_EVERY_MS = 30_000;
+/* A recording is tied to a story for as long as the story could be in the feed. */
+const RECORDINGS_WITHIN_MS = 7 * 24 * 60 * 60_000;
+const ROOM_COLS = "id, motion, status, viewer_count, thumbnail_url, recording_url, recording_visibility, recording_deleted_at, recording_started_at, recording_ended_at, started_at, ended_at";
+type Ties = { lines: TopicLine[]; asked: AskedTopic[]; rooms: RoomRow[] };
+const NO_TIES: Ties = { lines: [], asked: [], rooms: [] };
+const NONE: { questions: StoryQuestion[]; rooms: StoryRoom[] } = { questions: [], rooms: [] };
+
 
 /* NewsData timestamps arrive as "YYYY-MM-DD HH:MM:SS" in UTC. */
 function timeAgo(iso: string | null | undefined): string {
@@ -100,7 +110,7 @@ function Outlets({ sources, max = 3 }: { sources: Source[]; max?: number }) {
    pill for the outbound link, solid blue for the primary action, solid
    purple for queueing. */
 const readBtn: React.CSSProperties = {
-  border: "0.5px solid #3f3f48", background: "transparent", color: "#e5e5ec",
+  border: "var(--edge-strong)", background: "transparent", color: "#e5e5ec",
   borderRadius: 999, padding: "8px 14px", fontSize: 12, fontWeight: 500,
   cursor: "pointer", fontFamily: "inherit",
   textDecoration: "none", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
@@ -118,6 +128,78 @@ const discussBtn: React.CSSProperties = {
   cursor: "pointer", fontFamily: "inherit",
   whiteSpace: "nowrap", textAlign: "center", display: "block", width: "100%",
 };
+const sectionLabel: React.CSSProperties = { color: "#9a9aa4", fontSize: 12, fontWeight: 600, margin: "0 0 10px" };
+
+const shapeLabel = (q: StoryQuestion) =>
+  q.shape ? MOTION_SHAPES.find((s) => s.key === q.shape)?.label ?? "" : "From a reader";
+
+/* The rooms already talking about a story: one tap into a live one, or
+   to a posted recording. */
+function Rooms({ rooms, headline }: { rooms: StoryRoom[]; headline: string }) {
+  if (rooms.length === 0) return null;
+  return (
+    <div className="news-rooms">
+      {rooms.slice(0, 2).map((r) => (
+        <Link key={r.id} href={r.live ? roomPath(r) : replayPath(r)} className="news-room">
+          <span className="news-room-what">
+            {r.live ? (
+              <><span className="feed-live-dot" aria-hidden="true" style={{ marginRight: 6 }} />Live now · {r.watching} watching</>
+            ) : (
+              <>Recording{r.minutes ? ` · ${r.minutes} min` : ""}</>
+            )}
+          </span>
+          {sameWords(r.motion) !== sameWords(headline) && <span className="news-room-motion">{r.motion}</span>}
+          <span className={r.live ? "news-room-go is-live" : "news-room-go"}>{r.live ? "Join" : "Watch"}</span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+/* The questions on a story. A tap on one opens the queue on it, side
+   still to pick; "Ask your own" opens the queue at the writing step. */
+function Questions({ story, list, mine, onPick, onAsk }: {
+  story: Story;
+  list: StoryQuestion[];
+  mine: (q: StoryQuestion) => boolean;
+  onPick: (q: StoryQuestion) => void;
+  onAsk: () => void;
+}) {
+  /* Nothing drafted yet: the queue drafts on the tap, as it did before. */
+  if (!Array.isArray(story.motions) && list.length === 0) {
+    return <button type="button" onClick={onAsk} style={queueBtn}>Queue a conversation</button>;
+  }
+  return (
+    <div className="news-qs">
+      <p className="news-qs-head">{list.length > 0 ? "Take a side" : "No side to take on this one"}</p>
+      {list.map((q) => {
+        const waiting = mine(q) ? "You’re in line" : q.waiting > 0 ? `${q.waiting} in line` : "";
+        return (
+          <button
+            key={q.text}
+            type="button"
+            className="news-q"
+            onClick={() => onPick(q)}
+            title={q.waiting > 0 ? `${q.pro} for · ${q.con} against` : undefined}
+          >
+            <span className="news-q-shape">{shapeLabel(q)}</span>
+            <span className="news-q-text">{q.text}</span>
+            {waiting && (
+              <span className={mine(q) ? "news-q-line is-mine" : "news-q-line"}>
+                <span className="news-q-dot" aria-hidden="true" />
+                {waiting}
+              </span>
+            )}
+            <Icon name="chevron-right" size={14} className="news-q-go" />
+          </button>
+        );
+      })}
+      <button type="button" className="news-q-own" onClick={onAsk}>
+        <Icon name="pencil" size={12} /> Ask your own question
+      </button>
+    </div>
+  );
+}
 
 function resetCountdown(): string {
   const now = new Date();
@@ -139,6 +221,7 @@ export default function NewsPage({ open = true, onClose, onStartDebate: startDeb
   const [voted, setVoted] = useState<"pro" | "con" | null>(null);
   const [liveNow, setLiveNow] = useState(0);
   const [stories, setStories] = useState<Story[] | null>(null); // null = loading
+  const [ties, setTies] = useState<Ties>(NO_TIES);
 
   /* Live ranked feed — never renders sample data. */
   useEffect(() => {
@@ -153,21 +236,72 @@ export default function NewsPage({ open = true, onClose, onStartDebate: startDeb
   const majors = useMemo(() => (stories ?? []).filter((s) => s.major), [stories]);
   const rest = useMemo(() => (stories ?? []).filter((s) => !s.major), [stories]);
 
-  /* ── Queue a conversation a headline ──
-     queue_for_headline turns the headline into a debate_topics question
-     and joins its matchmaking queue; while anything is queued we poll
-     check_topic_match exactly like the Browse board and jump into the
-     room on a match. */
-  /* The queue panel (lib/queue.ts) owns queueing; a story's button opens it. */
+  /* The queue panel (lib/queue.ts) owns queueing; a story opens it. */
   const queue = useQueue();
-  /* By the article, not by the question: what you are waiting on is a
-     question drawn from the story, not the headline itself. */
-  const queuedTopicFor = (st: Story) => queue.entries.find((e) => !!st.url && e.sourceUrl === st.url)?.topicId ?? null;
+  const storyOf = (st: Story) => ({ headline: st.headline, summary: st.summary ?? null, category: st.category ?? null });
+  /* At the question step: the drafted questions again, or your own words. */
   const queueUp = (st: Story) => openQueue({
     id: null, question: st.headline, topicKey: topicFor(st.category), queueCount: 0, sourceUrl: st.url,
-    story: { headline: st.headline, summary: st.summary ?? null, category: st.category ?? null },
+    story: storyOf(st),
   });
-  const leaveQueue = (st: Story) => { const id = queuedTopicFor(st); if (id) void leaveTopicQueue(id); };
+  /* Waiting on it already: by what the database last said, or by what
+     this tab did a moment ago. */
+  const mine = (q: StoryQuestion) => q.mine || queue.entries.some((e) => sameWords(e.question) === sameWords(q.text));
+  /* A question straight from the card: the panel opens with it picked
+     and the side still to choose. Joined by its words (id null), as
+     every question from a story is, so "Another question about this
+     story" in the panel can't carry this one's line to the next. */
+  const takeSide = (st: Story, q: StoryQuestion) => {
+    if (mine(q)) { expandQueue(); return; }
+    openQueue({
+      id: null, question: q.text, topicKey: topicFor(st.category),
+      queueCount: q.waiting, proCount: q.pro, conCount: q.con, sourceUrl: st.url,
+      story: storyOf(st), framed: true,
+    });
+  };
+
+  /* ── What is going on around each story ──
+     Who is waiting on which question (get_debate_topics), the questions
+     people queued on from these articles (debate_topics.source_url),
+     and the rooms that could be about them: live ones, and recordings
+     of the last week. Three small reads, again every half minute while
+     the page is in view and whenever this account's own lines change. */
+  const urls = useMemo(() => (stories ?? []).map((s) => s.url).filter((u): u is string => !!u), [stories]);
+  const waitingOn = queue.entries.map((e) => e.topicId).join(",");
+  useEffect(() => {
+    if (!open || urls.length === 0) return;
+    let alive = true;
+    const load = async () => {
+      if (document.visibilityState !== "visible") return;
+      const since = new Date(Date.now() - RECORDINGS_WITHIN_MS).toISOString();
+      const [lines, asked, live, recorded] = await Promise.all([
+        supabase.rpc("get_debate_topics"),
+        supabase.from("debate_topics").select("id, question, source_url").in("source_url", urls),
+        supabase.from("debate_rooms").select(ROOM_COLS).eq("status", "live").eq("is_private", false).limit(60),
+        supabase.from("debate_rooms").select(ROOM_COLS).eq("status", "ended").eq("is_private", false)
+          .not("recording_url", "is", null).is("recording_deleted_at", null)
+          .gte("ended_at", since).order("ended_at", { ascending: false }).limit(60),
+      ]);
+      if (!alive) return;
+      setTies({
+        lines: (lines.data ?? []) as TopicLine[],
+        asked: (asked.data ?? []) as AskedTopic[],
+        rooms: [...((live.data ?? []) as RoomRow[]), ...((recorded.data ?? []) as RoomRow[])],
+      });
+    };
+    void load();
+    const beat = setInterval(() => void load(), TIES_EVERY_MS);
+    const seen = () => void load();
+    document.addEventListener("visibilitychange", seen);
+    return () => { alive = false; clearInterval(beat); document.removeEventListener("visibilitychange", seen); };
+  }, [open, urls, supabase, waitingOn]);
+  const tied = useMemo(
+    () => new Map((stories ?? []).map((st) => [st.id, {
+      questions: questionsFor(st, ties.lines, ties.asked),
+      rooms: roomsFor(st, ties.rooms, ties.asked),
+    }])),
+    [stories, ties],
+  );
 
   /* Friends lists show "In queue" while we wait — clear it on unmount. */
   /* A hero tap on a phone arrives with ?story=<id>: scroll that card
@@ -201,23 +335,12 @@ export default function NewsPage({ open = true, onClose, onStartDebate: startDeb
   useEffect(() => {
     if (!open) return;
     (async () => {
-      const { count } = await supabase
-        .from("debate_rooms")
-        .select("*", { count: "exact", head: true })
-        .eq("status", "live");
-      setLiveNow(count ?? 0);
-    })();
-  }, [open, supabase]);
-
-  useEffect(() => {
-    if (!open) return;
-    (async () => {
       const { data, error } = await supabase
         .from("news_topics")
         .select("*")
         .order("created_at", { ascending: false })
         .limit(12);
-      if (error || !data?.length) return; // migration not run or table empty — keep seeds
+      if (error || !data?.length) return; // no curated rows: neither section is drawn
       const dailyRow = data.find((d) => d.is_daily_motion);
       if (dailyRow) {
         setDailyId(dailyRow.id);
@@ -226,6 +349,13 @@ export default function NewsPage({ open = true, onClose, onStartDebate: startDeb
           proVotes: dailyRow.pro_votes,
           conVotes: dailyRow.con_votes,
         });
+        /* How many discussions are live, shown beside the day's motion
+           and nowhere else: not counted when there isn't one. */
+        const { count } = await supabase
+          .from("debate_rooms")
+          .select("*", { count: "exact", head: true })
+          .eq("status", "live");
+        setLiveNow(count ?? 0);
       }
       const rest = data.filter((d) => !d.is_daily_motion);
       if (rest.length) {
@@ -284,7 +414,7 @@ export default function NewsPage({ open = true, onClose, onStartDebate: startDeb
       <div className="shell-page-inner" style={{ maxWidth: 1800, margin: 0, padding: "20px 24px 40px", boxSizing: "border-box" }}>
         <div className="page-head news-head">
           <h1 className="page-title">News</h1>
-          <span className="text-[12px] news-sub" style={{ color: "#8b8b94" }}>Today&apos;s headlines, turned into topics</span>
+          <span className="text-[12px] news-sub" style={{ color: "#8b8b94" }}>Headlines, and the questions to take a side on</span>
           <span className="text-[12px] ml-auto whitespace-nowrap news-date" style={{ color: "#8b8b94" }}>
             {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
           </span>
@@ -372,103 +502,97 @@ export default function NewsPage({ open = true, onClose, onStartDebate: startDeb
           <>
             {majors.length > 0 && (
               <>
-                <p className="m-0 mb-2.5 text-[11px] font-bold" style={{ color: "#9a9aa4", letterSpacing: "0.09em" }}>MAJOR STORIES</p>
-                <div className="grid mb-6 news-major-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(440px, 100%), 1fr))", gap: 16 }}>
-                  {majors.map((st) => (
-                    <div key={st.id} data-story-id={st.id} className="news-story flex flex-col overflow-hidden" style={card}>
-                      <div style={{ aspectRatio: "16 / 9", background: "linear-gradient(135deg,#0d1b3e,#1e0533)", position: "relative", overflow: "hidden" }}>
-                        {st.imageUrl && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={st.imageUrl}
-                            alt=""
-                            loading="lazy"
-                            onError={(e) => { e.currentTarget.style.display = "none"; }}
-                            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 30%" }}
-                          />
-                        )}
-                      </div>
-                      <div className="flex flex-col gap-2.5 flex-1" style={{ padding: "16px 18px 18px" }}>
-                        <p className="m-0 text-[17px]" style={{ color: "#f5f5f0", fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, lineHeight: 1.25 }}>
-                          {st.headline}
-                        </p>
-                        {st.summary && (
-                          <p className="m-0 text-[13px]" style={{ color: "#a9a9b4", lineHeight: 1.5, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                            {st.summary}
+                <p style={sectionLabel}>Major stories</p>
+                <div className="grid mb-6 news-major-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(340px, 100%), 1fr))", gap: 16 }}>
+                  {majors.map((st) => {
+                    const t = tied.get(st.id) ?? NONE;
+                    return (
+                      <div key={st.id} data-story-id={st.id} className="news-story flex flex-col overflow-hidden" style={card}>
+                        <div style={{ aspectRatio: "16 / 9", background: "#000", position: "relative", overflow: "hidden" }}>
+                          {st.imageUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={st.imageUrl}
+                              alt=""
+                              loading="lazy"
+                              onError={(e) => { e.currentTarget.style.display = "none"; }}
+                              style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 30%" }}
+                            />
+                          )}
+                        </div>
+                        <div className="flex flex-col gap-2.5 flex-1" style={{ padding: "16px 18px 18px" }}>
+                          <p className="m-0 text-[17px]" style={{ color: "#f5f5f0", fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, lineHeight: 1.25 }}>
+                            {st.headline}
                           </p>
-                        )}
-                        <div className="flex items-center gap-2 flex-wrap mt-auto">
-                          <Outlets sources={st.sources} />
-                          {st.publishedAt && <span className="text-[10.5px]" style={{ color: "#7f7f89" }}>· {timeAgo(st.publishedAt)}</span>}
-                        </div>
-                        <div className="flex flex-col items-stretch gap-2 mt-1">
-                          {st.url && (
-                            <a href={st.url} target="_blank" rel="noopener noreferrer" style={readBtn}>Read at {st.sources[0]?.name ?? "source"} ↗</a>
+                          {st.summary && (
+                            <p className="m-0 text-[13px]" style={{ color: "#a9a9b4", lineHeight: 1.5, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                              {st.summary}
+                            </p>
                           )}
-                          <button onClick={() => onStartDebate(st.headline, topicFor(st.category))} style={discussBtn}>
-                            Start a discussion
-                          </button>
-                          {queuedTopicFor(st) ? (
-                            <div className="flex flex-col gap-1.5">
-                              <p className="m-0 text-[11px] text-center" style={{ color: "#c9b8f2" }}>
-                                <span className="feed-live-dot" aria-hidden="true" style={{ background: "#c9b8f2", boxShadow: "none", marginRight: 5 }} />In queue — waiting for a partner
-                              </p>
-                              <button onClick={() => leaveQueue(st)} disabled={queue.busy} style={{ ...readBtn, width: "100%" }}>
-                                Leave queue
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="flex flex-col gap-1.5">
-                              <button onClick={() => queueUp(st)} style={queueBtn}>
-                                Queue a conversation
-                              </button>
-                            </div>
-                          )}
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Outlets sources={st.sources} />
+                            {st.publishedAt && <span className="text-[10.5px]" style={{ color: "#7f7f89" }}>· {timeAgo(st.publishedAt)}</span>}
+                          </div>
+                          <Rooms rooms={t.rooms} headline={st.headline} />
+                          <Questions story={st} list={t.questions} mine={mine} onPick={(q) => takeSide(st, q)} onAsk={() => queueUp(st)} />
+                          <div className="news-actions" style={{ marginTop: "auto" }}>
+                            {st.url && (
+                              <a href={st.url} target="_blank" rel="noopener noreferrer" style={readBtn}>Read at {st.sources[0]?.name ?? "source"} ↗</a>
+                            )}
+                            <button type="button" onClick={() => onStartDebate(st.headline, topicFor(st.category))} style={discussBtn}>
+                              Start a discussion
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}
 
-            {/* ── More headlines: compact rows ── */}
+            {/* ── More headlines: smaller cards, the same parts ── */}
             {rest.length > 0 && (
               <>
-                <p className="m-0 mb-2.5 text-[11px] font-bold" style={{ color: "#9a9aa4", letterSpacing: "0.09em" }}>MORE HEADLINES</p>
-                <div className="flex flex-col gap-2.5 mb-6">
-                  {rest.map((st) => (
-                    <div key={st.id} data-story-id={st.id} className="news-story flex items-center gap-4 flex-wrap" style={{ ...card, padding: "14px 18px" }}>
-                      {st.imageUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={st.imageUrl}
-                          alt=""
-                          className="shrink-0"
-                          loading="lazy"
-                          onError={(e) => { e.currentTarget.style.display = "none"; }}
-                          style={{ width: 76, height: 76, borderRadius: 10, objectFit: "cover" }}
-                        />
-                      ) : (
-                        <span className="shrink-0" style={{ width: 9, height: 9, borderRadius: "50%", background: "#4a9eff" }} />
-                      )}
-                      <div className="flex-1" style={{ minWidth: 220 }}>
-                        <p className="m-0 text-[15px]" style={{ color: "#f5f5f0", fontWeight: 600, lineHeight: 1.35 }}>{st.headline}</p>
-                        <p className="m-0 mt-0.5 flex items-center gap-2 flex-wrap">
-                          <Outlets sources={st.sources} max={2} />
-                          {st.publishedAt && <span className="text-[10.5px]" style={{ color: "#7f7f89" }}>· {timeAgo(st.publishedAt)}</span>}
-                        </p>
+                <p style={sectionLabel}>More headlines</p>
+                <div className="grid mb-6 news-more-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(480px, 100%), 1fr))", gap: 12 }}>
+                  {rest.map((st) => {
+                    const t = tied.get(st.id) ?? NONE;
+                    return (
+                      <div key={st.id} data-story-id={st.id} className="news-story flex flex-col gap-2.5" style={{ ...card, padding: "14px 18px 16px" }}>
+                        <div className="flex items-start gap-3.5">
+                          {st.imageUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={st.imageUrl}
+                              alt=""
+                              className="shrink-0"
+                              loading="lazy"
+                              onError={(e) => { e.currentTarget.style.display = "none"; }}
+                              style={{ width: 72, height: 72, borderRadius: 10, objectFit: "cover" }}
+                            />
+                          )}
+                          <div className="flex-1 min-w-0">
+                            <p className="m-0 text-[15px]" style={{ color: "#f5f5f0", fontWeight: 600, lineHeight: 1.35 }}>{st.headline}</p>
+                            <p className="m-0 mt-1 flex items-center gap-2 flex-wrap">
+                              <Outlets sources={st.sources} max={2} />
+                              {st.publishedAt && <span className="text-[10.5px]" style={{ color: "#7f7f89" }}>· {timeAgo(st.publishedAt)}</span>}
+                            </p>
+                          </div>
+                        </div>
+                        <Rooms rooms={t.rooms} headline={st.headline} />
+                        <Questions story={st} list={t.questions} mine={mine} onPick={(q) => takeSide(st, q)} onAsk={() => queueUp(st)} />
+                        <div className="news-actions" style={{ marginTop: "auto" }}>
+                          {st.url && (
+                            <a href={st.url} target="_blank" rel="noopener noreferrer" style={readBtn}>Read at {st.sources[0]?.name ?? "source"} ↗</a>
+                          )}
+                          <button type="button" onClick={() => onStartDebate(st.headline, topicFor(st.category))} style={discussBtn}>
+                            Start a discussion
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex flex-col items-stretch gap-2 shrink-0" style={{ width: 190 }}>
-                        {st.url && (
-                          <a href={st.url} target="_blank" rel="noopener noreferrer" style={readBtn}>Read at {st.sources[0]?.name ?? "source"} ↗</a>
-                        )}
-                        <button onClick={() => onStartDebate(st.headline, topicFor(st.category))} style={discussBtn}>
-                          Start a discussion
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}

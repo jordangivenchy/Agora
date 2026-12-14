@@ -113,11 +113,17 @@ export function pickMotion(question: string): void {
   if (!p) return;
   set({ preview: { ...p, question, framed: true }, error: null });
 }
-/** Back to the questions, to pick a different one. */
+/* Back to the questions, to pick a different one. What was known about
+   the one let go (its topic, who is waiting on it) goes with it: the
+   news page opens a question with its line already counted, and the
+   next question picked is not that line's. */
 export function unpickMotion(): void {
   const p = state.preview;
   if (!p?.story) return;
-  set({ preview: { ...p, question: p.story.headline, framed: false }, error: null });
+  set({
+    preview: { ...p, id: null, question: p.story.headline, framed: false, queueCount: 0, proCount: undefined, conCount: undefined },
+    error: null,
+  });
 }
 export function expandQueue(): void { set({ open: true }); }
 /** Down to the pill (or away, when nothing is waiting). The offer is dropped. */

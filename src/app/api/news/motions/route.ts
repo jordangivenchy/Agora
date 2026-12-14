@@ -10,7 +10,12 @@
    exact text of the question — two people reading the same story have
    to be offered the same sentence or they wait in two queues of one.
    Without the service role (a local run) there is nowhere shared to
-   keep them, so each caller drafts their own; production has it. */
+   keep them, so each caller drafts their own; production has it.
+
+   The news feed drafts the same way for every story as it refreshes
+   (lib/newsMotions), under the same key, so most stories arrive here
+   already drafted and this only reads. A reply that can't be read is
+   an error for the caller, never a kept "no argument here". */
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase-server";
@@ -19,7 +24,7 @@ import { configuredProviders, generateAnswer } from "@/lib/ai/provider";
 import {
   MOTION_SYSTEM,
   motionRequest,
-  parseMotions,
+  readMotions,
   storyKey,
   type DraftedMotion,
 } from "@/lib/motions";
@@ -78,9 +83,14 @@ export async function POST(req: Request) {
       system: MOTION_SYSTEM,
       history: [],
       question: motionRequest({ headline, summary, category }),
-      maxOutputTokens: 600,
+      /* Room for the model's thinking as well as its answer: at 600 a
+         thinking model can spend the lot before the first bracket. */
+      maxOutputTokens: 2048,
+      json: true,
     });
-    motions = parseMotions(answer);
+    const read = readMotions(answer);
+    if (!read) throw new Error(`the reply could not be read: ${answer.slice(0, 120)}`);
+    motions = read;
   } catch (e) {
     console.error("[motions] drafting failed", e);
     return NextResponse.json({ error: "Couldn't draft questions for this story — write your own." }, { status: 502 });

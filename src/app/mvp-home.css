@@ -3425,3 +3425,60 @@ body { background: transparent; }
    lets go after a moment. Transition, not keyframes. */
 .news-story { transition: box-shadow 0.9s ease; }
 .news-story--hit { box-shadow: 0 0 0 2px #ffb700, 0 0 24px rgba(255,183,0,0.35) !important; }
+
+/* A story's questions (NewsPage.tsx): one row each, a line between,
+   nothing behind them. The row is the button: a tap opens the queue on
+   that question. */
+.news-qs { display: flex; flex-direction: column; }
+.news-qs-head { margin: 2px 0 6px; font-size: 12px; font-weight: 600; color: #9a9aa4; }
+.news-q {
+  display: grid; grid-template-columns: 104px minmax(0, 1fr) auto 14px; align-items: baseline; column-gap: 12px;
+  width: 100%; margin: 0; padding: 10px 0; border: 0; border-top: var(--edge); border-radius: 0;
+  background: transparent; color: #e5e5ec; font: inherit; text-align: left; cursor: pointer;
+}
+.news-q-shape { font-size: 11px; color: #8b8b94; white-space: nowrap; }
+.news-q-text { font-size: 13.5px; line-height: 1.4; color: #e5e5ec; transition: color 0.15s ease; }
+.news-q-line { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: #c9b8f2; white-space: nowrap; }
+.news-q-line.is-mine { color: #ffb700; }
+.news-q-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.news-q-go { grid-column: -2 / -1; grid-row: 1 / span 2; align-self: center; color: #7f7f89; transition: color 0.15s ease; }
+/* In a major card's narrower column the line goes under the question,
+   so the question keeps the width. */
+.news-major-grid .news-q { grid-template-columns: 104px minmax(0, 1fr) 14px; row-gap: 3px; }
+.news-major-grid .news-q-line { grid-column: 2; grid-row: 2; }
+.news-q:hover .news-q-text, .news-q:focus-visible .news-q-text { color: #fff; }
+.news-q:hover .news-q-go, .news-q:focus-visible .news-q-go { color: #2f7fe0; }
+.news-q:focus-visible, .news-q-own:focus-visible, .news-room:focus-visible { outline: 2px solid #ffb700; outline-offset: 2px; }
+.news-q-own {
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start;
+  margin: 0; padding: 10px 0 2px; border: 0; border-top: var(--edge); width: 100%;
+  background: transparent; color: #8b8b94; font: inherit; font-size: 12px; cursor: pointer; transition: color 0.15s ease;
+}
+.news-q-own:hover { color: #e5e5ec; }
+
+/* The rooms already on a story: live, or a posted recording. */
+.news-rooms { display: flex; flex-direction: column; }
+.news-room {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px;
+  padding: 10px 0; border-top: var(--edge); color: #e5e5ec; text-decoration: none;
+}
+.news-room-what { font-size: 12.5px; font-weight: 600; color: #f5f5f0; }
+.news-room-motion { grid-column: 1; font-size: 12px; color: #a9a9b4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.news-room-go {
+  grid-column: 2; grid-row: 1 / span 2; padding: 6px 14px; border: var(--edge-strong); border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: #e5e5ec;
+}
+.news-room-go.is-live { border-color: #2f7fe0; background: #2f7fe0; color: #fff; }
+
+/* Under the questions: the outlet's article and a room of your own. */
+.news-actions { display: flex; gap: 8px; padding-top: 4px; }
+.news-actions > * { flex: 1 1 0; min-width: 0; }
+
+@media (max-width: 640px) {
+  /* The kind of question above its words: the words get the width. */
+  .news-q, .news-major-grid .news-q { grid-template-columns: minmax(0, 1fr) 14px; row-gap: 2px; }
+  .news-q-shape { grid-column: 1; grid-row: 1; }
+  .news-q-text { grid-column: 1; grid-row: 2; }
+  .news-q-line, .news-major-grid .news-q-line { grid-column: 1; grid-row: 3; }
+  .news-q-go { grid-row: 1 / span 3; }
+}

@@ -75,7 +75,7 @@ export function motionOk(text: string): boolean {
   return motionProblem(text) === null;
 }
 
-export const MOTION_SYSTEM = `You turn a news story into questions people can take sides on at AgoraSphere, a live debate platform. Someone picks one of your questions, takes a side, and is matched with a person who takes the other.
+const MOTION_RULES = `You turn a news story into questions people can take sides on at AgoraSphere, a live debate platform. Someone picks one of your questions, takes a side, and is matched with a person who takes the other.
 
 Write exactly four questions about the story, one of each shape:
 - policy: should someone act, and how
@@ -92,10 +92,24 @@ Rules:
 - Under 120 characters. One sentence, ending in a question mark.
 - Stay on the story you are given. Do not invent facts, numbers or quotes.
 
-Some stories carry no argument at all — a death, a verdict already reached, a disaster with nobody to blame. When that is true, return an empty list rather than forcing a side.
+Some stories carry no argument at all — a death, a verdict already reached, a disaster with nobody to blame. When that is true, return an empty list rather than forcing a side.`;
+
+export const MOTION_SYSTEM = `${MOTION_RULES}
 
 Answer with JSON only, no prose and no code fence:
 [{"shape":"policy","text":"…"},{"shape":"judgment","text":"…"},{"shape":"prediction","text":"…"},{"shape":"priority","text":"…"}]`;
+
+/* The same rules for a whole feed in one request. The news page shows
+   the questions on every story, so they are drafted when the feed
+   refreshes rather than when someone taps: one request for all the new
+   stories, because the free tier counts requests, and the fact checker
+   lives on the same key. */
+export const FEED_MOTION_SYSTEM = `${MOTION_RULES}
+
+You are given several stories at once, numbered. Treat each one by itself: four questions for each, or an empty list for a story that carries no argument. Never carry one story's facts into another story's questions.
+
+Answer with JSON only, no prose and no code fence, with one entry for every story you were given, in the order given:
+[{"story":1,"motions":[{"shape":"policy","text":"…"},{"shape":"judgment","text":"…"},{"shape":"prediction","text":"…"},{"shape":"priority","text":"…"}]},{"story":2,"motions":[]}]`;
 
 /** The story as the model sees it. */
 export function motionRequest(story: MotionStory): string {
@@ -107,25 +121,36 @@ export function motionRequest(story: MotionStory): string {
   return parts.join("\n");
 }
 
+/** Several stories as the model sees them, numbered from 1. */
+export function feedMotionRequest(stories: MotionStory[]): string {
+  return stories.map((story, i) => `Story ${i + 1}\n${motionRequest(story)}`).join("\n\n");
+}
+
 const SHAPES = new Set<string>(MOTION_SHAPES.map((s) => s.key));
 
-/* A model that was told to answer in JSON mostly does; this survives the
-   times it wraps the array in a fence or a sentence, and drops anything
-   that wouldn't pass the same check a typed question has to pass. */
-export function parseMotions(raw: string): DraftedMotion[] {
+/* The list in a reply. A model that was told to answer in JSON mostly
+   does; this survives the times it wraps the array in a fence or a
+   sentence. Null when there is no list to read: no brackets, or a reply
+   cut off before it closed. */
+function listIn(raw: string): unknown[] | null {
   const start = raw.indexOf("[");
   const end = raw.lastIndexOf("]");
-  if (start < 0 || end <= start) return [];
-  let parsed: unknown;
+  if (start < 0 || end <= start) return null;
   try {
-    parsed = JSON.parse(raw.slice(start, end + 1));
+    const parsed: unknown = JSON.parse(raw.slice(start, end + 1));
+    return Array.isArray(parsed) ? parsed : null;
   } catch {
-    return [];
+    return null;
   }
-  if (!Array.isArray(parsed)) return [];
+}
+
+/* The questions worth offering out of what came back: anything that
+   wouldn't pass the check a typed question has to pass is dropped, and
+   one of each shape is kept, in the order the shapes are listed. */
+function usable(items: unknown[]): DraftedMotion[] {
   const out: DraftedMotion[] = [];
   const seen = new Set<string>();
-  for (const item of parsed) {
+  for (const item of items) {
     if (!item || typeof item !== "object") continue;
     const { shape, text } = item as { shape?: unknown; text?: unknown };
     if (typeof shape !== "string" || typeof text !== "string") continue;
@@ -136,6 +161,44 @@ export function parseMotions(raw: string): DraftedMotion[] {
     seen.add(key);
     out.push({ shape: shape as MotionShape, text: clean });
   }
-  /* In the order the shapes are listed, whatever order they came back in. */
   return MOTION_SHAPES.flatMap((s) => out.filter((m) => m.shape === s.key).slice(0, 1));
+}
+
+/* What a reply says about one story: its questions; an empty list,
+   which is the model saying there is no side to take; or null, when the
+   reply can't be read or none of its questions will do. The difference
+   matters to whoever keeps the answer: this used to hand back an empty
+   list for all three, so a reply that failed was kept as "no argument
+   here" and that story was never asked about again. (All three drafts
+   kept in production by 2026-12-14 were empty lists, one of them for a
+   Supreme Court ruling on voter data.) */
+export function readMotions(raw: string): DraftedMotion[] | null {
+  const list = listIn(raw);
+  if (!list) return null;
+  if (list.length === 0) return [];
+  const kept = usable(list);
+  return kept.length > 0 ? kept : null;
+}
+
+/** The questions in a reply, or none: for showing, not for keeping. */
+export function parseMotions(raw: string): DraftedMotion[] {
+  return readMotions(raw) ?? [];
+}
+
+/* One answer for each story asked about, in the order asked: as
+   readMotions, with null for a story the reply leaves out. */
+export function parseFeedMotions(raw: string, count: number): (DraftedMotion[] | null)[] {
+  const out: (DraftedMotion[] | null)[] = Array.from({ length: count }, () => null);
+  const answered = new Set<number>();
+  for (const entry of listIn(raw) ?? []) {
+    if (!entry || typeof entry !== "object") continue;
+    const { story, motions } = entry as { story?: unknown; motions?: unknown };
+    const n = typeof story === "number" ? story : typeof story === "string" ? Number(story) : NaN;
+    if (!Number.isInteger(n) || n < 1 || n > count || answered.has(n) || !Array.isArray(motions)) continue;
+    answered.add(n);
+    if (motions.length === 0) { out[n - 1] = []; continue; }
+    const kept = usable(motions);
+    out[n - 1] = kept.length > 0 ? kept : null;
+  }
+  return out;
 }

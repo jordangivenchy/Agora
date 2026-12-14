@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { motionProblem, motionOk, parseMotions, storyKey, motionRequest, MOTION_SHAPES } from "./motions";
+import { motionProblem, motionOk, parseMotions, readMotions, parseFeedMotions, feedMotionRequest, storyKey, motionRequest, MOTION_SHAPES, MOTION_SYSTEM, FEED_MOTION_SYSTEM } from "./motions";
 
 /* The four motions that have ever come from a headline on AgoraSphere,
    stored verbatim as the question. None of them has a side to take. */
@@ -107,5 +107,76 @@ describe("motionRequest", () => {
   });
   it("leaves out what the story doesn't have", () => {
     expect(motionRequest({ headline: "Tariffs rise", summary: null })).toBe("Headline: Tariffs rise");
+  });
+});
+
+describe("readMotions", () => {
+  it("tells a story with no side to take from a reply it can't read", () => {
+    expect(readMotions("[]")).toEqual([]);
+    for (const broken of [
+      "",
+      "I can't help with that.",
+      // cut off before the list closed, as a reply that ran out of room is
+      '[{"shape":"policy","text":"Should the EU fine carriers that overbook?"},{"shape":"judg',
+      // a list, but nothing in it would pass as a question
+      '[{"shape":"policy","text":"The court ruled on Friday."}]',
+    ]) {
+      expect(readMotions(broken), broken).toBeNull();
+    }
+  });
+  it("reads the questions when there are some", () => {
+    expect(readMotions('[{"shape":"policy","text":"Should the EU fine carriers that overbook?"}]')).toEqual([
+      { shape: "policy", text: "Should the EU fine carriers that overbook?" },
+    ]);
+  });
+});
+
+describe("a whole feed in one request", () => {
+  const stories = [
+    { headline: "EU moves to fine carriers that overbook", summary: "A draft rule.", category: "business" },
+    { headline: "Actor dies at 91" },
+    { headline: "Senate passes farm bill" },
+  ];
+  it("numbers the stories from 1 and keeps each one's summary and section", () => {
+    const asked = feedMotionRequest(stories);
+    expect(asked).toContain("Story 1\nHeadline: EU moves to fine carriers that overbook\nSummary: A draft rule.\nSection: business");
+    expect(asked).toContain("Story 2\nHeadline: Actor dies at 91");
+    expect(asked.split("\n\n")).toHaveLength(3);
+  });
+  it("gives each story its own answer: questions, none, or nothing usable", () => {
+    const reply = JSON.stringify([
+      { story: 1, motions: [{ shape: "policy", text: "Should the EU fine carriers that overbook?" }, { shape: "judgment", text: "Is overbooking fair to passengers?" }] },
+      { story: 2, motions: [] },
+      { story: 3, motions: [{ shape: "policy", text: "The Senate passed it." }] },
+    ]);
+    expect(parseFeedMotions(reply, 3)).toEqual([
+      [{ shape: "policy", text: "Should the EU fine carriers that overbook?" }, { shape: "judgment", text: "Is overbooking fair to passengers?" }],
+      [],
+      null,
+    ]);
+  });
+  it("leaves a story the reply skips, or numbers wrongly, unanswered", () => {
+    const reply = JSON.stringify([
+      { story: 3, motions: [] },
+      { story: 9, motions: [] },
+      { story: "1", motions: [{ shape: "policy", text: "Should the EU fine carriers that overbook?" }] },
+      { story: 1, motions: [] },
+      { motions: [] },
+    ]);
+    expect(parseFeedMotions(reply, 3)).toEqual([
+      [{ shape: "policy", text: "Should the EU fine carriers that overbook?" }],
+      null,
+      [],
+    ]);
+  });
+  it("answers for nobody when the reply is cut off or isn't a list", () => {
+    for (const broken of ["", "{}", '[{"story":1,"motions":[{"shape":"policy","text":"Should the EU']) {
+      expect(parseFeedMotions(broken, 2), broken).toEqual([null, null]);
+    }
+  });
+  it("asks for the same rules as the one-story prompt", () => {
+    const rules = MOTION_SYSTEM.slice(0, MOTION_SYSTEM.indexOf("\n\nAnswer with JSON only"));
+    expect(FEED_MOTION_SYSTEM.startsWith(rules)).toBe(true);
+    expect(FEED_MOTION_SYSTEM).toContain('{"story":2,"motions":[]}');
   });
 });
