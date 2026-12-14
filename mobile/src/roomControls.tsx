@@ -14,6 +14,7 @@ import type { Layout } from "./roomTiles";
 import { showToast } from "./toast";
 import { colors, fonts } from "./theme";
 import { Glass } from "./glass";
+import { ReactionTray } from "./reactionTray";
 
 type Icon = React.ComponentProps<typeof Ionicons>["name"];
 export const CONTROLS_H = 54;
@@ -64,17 +65,7 @@ export function RoomControls(p: ControlsProps) {
   const bottom = 8 + insets.bottom;
   return (
     <>
-      {reactOpen && (
-        <Pressable onPress={() => setReactOpen(false)} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }} accessibilityLabel="Close reactions">
-          <View style={{ position: "absolute", left: 10, right: 10, bottom: bottom + CONTROLS_H + 8, flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 10, paddingVertical: 8, borderRadius: 999, backgroundColor: "#0e0e11", borderWidth: 1, borderColor: "#2a2a33" }}>
-            {REACTION_EMOJI.map((e) => (
-              <Pressable key={e} onPress={() => { call.react(e); setReactOpen(false); }} hitSlop={6} style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? "#1b1b21" : "transparent" })}>
-                <Text style={{ fontSize: 24 }}>{e}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </Pressable>
-      )}
+      {reactOpen && <ReactionTray emoji={REACTION_EMOJI} bottom={bottom + CONTROLS_H + 8} onPick={call.react} onClose={() => setReactOpen(false)} />}
       <Glass fallback="#0e0e11" fallbackStyle={{ borderWidth: 1, borderColor: "#2a2a33" }} style={{ overflow: "hidden", position: "absolute", left: 10, right: 10, bottom, height: CONTROLS_H, borderRadius: 999, paddingHorizontal: 7, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         {!hlsAudience && (
           <>

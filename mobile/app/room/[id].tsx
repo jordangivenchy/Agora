@@ -34,6 +34,7 @@ import { showToast } from "../../src/toast";
 import { LoadingScreen } from "../../src/sky";
 import { useReduceMotion } from "../../src/motion";
 import { colors } from "../../src/theme";
+import { useRecorderStart } from "../../src/recorderStart";
 
 const LIVEKIT_URL = process.env.EXPO_PUBLIC_LIVEKIT_URL ?? "";
 const DOOR_MS = 30 * 60 * 1000;
@@ -295,17 +296,8 @@ function Room({ roomId }: { roomId: string }) {
     void advanceQueue(supabase, roomId).then(() => refresh());
   }, [room, meId, myRole, seats, roomId, refresh]);
 
-  /* Default recording: the host's phone starts the room's stream once connected, as the site's host does. */
-  const autoHls = useRef(false);
-  useEffect(() => {
-    if (autoHls.current || !room || room.status !== "live" || room.hls_url || !meId || meId !== room.host_id || !callUp) return;
-    autoHls.current = true;
-    void egress(auth, room.id, { action: "start_hls" }).then(({ ok, data }) => {
-      if (ok) return;
-      if (/recording_disabled|storage_full/.test(String(data.error ?? ""))) return;
-      autoHls.current = false;
-    });
-  }, [room, meId, callUp, auth]);
+  /* Default recording: the host's phone starts the room's stream once connected, and asks again if the start fails (src/recorderStart). */
+  useRecorderStart(room, meId, callUp, auth);
 
   /* Back on the screen: the seat, the host's grace, the row that was stamped out while we were away. */
   const hiddenAt = useRef<number | null>(null);

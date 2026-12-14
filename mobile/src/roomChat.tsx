@@ -2,7 +2,7 @@
    same room_messages rows and realtime channel the site reads, the
    rules gate before the first message (remembered on this phone), and
    the composer. Tap a name for the person. */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FlatList, Image, Modal, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { KeyboardLift } from "./sheetModal";
 import { Pressable } from "./pressable";
@@ -43,27 +43,69 @@ const CHAT_JOINED_KEY = "agora-chat-joined";
 const MSG_MAX = 200;
 const userOf = (m: Message) => (Array.isArray(m.user) ? m.user[0] ?? null : m.user ?? null);
 
+type Writer = NonNullable<ReturnType<typeof userOf>>;
+/** Lines kept in the list: the newest, as the site's chat keeps. */
+const KEPT = 200;
+/** A list from the server and what arrived while it was on its way. */
+function mergeMessages(fetched: Message[], have: Message[]): Message[] {
+  const ids = new Set(fetched.map((m) => m.id));
+  const last = fetched.length ? fetched[fetched.length - 1].created_at : "";
+  return [...fetched, ...have.filter((m) => !ids.has(m.id) && m.created_at >= last)].slice(-KEPT);
+}
+
 /** The messages and the channel, kept while the room is open so the badge can count. */
 export function useRoomChat(roomId: string) {
   const [messages, setMessages] = useState<Message[]>([]);
-  const fetchMessages = useCallback(async () => {
-    const { data } = await supabase.from("room_messages").select("id, user_id, content, created_at, user:users(username, display_name, avatar_url)").eq("room_id", roomId).order("created_at", { ascending: true }).limit(100);
-    if (data) setMessages(data as unknown as Message[]);
-  }, [roomId]);
   useEffect(() => {
-    void fetchMessages();
+    let over = false;
+    setMessages([]);
+    /* Who has written here, so a new line needs no second request. */
+    const writers = new Map<string, Writer>();
+    /* The newest hundred. (Until 2026-12-14 this asked for the oldest
+       hundred, and asked again for every line anyone wrote, so a chat
+       past a hundred lines stopped showing new ones: the site's own bug
+       of 2026-12-10, mended the same way.) */
+    const fetchMessages = async () => {
+      const { data } = await supabase.from("room_messages").select("id, user_id, content, created_at, user:users(username, display_name, avatar_url)").eq("room_id", roomId).order("created_at", { ascending: false }).limit(100);
+      if (over || !data) return;
+      const rows = (data as unknown as Message[]).slice().reverse();
+      rows.forEach((m) => { const u = userOf(m); if (u) writers.set(m.user_id, u); });
+      setMessages((have) => mergeMessages(rows, have));
+    };
+    /* A new line is added as it arrives. */
+    const add = (row: Message, user: Writer | null) => {
+      if (over) return;
+      setMessages((have) => (have.some((m) => m.id === row.id) ? have : [...have, { ...row, user }].slice(-KEPT)));
+    };
     const channel = supabase
       .channel(`app-chat-${roomId}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "room_messages", filter: `room_id=eq.${roomId}` }, () => void fetchMessages())
-      .subscribe();
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "room_messages", filter: `room_id=eq.${roomId}` }, (payload) => {
+        const row = payload.new as Message;
+        if (!row?.id || typeof row.content !== "string") return;
+        const known = writers.get(row.user_id);
+        if (known) { add(row, known); return; }
+        void supabase.from("users").select("username, display_name, avatar_url").eq("id", row.user_id).maybeSingle().then(({ data }) => {
+          const user = (data as Writer | null) ?? null;
+          if (user) writers.set(row.user_id, user);
+          add(row, user);
+        });
+      })
+      /* The whole list is read on joining the channel, and again whenever
+         the connection is made anew, which is when lines can have been
+         missed. */
+      .subscribe((status) => { if (status === "SUBSCRIBED") void fetchMessages(); });
+    void fetchMessages();
     return () => {
+      over = true;
       void supabase.removeChannel(channel);
     };
-  }, [fetchMessages, roomId]);
+  }, [roomId]);
   return messages;
 }
 
-export function RoomChatSheet({ open, onClose, roomId, meId, messages }: { open: boolean; onClose: () => void; roomId: string; meId: string | null; messages: Message[] }) {
+/** `about` is the place under the header for the room's description
+    (roomFrame.tsx's card), the site's aboutSlot. */
+export function RoomChatSheet({ open, onClose, roomId, meId, messages, about }: { open: boolean; onClose: () => void; roomId: string; meId: string | null; messages: Message[]; about?: ReactNode }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const { openUserMenu } = useUserMenu();
@@ -115,6 +157,7 @@ export function RoomChatSheet({ open, onClose, roomId, meId, messages }: { open:
               <Ionicons name="chevron-down" size={20} color={colors.muted} />
             </Pressable>
           </View>
+          {about}
 
           <FlatList
             ref={listRef}

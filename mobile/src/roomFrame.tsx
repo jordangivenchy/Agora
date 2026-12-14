@@ -1,7 +1,14 @@
 /* About this room (components/agora/RoomFrame.tsx): what the call is
    about, written by the host. Changes ride on the room row, so realtime
-   brings them to everyone. */
-import { useEffect, useState } from "react";
+   brings them to everyone.
+
+   Two faces, as on the site since 2026-12-10. A card on top of the chat
+   keeps it in view, three lines of it, read-only; the sheet opens on the
+   About button, or on the card, for writing it (the host) and for
+   reading all of it. The card's x hides it, remembered on this phone;
+   the sheet's switch brings it back. */
+import { useEffect, useState, useSyncExternalStore } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Modal, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { KeyboardLift } from "./sheetModal";
 import { Pressable } from "./pressable";
@@ -13,6 +20,63 @@ import { BODY_MIN, cleanTextError } from "./cleanText";
 import { ABOUT_MAX, FRAME_MAX_LINES, frameLength, frameLines, setRoomFrame, type RoomDetail, type RoomFraming } from "./roomData";
 import { isHostRole, seatName, seatUser, type Seat, type StageRole } from "./stageModel";
 import { colors, fonts } from "./theme";
+import { Toggle } from "./sheetParts";
+
+/* Whether the card shows on top of the chat: this phone's choice, on
+   until someone hides it (the site keeps the same in the browser). */
+const DOCK_KEY = "agora:room:aboutOnChat";
+let docked = true;
+let dockRead = false;
+const dockSubs = new Set<() => void>();
+function subscribeDock(fn: () => void): () => void {
+  dockSubs.add(fn);
+  if (!dockRead) {
+    dockRead = true;
+    AsyncStorage.getItem(DOCK_KEY).then((v) => {
+      if (v !== "0" || !docked) return;
+      docked = false;
+      dockSubs.forEach((f) => f());
+    }, () => undefined);
+  }
+  return () => {
+    dockSubs.delete(fn);
+  };
+}
+const readDock = () => docked;
+export function setAboutOnChat(on: boolean): void {
+  if (docked === on) return;
+  docked = on;
+  dockRead = true;
+  dockSubs.forEach((f) => f());
+  AsyncStorage.setItem(DOCK_KEY, on ? "1" : "0").catch(() => undefined);
+}
+export function useAboutOnChat(): boolean {
+  return useSyncExternalStore(subscribeDock, readDock, readDock);
+}
+
+/** The card on top of the chat. A press anywhere on it opens the sheet. */
+export function RoomAboutCard({ about, canWrite, onOpen, onHide }: { about: string; canWrite: boolean; onOpen: () => void; onHide: () => void }) {
+  return (
+    <View accessibilityLabel="About this room" style={{ borderBottomWidth: 1, borderColor: "#1f1f26" }}>
+      <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 14, paddingRight: 6, paddingTop: 6 }}>
+        <Text style={{ flex: 1, color: "#9aa0ac", fontFamily: fonts.bold, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase" }}>About this room</Text>
+        <Pressable onPress={onOpen} hitSlop={6} accessibilityLabel={canWrite ? "Edit" : "Read it all"} style={{ width: 30, height: 28, alignItems: "center", justifyContent: "center" }}>
+          <Ionicons name={canWrite ? "pencil" : "expand-outline"} size={13} color={colors.muted} />
+        </Pressable>
+        <Pressable onPress={onHide} hitSlop={6} accessibilityLabel="Hide the card" style={{ width: 30, height: 28, alignItems: "center", justifyContent: "center" }}>
+          <Ionicons name="close" size={16} color={colors.muted} />
+        </Pressable>
+      </View>
+      <Pressable onPress={onOpen} accessibilityLabel={canWrite ? "Edit" : "Read it all"} style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
+        {about.trim() ? (
+          <RichText text={about} numberOfLines={3} style={{ color: "#e7e9ee", fontFamily: fonts.body, fontSize: 13, lineHeight: 19 }} />
+        ) : (
+          <Text style={{ color: "#9aa0ac", fontFamily: fonts.body, fontSize: 13, lineHeight: 19 }}>Say what this room is about.</Text>
+        )}
+      </Pressable>
+    </View>
+  );
+}
 
 function timeAgo(iso: string): string {
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
@@ -31,6 +95,7 @@ export function RoomFrameSheet({ open, onClose, room, seats, myRole, onChange }:
   const { height } = useWindowDimensions();
   const framing = room.framing ?? null;
   const canWrite = isHostRole(myRole);
+  const onChat = useAboutOnChat();
   const [aboutDraft, setAboutDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -105,6 +170,10 @@ export function RoomFrameSheet({ open, onClose, room, seats, myRole, onChange }:
               <Text style={{ color: colors.faint, fontFamily: fonts.body, fontSize: 12.5 }}>The host hasn&apos;t written anything yet.</Text>
             )}
             {error && <Text style={{ color: "#fca5a5", fontFamily: fonts.body, fontSize: 12, marginTop: 12 }}>{error}</Text>}
+            {/* The card's x hides it on top of the chat; this brings it back. */}
+            <View style={{ marginTop: 14, paddingTop: 4, borderTopWidth: 1, borderColor: "#1f1f26" }}>
+              <Toggle label="Show it on top of chat" value={onChat} onChange={setAboutOnChat} />
+            </View>
           </ScrollView>
         </View>
       </KeyboardLift>

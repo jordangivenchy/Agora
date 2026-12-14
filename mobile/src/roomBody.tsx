@@ -11,7 +11,7 @@
    A queue-matched duel has no amphitheater — its two speakers, face to
    face, are the whole room. Under both: the queue pill and the host's
    button, the cards, the control pill; the sheets hang off it. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LayoutAnimation, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Pressable } from "./pressable";
 import { router } from "expo-router";
@@ -32,7 +32,7 @@ import { Amphitheater, type AmphiPerson, type AmphiStagePerson, type AmphiView }
 import { ReactionOverlay } from "./reactions";
 import { CONTROLS_H, RoomControls, copyRoomLink, useSavedLayout } from "./roomControls";
 import { RoomChatSheet, useRoomChat } from "./roomChat";
-import { RoomFrameSheet } from "./roomFrame";
+import { RoomAboutCard, RoomFrameSheet, setAboutOnChat, useAboutOnChat } from "./roomFrame";
 import { HostControlsSheet } from "./hostControls";
 import { CallSettingsSheet } from "./callSettings";
 import { EndedCard, HostButton, InviteCard, MediaErrorCard, NoteRequestSheet, QueuePill } from "./roomCards";
@@ -72,6 +72,8 @@ const rank = (r: StageRole) => (r === "host" ? 0 : r === "cohost" ? 1 : 2);
 /* The scene's sky at the top of the frame (sceneTokens SKY.zenith, the
    amphitheater's own backdrop): the top bar sits on the same night. */
 const SKY = "#05070f";
+/* A sheet sliding away, before the next is asked for. */
+const SHEET_SWAP_MS = 420;
 
 export function RoomBody(p: RoomBodyProps) {
   const { room, seats, meId, myRole, call } = p;
@@ -81,7 +83,9 @@ export function RoomBody(p: RoomBodyProps) {
   const [layout, setLayout] = useSavedLayout();
   const [pinned, setPinned] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
-  const [seenChat, setSeenChat] = useState(0);
+  /* When the newest chat line read was written: the list keeps only its
+     newest lines, so its length can't count what is unread. */
+  const [seenChat, setSeenChat] = useState<string | null>(null);
   const [frameOpen, setFrameOpen] = useState(false);
   const [hostOpen, setHostOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -100,8 +104,9 @@ export function RoomBody(p: RoomBodyProps) {
      behind it to the top of the screen. */
   const [headerH, setHeaderH] = useState(0);
   const messages = useRoomChat(room.id);
-  useEffect(() => { if (chatOpen) setSeenChat(messages.length); }, [chatOpen, messages.length]);
-  const chatBadge = chatOpen ? 0 : Math.max(0, messages.length - seenChat);
+  const newestChat = messages.length ? messages[messages.length - 1].created_at : null;
+  useEffect(() => { if (chatOpen && newestChat) setSeenChat(newestChat); }, [chatOpen, newestChat]);
+  const chatBadge = chatOpen ? 0 : seenChat ? messages.filter((m) => m.created_at > seenChat).length : messages.length;
 
   /* The clock. */
   const from = room.started_at ?? room.created_at;
@@ -115,8 +120,37 @@ export function RoomBody(p: RoomBodyProps) {
   /* The frame moved since I last looked: the dot on About. */
   const frameKey = frameNewsKey(room.framing);
   const [seenFrame, setSeenFrame] = useState(frameKey);
-  useEffect(() => { if (frameOpen) setSeenFrame(frameKey); }, [frameOpen, frameKey]);
-  const frameNews = !frameOpen && frameKey !== seenFrame;
+  /* The description sits on top of the chat (the site's, 2026-12-10)
+     while there is something to read, or the host still has to write it,
+     and this phone hasn't hidden it. Seen there counts as seen. */
+  const aboutOnChat = useAboutOnChat();
+  const aboutText = room.framing?.about ?? "";
+  const canWriteAbout = isHostRole(myRole);
+  const aboutCard = aboutOnChat && (canWriteAbout || !!aboutText.trim());
+  const frameSeen = frameOpen || (chatOpen && aboutCard);
+  useEffect(() => { if (frameSeen) setSeenFrame(frameKey); }, [frameSeen, frameKey]);
+  const frameNews = !frameSeen && frameKey !== seenFrame;
+  /* From the card to the sheet and back: one sheet has to be down before
+     the next comes up (actionSheet.tsx), and closing the sheet returns
+     to the chat it was opened from. */
+  const [frameFromChat, setFrameFromChat] = useState(false);
+  const sheetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (sheetTimer.current) clearTimeout(sheetTimer.current); }, []);
+  const after = (fn: () => void) => {
+    if (sheetTimer.current) clearTimeout(sheetTimer.current);
+    sheetTimer.current = setTimeout(() => { sheetTimer.current = null; fn(); }, SHEET_SWAP_MS);
+  };
+  const openFrameFromChat = () => {
+    setChatOpen(false);
+    setFrameFromChat(true);
+    after(() => setFrameOpen(true));
+  };
+  const closeFrame = () => {
+    setFrameOpen(false);
+    if (!frameFromChat) return;
+    setFrameFromChat(false);
+    after(() => setChatOpen(true));
+  };
 
   const hostUser = roomHost(room);
   const isHostViewer = !!meId && meId === room.host_id;
@@ -130,7 +164,7 @@ export function RoomBody(p: RoomBodyProps) {
      listening without an account, who hold no seat and are known only to
      the call. (viewer_count is everyone who has been in the room while it
      was live, the host and the speakers among them, so a host read as
-     their own audience; it still sizes the amphitheatre's crowd.) */
+     their own audience.) */
   const guests = useGuests(room.id);
   const audienceCount = withRole.filter((x) => !onStage(x.role) && x.s.user_id !== room.mic_user_id).length + guests;
   const requests = useMemo(() => sortRequests(withRole.filter((x) => !onStage(x.role) && !!x.s.hand_raised_at).map((x) => x.s)), [withRole]);
@@ -166,6 +200,11 @@ export function RoomBody(p: RoomBodyProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [withRole, room.mic_user_id],
   );
+  /* Who is in the seats now: the amphitheatre's crowd, as the site sizes
+     it since 2026-12-10. viewer_count sized it until then, which sat the
+     host, every speaker and everyone who had since left down in the
+     audience as extra figures. */
+  const seatedCount = seatedPeople.length + guests;
   const linePeople = useMemo(() => queue.map(asPerson), [queue]); // eslint-disable-line react-hooks/exhaustive-deps
   const micSeat = room.mic_user_id ? withRole.find((x) => x.s.user_id === room.mic_user_id)?.s ?? null : null;
   /* The discussion strip, as the site computes it (stagePanes/paneStrip):
@@ -252,7 +291,7 @@ export function RoomBody(p: RoomBodyProps) {
             bottomInset={amphiInset}
             roomId={room.id}
             audience={seatedPeople}
-            viewerCount={room.viewer_count ?? 0}
+            viewerCount={seatedCount}
             queue={linePeople}
             micHolder={micSeat ? asPerson(micSeat) : null}
             micLive={!!room.mic_user_id && call.speaking.has(room.mic_user_id)}
@@ -264,7 +303,7 @@ export function RoomBody(p: RoomBodyProps) {
             onPressStrip={onPressStrip}
           />
         ))}
-        <ReactionOverlay reactions={call.reactions} />
+        <ReactionOverlay />
       </View>
 
       {/* ── Top bar: over the room's own sky — the scene runs behind it to the
@@ -349,8 +388,15 @@ export function RoomBody(p: RoomBodyProps) {
       )}
 
       {/* ── Sheets ── */}
-      <RoomChatSheet open={chatOpen} onClose={() => setChatOpen(false)} roomId={room.id} meId={meId} messages={messages} />
-      <RoomFrameSheet open={frameOpen} onClose={() => setFrameOpen(false)} room={room} seats={seats} myRole={myRole} meId={meId} onChange={p.onFraming} />
+      <RoomChatSheet
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        roomId={room.id}
+        meId={meId}
+        messages={messages}
+        about={aboutCard ? <RoomAboutCard about={aboutText} canWrite={canWriteAbout} onOpen={openFrameFromChat} onHide={() => setAboutOnChat(false)} /> : null}
+      />
+      <RoomFrameSheet open={frameOpen} onClose={closeFrame} room={room} seats={seats} myRole={myRole} meId={meId} onChange={p.onFraming} />
       {canManage && meId && <HostControlsSheet open={hostOpen} onClose={() => setHostOpen(false)} room={room} seats={seats} meId={meId} myRole={myRole} onChanged={p.onRefresh} />}
       <CallSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} call={call} />
       <NoteRequestSheet open={noteOpen} onClose={() => setNoteOpen(false)} room={room} />

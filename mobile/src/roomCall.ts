@@ -3,12 +3,8 @@
    web, the broadcast stream when the room is over the audience ceiling.
    The screen draws from this; liveRoom.native.tsx fills it in. */
 import type { HlsMode } from "./token";
-
-export interface Reaction {
-  id: number;
-  emoji: string;
-  username: string;
-}
+import { floatReaction } from "./reactionBus";
+import { REACTIONS } from "../../src/components/agora/crowdTalk";
 
 export interface CallTile {
   /** identity:l|r:camera|screen — a share beside a camera is two tiles from one person. */
@@ -54,7 +50,6 @@ export interface CallApi {
   showRoutePicker(): void;
   speaking: ReadonlySet<string>;
   tiles: CallTile[];
-  reactions: Reaction[];
   react(emoji: string): void;
   /** The local mic's level while the test runs, 0..1. */
   micLevel: number;
@@ -98,8 +93,8 @@ export function inertCall(overrides: Partial<CallApi> = {}): CallApi {
     showRoutePicker: noop,
     speaking: NONE,
     tiles: [],
-    reactions: [],
-    react: noop,
+    /* No call to tell (the broadcast, Expo Go): your own screen still shows it, as the site's does. */
+    react: (emoji: string) => floatReaction(emoji, null),
     micLevel: 0,
     micTest: false,
     setMicTest: noop,
@@ -112,11 +107,5 @@ export function inertCall(overrides: Partial<CallApi> = {}): CallApi {
   };
 }
 
-let seq = 1;
-/** Reactions float for 3.2 seconds, the site's timing; at most thirty at once. */
-export function pushReactionTo(list: Reaction[], emoji: string, username: string): { next: Reaction[]; id: number } {
-  const id = seq++;
-  return { next: [...list.slice(-30), { id, emoji, username }], id };
-}
-export const REACTION_TTL_MS = 3200;
-export const REACTION_EMOJI = ["👏", "❤️", "😂", "🔥", "👍", "🤯"];
+/** The tray's emoji: the site's list (components/agora/crowdTalk.ts). */
+export const REACTION_EMOJI: readonly string[] = REACTIONS;

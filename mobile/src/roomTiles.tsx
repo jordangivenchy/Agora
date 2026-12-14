@@ -40,6 +40,10 @@ export interface StageTile {
 
 const one = StyleSheet.hairlineWidth;
 
+/* A camera-off face in one large window: the site let it grow on
+   2026-12-10 (280px on a big screen, was 132px). Here it stopped at 110. */
+const FACE_MAX = 150;
+
 export function Tile({ tile, speaking, small, featured, size, onPress, onLongPress }: { tile: StageTile; speaking: boolean; small?: boolean; featured?: boolean; /** The window's shorter side, for the face on a camera that's off. */ size?: number; onPress?: () => void; onLongPress?: () => void }) {
   const screen = tile.source === "screen";
   return (
@@ -53,7 +57,7 @@ export function Tile({ tile, speaking, small, featured, size, onPress, onLongPre
         <TileVideo tile={tile.call} />
       ) : (
         <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center", backgroundColor: "#111114" }]}>
-          <Avatar url={tile.avatarUrl} name={tile.username} size={size ? Math.round(Math.max(28, Math.min(110, size * 0.4))) : small ? 34 : featured ? 96 : 64} ring={speaking} />
+          <Avatar url={tile.avatarUrl} name={tile.username} size={size ? Math.round(Math.max(28, Math.min(FACE_MAX, size * 0.4))) : small ? 34 : featured ? 96 : 64} ring={speaking} />
         </View>
       )}
       <View style={{ position: "absolute", left: small ? 4 : 8, bottom: small ? 4 : 8, right: small ? 4 : 8, flexDirection: "row", alignItems: "center", gap: 4 }}>

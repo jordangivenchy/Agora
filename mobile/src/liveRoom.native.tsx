@@ -10,7 +10,9 @@ import { ConnectionState, Room, RoomEvent, Track, createLocalAudioTrack, type Lo
 import { loadLiveKit, type LiveKit } from "./livekit";
 import { noteDisconnectReason, useCall } from "./callSession";
 import type { HlsMode } from "./token";
-import { inertCall, pushReactionTo, REACTION_TTL_MS, type CallApi, type CallTile, type CameraDevice, type Reaction } from "./roomCall";
+import { inertCall, type CallApi, type CallTile, type CameraDevice } from "./roomCall";
+import { useCallReactions } from "./callReactions";
+import { useTalking } from "./callTalk";
 
 export function LiveCall({ username, hls, children }: { username: string; hls: HlsMode | null; children: (call: CallApi) => ReactNode }) {
   const lk = loadLiveKit();
@@ -18,8 +20,6 @@ export function LiveCall({ username, hls, children }: { username: string; hls: H
   if (!lk || !active) return <>{children(inertCall({ hls, connected: !!hls }))}</>;
   return <LkCall lk={lk} username={username} hls={hls}>{children}</LkCall>;
 }
-
-type DataMsg = { t: "reaction"; e: string; u: string };
 
 function explain(kind: "microphone" | "camera", e: unknown): { message: string; settings: boolean } {
   const name = e instanceof Error ? e.name : "";
@@ -51,29 +51,8 @@ function LkCall({ lk, username, hls, children }: { lk: LiveKit; username: string
     };
   }, [room]);
 
-  /* ── Reactions ── */
-  const [reactions, setReactions] = useState<Reaction[]>([]);
-  const push = useCallback((emoji: string, who: string) => {
-    setReactions((prev) => {
-      const { next, id } = pushReactionTo(prev, emoji, who);
-      setTimeout(() => setReactions((p) => p.filter((r) => r.id !== id)), REACTION_TTL_MS);
-      return next;
-    });
-  }, []);
-  const { send } = lk.useDataChannel((msg) => {
-    try {
-      const d = JSON.parse(new TextDecoder().decode(msg.payload)) as DataMsg;
-      if (d.t === "reaction" && typeof d.e === "string") push(d.e.slice(0, 8), String(d.u ?? "").slice(0, 40));
-    } catch {
-      /* forwarded garbage */
-    }
-  });
-  const react = useCallback((emoji: string) => {
-    push(emoji, username);
-    if (room.state !== ConnectionState.Connected) return;
-    const msg: DataMsg = { t: "reaction", e: emoji, u: username };
-    void send(new TextEncoder().encode(JSON.stringify(msg)), { reliable: false }).catch(() => undefined);
-  }, [push, room, send, username]);
+  /* ── Reactions: sent in packets, drawn without passing through this state (callReactions.ts) ── */
+  const react = useCallReactions(room, username);
 
   /* ── Mic and camera ── */
   const [mediaBusy, setMediaBusy] = useState(false);
@@ -247,7 +226,8 @@ function LkCall({ lk, username, hls, children }: { lk: LiveKit; username: string
     return out;
   }, [videoRefs, hiddenCameras]);
 
-  const speaking = useMemo(() => new Set(speakingParticipants.map((p) => p.identity)), [speakingParticipants]);
+  /* The rings: a speaker's own word that they are talking where they give one, the server's list otherwise (callTalk.ts). */
+  const speaking = useTalking(room, speakingParticipants);
 
   const call: CallApi = {
     connected: state === ConnectionState.Connected,
@@ -274,7 +254,6 @@ function LkCall({ lk, username, hls, children }: { lk: LiveKit; username: string
     showRoutePicker,
     speaking,
     tiles,
-    reactions,
     react,
     micLevel: Math.min(1, micLevel * 4),
     micTest,
