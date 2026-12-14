@@ -4,6 +4,7 @@
    the Agora; one view per clip per launch. (video_url is still read for
    old rows, but no clip has a file of its own any more.) */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { apiFetch, type ApiAuth } from "./api";
 
 export interface ClipHost { id: string; username: string; display_name: string | null; avatar_url: string | null; verified: boolean }
 export interface ClipRow {
@@ -85,6 +86,52 @@ export async function saveClip(supabase: SupabaseClient, uid: string, roomId: st
   const { data, error } = await supabase.from("clips").insert({ uploader_id: uid, title: title.trim() || "Clip", room_id: roomId, start_seconds: s, end_seconds: e, duration_seconds: Math.max(1, e - s) }).select("id").single();
   if (error) return { error: "Couldn't save the clip — try again." };
   return { id: (data as { id: string }).id };
+}
+
+/* A clip's vertical video: the 1080 × 1920 MP4 for TikTok, Reels and
+   Shorts that the site's "Vertical video" button makes
+   (components/clips/VerticalExportButton, api/clips/[id]/vertical). The
+   site has LiveKit film the clip's upright page into a file kept beside
+   the recording: about as long as the clip, plus a minute. Made once a
+   clip; after that the route answers with the file's address.
+
+   "unavailable": one cannot be made (no recorder there, or no such clip
+   for a visitor with no account). "none": not made yet. "making": being
+   filmed now. "failed": it did not finish. "ready": `url` is the file. */
+export type VerticalStanding = { state: "unavailable" | "none" | "making" | "failed" } | { state: "ready"; url: string };
+
+function readVertical(body: unknown): VerticalStanding | null {
+  const b = body as { state?: unknown; url?: unknown } | null;
+  if (b?.state === "ready" && typeof b.url === "string" && /^https?:\/\//i.test(b.url)) return { state: "ready", url: b.url };
+  if (b?.state === "unavailable" || b?.state === "none" || b?.state === "making" || b?.state === "failed") return { state: b.state };
+  return null;
+}
+
+const verticalPath = (clipId: string) => `/api/clips/${encodeURIComponent(clipId)}/vertical`;
+
+/** Where a clip's vertical video stands; anyone may ask. Null when the
+    site could not be asked just now (offline, or its door turned the
+    call away): what is shown stays. */
+export async function fetchVertical(auth: ApiAuth, clipId: string): Promise<VerticalStanding | null> {
+  try {
+    const res = await apiFetch(verticalPath(clipId), auth, { cache: "no-store" });
+    return res.ok ? readVertical(await res.json()) ?? { state: "unavailable" } : { state: "unavailable" };
+  } catch {
+    return null;
+  }
+}
+
+/** Have the vertical video made (signed in). The site answers "making",
+    or "ready" when there is one already; anything else comes back as the
+    site's own words to show. */
+export async function makeVertical(auth: ApiAuth, clipId: string): Promise<{ standing: VerticalStanding } | { problem: string }> {
+  const res = await apiFetch(verticalPath(clipId), auth, { method: "POST" }).catch(() => null);
+  const body = res ? ((await res.json().catch(() => null)) as { error?: unknown } | null) : null;
+  /* Only the route's own answer counts: a call the site's door turned
+     away (api.ts) comes back as its key page. */
+  const standing = res?.ok ? readVertical(body) : null;
+  if (standing) return { standing };
+  return { problem: typeof body?.error === "string" && body.error ? body.error : "Couldn't start the video. Try again." };
 }
 
 const GRADIENTS: [string, string][] = [["#0d1b4b", "#2d1b69"], ["#0a2e1a", "#1a4d3a"], ["#1a0a00", "#3d2200"], ["#0d0a2e", "#2a1a5a"], ["#2e0a0a", "#5a1a1a"], ["#0a2a2e", "#1a4a5a"]];

@@ -1,8 +1,9 @@
 /* A clip's own page (app/(chrome)/clips/[id]): the saved window of the
    room's recording playing natively, when it was clipped, the title,
    the field, who clipped it and the views; Watch full video, Share,
-   Post to community; the host's card with the friend button; more
-   clips — this discussion's first, then the most watched. */
+   Vertical video (src/verticalExport), Post to community; the host's
+   card with the friend button; more clips — this discussion's first,
+   then the most watched. */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Pressable } from "../../src/pressable";
@@ -26,6 +27,7 @@ import { showToast } from "../../src/toast";
 import { colors, fonts } from "../../src/theme";
 import { FloatingBack } from "../../src/floatingBack";
 import { usePullToLeave } from "../../src/pullToLeave";
+import { VerticalExportButton, useVerticalExport } from "../../src/verticalExport";
 import { canWatch } from "../../../src/lib/recordingVisibility";
 
 type HostCard = { is_following: boolean; is_followed_by: boolean; last: { status: string; at: string } | null };
@@ -73,6 +75,9 @@ export default function ClipPage() {
   const shared = canWatch({ recording_visibility: clip?.room?.recording_visibility, host_id: host?.id }, viewerId);
   const src = clip ? clip.video_url ?? (shared ? clip.room?.recording_url ?? null : null) : null;
   const range = useMemo(() => (clip && !clip.video_url && clip.start_seconds !== null && clip.end_seconds !== null ? { start: clip.start_seconds, end: clip.end_seconds } : null), [clip]);
+  /* The clip as a 1080 × 1920 video with the amphitheater in it; only
+     where one can be made, and only of a recording this viewer can watch. */
+  const vertical = useVerticalExport(clip && src ? clip.id : null);
 
   const player = useVideoPlayer(src, (p) => { p.timeUpdateEventInterval = 0.25; });
   const { currentTime } = useEvent(player, "timeUpdate", { currentTime: 0, currentLiveTimestamp: null, currentOffsetFromLive: null, bufferedPosition: 0 });
@@ -161,8 +166,10 @@ export default function ClipPage() {
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
             {fullVideo && pill(live ? "Join live" : "Watch full video", live ? "flash-outline" : "play-outline", () => router.push(fullVideo))}
             {pill("Share", "link-outline", share, true)}
+            <VerticalExportButton from={vertical} />
             {pill("Post to community", "chatbox-outline", () => openPost({ clip: { id: clip.id, title: clip.title || "Clip", duration: formatClipDuration(clip.duration_seconds) } }))}
           </View>
+          {vertical.problem && <Text accessibilityLiveRegion="polite" style={{ color: "#c0c0c8", fontFamily: fonts.body, fontSize: 12.5, marginTop: 8 }}>{vertical.problem}</Text>}
           {clip.room && host && (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginTop: 20, padding: 12, borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline }}>
               <Pressable onPress={() => router.push({ pathname: "/u/[username]", params: { username: host.username } })}><Avatar url={host.avatar_url} name={host.username} size={52} /></Pressable>
