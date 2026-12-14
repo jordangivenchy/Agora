@@ -203,6 +203,15 @@ function Room({ roomId }: { roomId: string }) {
     return () => clearTimeout(t);
   }, [room, inThisRoom, hls, dropped, roomId, ensureJoined]);
 
+  /* A call that has held for half a minute was a good join, so the count of
+     tries starts again. Without this a long room stopped at its fifth join,
+     and coming up on stage can now cost one (stageCall's last resort). */
+  useEffect(() => {
+    if (!inThisRoom) return;
+    const t = setTimeout(() => { joinTries.current = 0; }, 30_000);
+    return () => clearTimeout(t);
+  }, [inThisRoom]);
+
   /* Walking in seats you. */
   const seatTried = useRef(false);
   useEffect(() => {
