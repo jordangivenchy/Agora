@@ -126,6 +126,58 @@ export const MIC_FOCUS = {
   breath: 0.12,
 } as const;
 
+/* The upper rows, lit. The warm pool at the centre reaches the first
+   few rows and stops; above them the bowl was a dark slope, and the top
+   of the amphitheater was lost against the night. A row of the stage's
+   own lanterns now stands along the top of the back wall, and their
+   light comes down over the rows under them, strongest at the top and
+   gone by the middle, where the stage's glow takes over. Two warm places
+   with a cooler band between them is what makes the bowl read as a bowl.
+
+   The lanterns are drawn; their light is not twenty more lights. It is
+   one sum in the stone's, the seats' and the figures' own shading: how
+   far a spot is from the line of lanterns, and whether it faces it
+   (AgoraScene3D `rimLit`). It costs a frame about what one light does,
+   which is what the recorder's browser, drawing without a graphics
+   card, can afford. */
+export const RIM = {
+  /** Lanterns along the top of the wall, first to last, in degrees round
+      the bowl (90 is the middle of the back). */
+  count: 20,
+  from: 14,
+  to: 166,
+  /** How far above the wall's top the light is taken to come from. */
+  lift: 1.0,
+  color: 0xffbf80,
+  /** How bright, at a spot right under a lantern and facing it. */
+  strength: 2.2,
+  /** How far the light carries before it is gone, in world units: from
+      the top row down to the second, where little of it is left. Long,
+      so there is no dark trough half way down between this light and
+      the stage's. */
+  reach: 20,
+  /** What a surface facing away still gets, as a share: the stone under
+      the lanterns throws some of it back, so a face is not a silhouette. */
+  wrap: 0.38,
+  /** How much darker the stone is half way between two lanterns than
+      under one, close to the wall: pools, not a strip. */
+  bead: 0.34,
+  /** A lantern here against one of the stage's: they are seen from much
+      further off. */
+  size: 1.7,
+  /** How wide the soft glow round a flame is, in world units. */
+  halo: 4.2,
+  /** A slow breath in all of them together, as a share. */
+  breath: 0.05,
+} as const;
+
+/** Where the wall's lanterns stand, in degrees: evenly spaced, the same
+    on both sides of the middle (lanternRing.test). */
+export const RIM_ANGLES: readonly number[] = Array.from(
+  { length: RIM.count },
+  (_, i) => RIM.from + (i * (RIM.to - RIM.from)) / (RIM.count - 1)
+);
+
 /* The line stepping forward: a pace, and the small lift and rock of a
    step, in place of a slide. */
 export const QUEUE_WALK = {

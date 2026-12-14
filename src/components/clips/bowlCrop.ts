@@ -1,8 +1,9 @@
 /* Which part of the amphitheater an upright clip's band shows.
 
    The band is a wide strip across the top of an upright frame, and the
-   audience's vantage (AgoraScene3D VANTAGE) is composed for a whole
-   screen: sky above the back row, the whole floor below. Shown whole in
+   vantage it is seen from (AgoraScene3D VANTAGE.floor, across the floor)
+   is composed for a whole screen: sky above the back row, the whole
+   floor below. Shown whole in
    the band, a room of thirty is a few figures under a wall of empty
    seats. Jordan's rule for the band: no empty sky, the crowd starts
    right at the top, and the seats and the lit floor fill it.
@@ -62,8 +63,8 @@ function cameraFor(near: number): THREE.PerspectiveCamera {
   const aspect = SCENE_W / SCENE_H;
   const cam = new THREE.PerspectiveCamera(lensFor(aspect), aspect, 0.1, 300);
   const at = (v: readonly [number, number, number]) => new THREE.Vector3(v[0], v[1], v[2]);
-  cam.position.lerpVectors(at(VANTAGE.audience.pos), at(VANTAGE.close.pos), near);
-  cam.lookAt(new THREE.Vector3().lerpVectors(at(VANTAGE.audience.look), at(VANTAGE.close.look), near));
+  cam.position.lerpVectors(at(VANTAGE.floor.pos), at(VANTAGE.floorClose.pos), near);
+  cam.lookAt(new THREE.Vector3().lerpVectors(at(VANTAGE.floor.look), at(VANTAGE.floorClose.look), near));
   cam.updateMatrixWorld();
   lastCamera = { near, cam };
   return cam;

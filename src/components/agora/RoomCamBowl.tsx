@@ -48,9 +48,12 @@ export interface RoomCamBowlProps {
   /** Only part of the picture is seen (an upright clip): how far in from
       its edges a chat line stays (CrowdVoices `within`). */
   linesWithin?: LinesWithin;
+  /** Seen from across the floor, not from above (the scene's
+      `fromFloor`): an upright clip's band. */
+  fromFloor?: boolean;
 }
 
-export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount, linesWithin }: RoomCamBowlProps) {
+export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount, linesWithin, fromFloor }: RoomCamBowlProps) {
   const [bus] = useState(() => new VoiceBus());
   const [probe] = useState<CrowdProbe>(() => ({ locate: null, moving: null }));
   const [seated, setSeated] = useState(NOBODY);
@@ -100,7 +103,7 @@ export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount
     <>
       {/* Not the scene's `background` mode, cheap as it is: in it nobody
           has a place in the picture, and a chat line needs its writer's. */}
-      <AgoraScene3D roomId={roomId} audience={seated.people} viewerCount={seated.people.length} view="audience" probe={probe} closeUp />
+      <AgoraScene3D roomId={roomId} audience={seated.people} viewerCount={seated.people.length} view="audience" probe={probe} closeUp fromFloor={fromFloor} />
       <CrowdVoices bus={bus} probe={probe} most={SAY_AT_ONCE} within={linesWithin} />
     </>
   );

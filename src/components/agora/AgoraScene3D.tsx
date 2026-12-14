@@ -24,7 +24,7 @@ import {
   SLOT_MARK_R,
   slotMarks,
 } from "./queueLayout";
-import { GROUND, LANTERN_ANGLES, MIC_FOCUS, SCREEN, SKY, STAGE_LIGHT, STARS, STONE } from "./sceneTokens";
+import { GROUND, LANTERN_ANGLES, MIC_FOCUS, SCREEN, SKY, STAGE_LIGHT, STARS, STONE, RIM, RIM_ANGLES } from "./sceneTokens";
 import { softwareWebGL } from "@/lib/stageQuality";
 import { STAGE_SPOT, type CrowdProbe, type Spot } from "./crowdTalk";
 import { isGuest } from "./roomPresence";
@@ -76,6 +76,10 @@ interface Props {
       handful of people from above the whole bowl: the room cam beside a
       recording, where a figure was 4 to 8 pixels tall. */
   closeUp?: boolean;
+  /** The audience's view from across the floor (VANTAGE.floor) in place
+      of the one from above: the band of an upright clip, which is a wide
+      strip and wants the people in it, not the whole bowl. */
+  fromFloor?: boolean;
 }
 
 /** How far the audience's vantage comes in, 0 (the whole bowl) to 1 (the
@@ -356,9 +360,115 @@ function sectorShape(r0: number, r1: number, a0: number, a1: number): THREE.Shap
   return shape;
 }
 
+/* ── The light of the wall's lanterns (sceneTokens RIM) ──
+   One line of light along the top of the back wall, worked out in the
+   shading of whatever it falls on, in place of a light for every
+   lantern. For a spot in the bowl: the nearest point of that line is
+   straight out from it and up; the light falls off with the distance to
+   it, is strongest on what faces it, and close under the wall gathers
+   into a pool beneath each lantern. The stone, the seats and the people
+   in them wear it (`rimLit`); nothing else does. */
+const WALL_TOP = BASE_H + ROWS * STEP_H + 0.8;
+const RIM_R = OUTER_R + 0.45;
+const rimGlow = { value: RIM.strength as number };
+const glsl = (n: number) => (Number.isInteger(n) ? `${n}.0` : `${n}`);
+const RIM_GLSL = /* glsl */ `
+uniform float uRim;
+varying vec3 vAgWorld;
+vec3 agRim(vec3 p, vec3 nView) {
+  float r = max(length(p.xz), 0.001);
+  float theta = atan(-p.z, p.x);
+  float from = ${glsl(RIM.from * DEG)};
+  float span = smoothstep(from - 0.12, from + 0.04, theta) * smoothstep(from - 0.12, from + 0.04, 3.14159265 - theta);
+  vec3 toLine = vec3(p.x / r * ${glsl(RIM_R)}, ${glsl(WALL_TOP + RIM.lift)}, p.z / r * ${glsl(RIM_R)}) - p;
+  float d = max(length(toLine), 0.001);
+  float fall = pow(clamp(1.0 - d / ${glsl(RIM.reach)}, 0.0, 1.0), 1.5);
+  vec3 nWorld = normalize((vec4(nView, 0.0) * viewMatrix).xyz);
+  float facing = ${glsl(RIM.wrap)} + ${glsl(1 - RIM.wrap)} * max(dot(nWorld, toLine / d), 0.0);
+  float between = 0.5 - 0.5 * cos((theta - from) * ${glsl((2 * Math.PI) / (((RIM.to - RIM.from) / (RIM.count - 1)) * DEG))});
+  float pool = 1.0 - ${glsl(RIM.bead)} * exp(-d / 3.5) * between;
+  return vec3(${new THREE.Color(RIM.color).toArray().map(glsl).join(", ")}) * (uRim * span * fall * facing * pool);
+}
+`;
+function rimLit<T extends THREE.Material>(mat: T): T {
+  const before = mat.onBeforeCompile;
+  const keyBefore = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (shader, renderer) => {
+    before.call(mat, shader, renderer);
+    shader.uniforms.uRim = rimGlow;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vAgWorld;")
+      .replace(
+        "#include <project_vertex>",
+        "#include <project_vertex>\n  vec4 agWorld = vec4(transformed, 1.0);\n  #ifdef USE_INSTANCING\n  agWorld = instanceMatrix * agWorld;\n  #endif\n  vAgWorld = (modelMatrix * agWorld).xyz;"
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>\n${RIM_GLSL}`)
+      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n  reflectedLight.directDiffuse += diffuseColor.rgb * agRim(vAgWorld, normal);");
+  };
+  mat.customProgramCacheKey = () => `${keyBefore.call(mat)}|ag-rim`;
+  return mat;
+}
+
+/* The lanterns themselves: the stage's fixture (post, flame and the soft
+   halo round a flame at night), larger, since they are seen from across
+   the whole bowl, and with the flame standing open on its dish and not
+   under a cap: the audience looks down on these, and a cap hid the
+   flame from above. Four draws for all of them. */
+function buildRimLanterns(scene: THREE.Scene) {
+  const k = RIM.size;
+  const n = RIM_ANGLES.length;
+  const postMat = new THREE.MeshStandardMaterial({ color: STONE.lanternPost, roughness: 1 });
+  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09 * k, 0.52 * k, 0.09 * k), postMat, n);
+  const caps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2 * k, 0.06 * k, 0.2 * k), postMat, n);
+  const flames = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.12 * k, 0.15 * k, 0.12 * k),
+    new THREE.MeshBasicMaterial({ color: STONE.lanternFlame }),
+    n
+  );
+  const dummy = new THREE.Object3D();
+  const halos = new Float32Array(n * 3);
+  RIM_ANGLES.forEach((deg, i) => {
+    const x = RIM_R * Math.cos(deg * DEG);
+    const z = -RIM_R * Math.sin(deg * DEG);
+    const put = (mesh: THREE.InstancedMesh, y: number) => {
+      dummy.position.set(x, WALL_TOP + y * k, z);
+      dummy.rotation.set(0, -deg * DEG, 0);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    };
+    put(posts, 0.26);
+    put(caps, 0.55);
+    put(flames, 0.655);
+    halos.set([x, WALL_TOP + 0.66 * k, z], i * 3);
+  });
+  scene.add(posts, caps, flames);
+  const cnv = document.createElement("canvas");
+  cnv.width = cnv.height = 128;
+  const hc = cnv.getContext("2d");
+  if (!hc) return;
+  const g = hc.createRadialGradient(64, 64, 2, 64, 64, 64);
+  g.addColorStop(0, "rgba(255, 196, 128, 0.9)");
+  g.addColorStop(0.22, "rgba(255, 170, 96, 0.34)");
+  g.addColorStop(0.55, "rgba(255, 160, 88, 0.08)");
+  g.addColorStop(1, "rgba(255, 160, 88, 0)");
+  hc.fillStyle = g;
+  hc.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cnv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(halos, 3));
+  scene.add(
+    new THREE.Points(
+      geo,
+      new THREE.PointsMaterial({ map: tex, size: RIM.halo, sizeAttenuation: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })
+    )
+  );
+}
+
 function buildTerraces(scene: THREE.Scene) {
-  const stoneA = new THREE.MeshStandardMaterial({ color: 0x6b6156, flatShading: true });
-  const stoneB = new THREE.MeshStandardMaterial({ color: 0x5e554b, flatShading: true });
+  const stoneA = rimLit(new THREE.MeshStandardMaterial({ color: 0x6b6156, flatShading: true }));
+  const stoneB = rimLit(new THREE.MeshStandardMaterial({ color: 0x5e554b, flatShading: true }));
   /* One mesh for each of the two stones, not one for every stretch of
      every row: twenty-two draws become two. */
   const laid: [THREE.BufferGeometry[], THREE.BufferGeometry[]] = [[], []];
@@ -397,7 +507,7 @@ function buildTerraces(scene: THREE.Scene) {
     { depth: BASE_H + ROWS * STEP_H + 0.8, bevelEnabled: false }
   );
   wallGeo.rotateX(-Math.PI / 2);
-  const wall = new THREE.Mesh(wallGeo, new THREE.MeshStandardMaterial({ color: 0x4a423a, flatShading: true }));
+  const wall = new THREE.Mesh(wallGeo, rimLit(new THREE.MeshStandardMaterial({ color: 0x4a423a, flatShading: true })));
   wall.receiveShadow = true;
   scene.add(wall);
 }
@@ -410,8 +520,8 @@ function buildTerraces(scene: THREE.Scene) {
 function buildSideStairs(scene: THREE.Scene) {
   /* Same stones as the terrace floors, alternating by row, so the stairs
      read as part of the bowl's masonry rather than a separate build. */
-  const stoneA = new THREE.MeshStandardMaterial({ color: 0x6b6156, flatShading: true });
-  const stoneB = new THREE.MeshStandardMaterial({ color: 0x5e554b, flatShading: true });
+  const stoneA = rimLit(new THREE.MeshStandardMaterial({ color: 0x6b6156, flatShading: true }));
+  const stoneB = rimLit(new THREE.MeshStandardMaterial({ color: 0x5e554b, flatShading: true }));
   const stepsPerRow = 3;
   const stepDepth = ROW_STEP / stepsPerRow;
   const WIDTH = 1.5; // the flight
@@ -1208,17 +1318,16 @@ function buildChairsAndCrowd(
   // Chairs: cushion + backrest as two instanced meshes.
   const cushionGeo = new THREE.BoxGeometry(1.05, 0.32, 0.85);
   const backGeo = new THREE.BoxGeometry(1.05, 0.72, 0.16);
-  const chairMat = new THREE.MeshStandardMaterial({ flatShading: true });
-  const cushions = new THREE.InstancedMesh(cushionGeo, chairMat, n);
-  const backs = new THREE.InstancedMesh(backGeo, chairMat.clone(), n);
+  const cushions = new THREE.InstancedMesh(cushionGeo, rimLit(new THREE.MeshStandardMaterial({ flatShading: true })), n);
+  const backs = new THREE.InstancedMesh(backGeo, rimLit(new THREE.MeshStandardMaterial({ flatShading: true })), n);
   // No castShadow: hundreds of chair/crowd casters would dominate the shadow
   // pass for shadows that are invisible under the night lighting anyway.
 
   // Crowd: a figure — body and head — for every occupied seat.
   const occupiedIdx = seats.map((_, i) => i).filter((i) => occupancy.has(i));
   const figure = figureGeometry();
-  const bodies = new THREE.InstancedMesh(figure.body, figureMaterial(time, false), Math.max(1, occupiedIdx.length));
-  const heads = new THREE.InstancedMesh(figure.head, figureMaterial(time, true), Math.max(1, occupiedIdx.length));
+  const bodies = new THREE.InstancedMesh(figure.body, rimLit(figureMaterial(time, false)), Math.max(1, occupiedIdx.length));
+  const heads = new THREE.InstancedMesh(figure.head, rimLit(figureMaterial(time, true)), Math.max(1, occupiedIdx.length));
   bodies.count = heads.count = occupiedIdx.length;
 
   seats.forEach((seat, i) => {
@@ -1359,7 +1468,7 @@ function buildCrowdField(scene: THREE.Object3D, extra: number, seed: number) {
   if (n <= 0) return;
   const rng = mulberry32(seed ^ 0x5eed);
   const geo = new THREE.SphereGeometry(0.17, 6, 5);
-  const mat = new THREE.MeshStandardMaterial({ flatShading: true });
+  const mat = rimLit(new THREE.MeshStandardMaterial({ flatShading: true }));
   const dots = new THREE.InstancedMesh(geo, mat, n);
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
@@ -1407,9 +1516,10 @@ function buildCountLabel(scene: THREE.Object3D, extra: number) {
   const tex = new THREE.CanvasTexture(cnv);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-  /* Just over the back wall. The audience's vantage looks across the
-     bowl now, and anything much higher than the wall is off the top of
-     its picture. */
+  /* Just over the back wall. From above, the wall's top is close under
+     the top of the audience's picture, and from across the floor (an
+     upright clip's band) it is closer still: anything much higher than
+     the wall is off both. */
   sprite.position.set(0, BASE_H + ROWS * STEP_H + 1.4, -(OUTER_R + 0.5));
   sprite.scale.set(13, 2.6, 1);
   sprite.renderOrder = 5;
@@ -1859,22 +1969,17 @@ export function buildSky(scene: THREE.Scene): THREE.PointsMaterial[] {
 
 /* Where the camera stands for each view, and what it looks at.
 
-   audience: from across the floor at about the height of the top rows,
-   looking some 30° down, so the people in the seats are figures seen
-   from the front and not the tops of heads from the sky. Two things pull
-   against each other here. Nearer makes everyone larger, and puts the
-   ends of the rows off the sides of the picture: from here everyone is
-   in it up to 86 seated. Past that the last seats at each end of the
-   fourth row, and of each row behind it, are just off the sides (a row
-   fills from its middle, so they fill last): 19 in 20 are in the
-   picture at 120, and 4 in 5 of a full bowl. What the others send rises
-   from the foot of the picture (CrowdVoices), as it does for a seat
-   behind the chat. The first hundred people are each drawn between
-   one and three quarter times and three times as tall as they were
-   from overhead. Looking higher
-   drops the marble toward the foot and brings in more sky: this leaves
-   a sliver of sky over the top row, and the mic spot about three
-   quarters of the way down, clear of the buttons.
+   audience: high over the near side of the floor, looking down into the
+   bowl, so the whole amphitheater is in the picture: every row, the
+   sweep of them, the lit floor in the middle. For a day (2026-12-13) it
+   stood low across the floor instead, close on the people; Jordan, on
+   seeing it: "I don't like the zoom in audience I think it takes away
+   from the beauty that is the ampitheater." It is back where it was,
+   but for a step back of about a twentieth with the floor kept where it
+   sat in the picture: the top of the back wall was on the picture's top
+   edge, and the lanterns that stand on it now (RIM) are part of what
+   there is to see. What the low view was for, people in the upper rows
+   being lost in the dark, is answered with their light.
 
    speaker: near floor level, gazing up. Two numbers tune this framing
    and they pull against each other:
@@ -1889,15 +1994,29 @@ export function buildSky(scene: THREE.Scene): THREE.PointsMaterial[] {
    and the view toggle with a marble sliver at the foot.
 
    close: the audience's vantage brought down to the front rows
-   (`closeUp`): lower and a little nearer, so the few people in them are
-   figures and not specks. No nearer than this: the first two rows end
-   beside the stage, and from closer their last seats leave the sides of
-   the picture. The stage stays whole, with the mic spot in it. */
+   (`closeUp`): lower and nearer, so the few people in them are figures
+   and not specks, with the far half of the stage still in the picture.
+   The room cam beside a recording, a small window. A tenth further back
+   than it stood until 2026-12-14 (0, 14, 12): from there the last seat
+   at each end of the second row was off the sides of the picture.
+
+   floor, floorClose: the same pair from across the floor at about the
+   height of the top rows, looking some 30° down, so the people in the
+   seats are figures seen from the front (`fromFloor`). Only the band of
+   an upright clip stands here: a wide strip across a phone's screen,
+   which Jordan's mockup fills with the crowd. From here everyone is in
+   the picture up to 86 seated; past that the last seats at each end of
+   the fourth row, and of each row behind it, are off the sides (19 in 20
+   are in it at 120, 4 in 5 of a full bowl). floorClose is no nearer than
+   it is because the first two rows end beside the stage, and from closer
+   their last seats leave the sides of the picture. */
 type Vantage = { pos: readonly [number, number, number]; look: readonly [number, number, number] };
-export const VANTAGE: { audience: Vantage; speaker: Vantage; close: Vantage } = {
-  audience: { pos: [0, 16, 17], look: [0, 0.9, -9] },
+export const VANTAGE: Record<"audience" | "speaker" | "close" | "floor" | "floorClose", Vantage> = {
+  audience: { pos: [0, 41.5, 19.6], look: [0, 1, -7.8] },
   speaker: { pos: [0, 3.9, -20.5], look: [0, 9.3, 10] },
-  close: { pos: [0, 11, 16], look: [0, 0.8, -8] },
+  close: { pos: [0, 15.25, 14.1], look: [0, 1.5, -9] },
+  floor: { pos: [0, 16, 17], look: [0, 0.9, -9] },
+  floorClose: { pos: [0, 11, 16], look: [0, 0.8, -8] },
 };
 
 /* The lens's vertical angle, in degrees, for a frame this wide to its
@@ -1943,6 +2062,7 @@ export default function AgoraScene3D({
   moving = false,
   probe,
   closeUp = false,
+  fromFloor = false,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   /* The view lives in a ref so switching cameras never rebuilds the
@@ -2080,6 +2200,7 @@ export default function AgoraScene3D({
      is seated. */
   const nearRef = useRef(0);
   const closeUpRef = useRef(closeUp);
+  const fromFloorRef = useRef(fromFloor);
   const probeRef = useRef(probe);
   /* The render loop and the effects read the latest props through these
      refs. They are written after every commit — before any effect or
@@ -2096,6 +2217,7 @@ export default function AgoraScene3D({
     viewerCountRef.current = viewerCount;
     probeRef.current = probe;
     closeUpRef.current = closeUp;
+    fromFloorRef.current = fromFloor;
   });
 
   useEffect(() => {
@@ -2147,11 +2269,13 @@ export default function AgoraScene3D({
     const anchorE = new THREE.Vector3();
     const anchorG = new THREE.Vector3();
     const at = (v: readonly [number, number, number]) => new THREE.Vector3(v[0], v[1], v[2]);
+    const wide = fromFloorRef.current ? VANTAGE.floor : VANTAGE.audience;
+    const tight = fromFloorRef.current ? VANTAGE.floorClose : VANTAGE.close;
     const CAMS: Record<AgoraView, { pos: THREE.Vector3; look: THREE.Vector3 }> = {
-      audience: { pos: at(VANTAGE.audience.pos), look: at(VANTAGE.audience.look) },
+      audience: { pos: at(wide.pos), look: at(wide.look) },
       speaker: { pos: at(VANTAGE.speaker.pos), look: at(VANTAGE.speaker.look) },
     };
-    const CLOSE = { pos: at(VANTAGE.close.pos), look: at(VANTAGE.close.look) };
+    const CLOSE = { pos: at(tight.pos), look: at(tight.look) };
     const aimed = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
     /* Where the camera is headed: the view's vantage, or for the
        audience's a place between it and the close one. */
@@ -2189,6 +2313,7 @@ export default function AgoraScene3D({
     buildGround(scene);
     const starMats = buildSky(scene);
     buildTerraces(scene);
+    buildRimLanterns(scene);
     buildSideStairs(scene);
     buildOrchestra(scene);
     const lanternLights = buildClassicStone(scene);
@@ -2458,6 +2583,7 @@ export default function AgoraScene3D({
           const { base, flick } = light.userData as { base: number; flick: number };
           light.intensity = base + Math.sin(t * 0.9 + i * 2.4) * flick;
         });
+        rimGlow.value = RIM.strength * (1 + Math.sin(t * 0.7) * RIM.breath);
         micLit = easeMicFocus(micLit, micFocusWanted(micStateRef.current), dt);
         stageGlow.intensity *= 1 + MIC_FOCUS.lift * micLit;
         /* Twinkle: each layer breathes on its own long period, and the

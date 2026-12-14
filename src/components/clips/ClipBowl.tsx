@@ -72,7 +72,7 @@ export default function ClipBowl({ width, height, onCount, data, ...cam }: RoomC
         ["--vc-scale" as string]: crop.scale,
       }}
     >
-      <RoomCamBowl {...cam} data={shown} onCount={heard} linesWithin={linesWithin} />
+      <RoomCamBowl {...cam} data={shown} onCount={heard} linesWithin={linesWithin} fromFloor />
     </div>
   );
 }

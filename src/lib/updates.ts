@@ -60,11 +60,11 @@ export const UPDATES: Update[] = [
     text: "While the person at the mic is talking, the ring they stand in glows and the light over it warms, so the room shows who has the floor. People in line now walk up a place when the line moves, and a new listener rises into their seat out of the dark, where both used to jump.",
   },
   {
-    id: "room-from-across-the-floor",
+    id: "lanterns-on-the-top-wall",
     state: "shipped",
-    date: "2026-12-13",
-    title: "The room, seen from across the floor",
-    text: "The audience view now looks across the amphitheater from about the height of the top rows, not straight down from the sky, so the people in the seats look like people and stand two to three times as tall. The view of the audience inside a recording comes down the same way.",
+    date: "2026-12-14",
+    title: "Lanterns light the upper rows",
+    text: "A row of lanterns now stands along the top wall of the amphitheater, and their light comes down over the upper rows, so the people sitting high up are as easy to see as the ones by the stage. The whole amphitheater is in the audience view, lanterns and all.",
   },
   {
     id: "big-rooms-broadcast-themselves",

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import * as THREE from "three";
 import { MIN_SEAT_SCALE, REST_LAYOUT, ROW_STEP, SEAT_DEPTH, VANTAGE, closeUpFor, fillOrder, generateSeats, layoutFor, lensFor, seatCount } from "./AgoraScene3D";
 import { MIC_POS } from "./queueLayout";
+import { RIM, RIM_ANGLES } from "./sceneTokens";
 
 /* The bowl's stone never changes; how many sit on it does. */
 describe("the bowl's seats", () => {
@@ -168,74 +169,109 @@ describe("where the audience's camera stands", () => {
     const seats = generateSeats(layoutFor(count));
     return fillOrder(seats).slice(0, count).map((i) => seats[i]);
   };
-  const OVERHEAD: V = { pos: [0, 40, 18.5], look: [0, 1, -7] }; // where it stood before
+  const mic = new THREE.Vector3(MIC_POS.x, MIC_POS.y, MIC_POS.z);
+  /* A lantern's flame on the top of the back wall (RIM). */
+  const WALL_TOP = 0.5 + 8 * 0.55 + 0.8;
+  const flame = (deg: number) => {
+    const a = (deg * Math.PI) / 180;
+    const r = 28.4 + 0.45;
+    return new THREE.Vector3(r * Math.cos(a), WALL_TOP + 0.66 * RIM.size, -r * Math.sin(a));
+  };
 
-  it("has everyone in the picture while the first three rows and the middle of the fourth hold them", () => {
-    for (const aspect of WIDE) {
-      const cam = shot(VANTAGE.audience, aspect);
-      for (const count of [1, 12, 40, 61, 86]) {
-        expect(seated(count).every((s) => seen(cam, head(s)))).toBe(true);
+  describe("in the room: the whole amphitheater, from above", () => {
+    it("has every seat in the picture, empty or full, however many are in", () => {
+      for (const aspect of WIDE) {
+        const cam = shot(VANTAGE.audience, aspect);
+        expect(generateSeats().every((s) => seen(cam, head(s)))).toBe(true);
+        for (const count of [1, 40, 120, seatCount(REST_LAYOUT), 1000]) {
+          expect(seated(count).every((s) => seen(cam, head(s)))).toBe(true);
+        }
       }
-    }
+    });
+
+    it("has the lanterns on the top wall in it: the ones at the middle of the back, and all of them on a wide screen", () => {
+      for (const aspect of WIDE) {
+        const cam = shot(VANTAGE.audience, aspect);
+        expect(seen(cam, flame(90))).toBe(true);
+        expect(seen(cam, flame(RIM_ANGLES[5]))).toBe(true);
+      }
+      const wide = shot(VANTAGE.audience, 16 / 9);
+      expect(RIM_ANGLES.every((deg) => seen(wide, flame(deg)))).toBe(true);
+    });
+
+    it("looks down into the bowl: from well above the top row, more down than across", () => {
+      const [, y, z] = VANTAGE.audience.pos;
+      const [, ly, lz] = VANTAGE.audience.look;
+      expect(y).toBeGreaterThan(30);
+      expect(y - ly).toBeGreaterThan(z - lz);
+    });
+
+    it("keeps the mic spot in the lower half, clear of the buttons at the foot", () => {
+      for (const aspect of WIDE) {
+        const y = mic.clone().project(shot(VANTAGE.audience, aspect)).y;
+        expect(y).toBeLessThan(-0.2);
+        expect(y).toBeGreaterThan(-0.6);
+      }
+    });
+
+    it("comes lower and nearer for the room cam's close look, with both front rows and the mic spot in it", () => {
+      expect(VANTAGE.close.pos[1]).toBeLessThan(VANTAGE.audience.pos[1]);
+      expect(VANTAGE.close.pos[2]).toBeLessThan(VANTAGE.audience.pos[2]);
+      const front = generateSeats().filter((s) => s.row <= 1);
+      expect(closeUpFor(1)).toBe(1); // these are the rows it comes all the way in for
+      const cam = shot(VANTAGE.close, 16 / 10); // the room cam's shape
+      expect(front.every((s) => seen(cam, head(s)))).toBe(true);
+      expect(seen(cam, mic)).toBe(true);
+      const far = shot(VANTAGE.audience, 16 / 10);
+      const tall = (c: THREE.Camera, s: (typeof front)[number]) => Math.abs(head(s).project(c).y - feet(s).project(c).y);
+      for (const s of front) expect(tall(cam, s)).toBeGreaterThan(tall(far, s));
+    });
   });
 
-  it("loses only the ends of the rows after that: 19 in 20 at 120, 4 in 5 of a full bowl and of a packed one", () => {
-    const share = (cam: THREE.Camera, count: number) => {
-      const people = seated(count);
-      return people.filter((s) => seen(cam, head(s))).length / people.length;
-    };
-    for (const aspect of WIDE) {
-      const cam = shot(VANTAGE.audience, aspect);
-      expect(share(cam, 120)).toBeGreaterThanOrEqual(0.95);
-      expect(share(cam, seatCount(REST_LAYOUT))).toBeGreaterThan(0.8);
-      expect(share(cam, 1000)).toBeGreaterThan(0.8);
-      // and the ones it loses are off the sides, never the top or the foot
-      for (const s of seated(seatCount(REST_LAYOUT))) expect(Math.abs(head(s).project(cam).y)).toBeLessThan(1);
-    }
-  });
+  /* The band of an upright clip is the one place that still looks from
+     across the floor (VANTAGE.floor): a strip that wants the people. */
+  describe("in an upright clip's band: from across the floor", () => {
+    it("has everyone in the picture while the first three rows and the middle of the fourth hold them", () => {
+      for (const aspect of WIDE) {
+        const cam = shot(VANTAGE.floor, aspect);
+        for (const count of [1, 12, 40, 61, 86]) {
+          expect(seated(count).every((s) => seen(cam, head(s)))).toBe(true);
+        }
+      }
+    });
 
-  it("shows people far taller than from overhead: every one of a hundred by 1.7 times or more, some near three", () => {
-    const tall = (cam: THREE.Camera, s: { x: number; y: number; z: number; scale: number }) =>
-      Math.abs(head(s).project(cam).y - feet(s).project(cam).y);
-    for (const aspect of WIDE) {
-      const now = shot(VANTAGE.audience, aspect);
-      const before = shot(OVERHEAD, aspect);
-      const gains = seated(100).map((s) => tall(now, s) / tall(before, s));
-      expect(Math.min(...gains)).toBeGreaterThan(1.7);
-      expect(Math.max(...gains)).toBeGreaterThan(2.8);
-    }
-  });
+    it("loses only the ends of the rows after that: 19 in 20 at 120, 4 in 5 of a full bowl and of a packed one", () => {
+      const share = (cam: THREE.Camera, count: number) => {
+        const people = seated(count);
+        return people.filter((s) => seen(cam, head(s))).length / people.length;
+      };
+      for (const aspect of WIDE) {
+        const cam = shot(VANTAGE.floor, aspect);
+        expect(share(cam, 120)).toBeGreaterThanOrEqual(0.95);
+        expect(share(cam, seatCount(REST_LAYOUT))).toBeGreaterThan(0.8);
+        expect(share(cam, 1000)).toBeGreaterThan(0.8);
+        // and the ones it loses are off the sides, never the top or the foot
+        for (const s of seated(seatCount(REST_LAYOUT))) expect(Math.abs(head(s).project(cam).y)).toBeLessThan(1);
+      }
+    });
 
-  it("leaves a sliver of sky over the top row, and no more", () => {
-    const top = generateSeats().filter((s) => s.row === 7).sort((a, b) => a.center - b.center)[0];
-    for (const aspect of WIDE) {
-      const y = head(top).project(shot(VANTAGE.audience, aspect)).y; // 1 is the picture's top edge
-      expect(y).toBeGreaterThan(0.7);
-      expect(y).toBeLessThan(0.9);
-    }
-  });
+    it("shows people far taller than the room's view does: every one of a hundred by 1.7 times or more", () => {
+      const tall = (cam: THREE.Camera, s: { x: number; y: number; z: number; scale: number }) =>
+        Math.abs(head(s).project(cam).y - feet(s).project(cam).y);
+      for (const aspect of WIDE) {
+        const low = shot(VANTAGE.floor, aspect);
+        const high = shot(VANTAGE.audience, aspect);
+        const gains = seated(100).map((s) => tall(low, s) / tall(high, s));
+        expect(Math.min(...gains)).toBeGreaterThan(1.7);
+      }
+    });
 
-  it("keeps the mic spot in the lower half, clear of the buttons at the foot", () => {
-    for (const aspect of WIDE) {
-      const y = new THREE.Vector3(MIC_POS.x, MIC_POS.y, MIC_POS.z).project(shot(VANTAGE.audience, aspect)).y;
-      expect(y).toBeLessThan(-0.2);
-      expect(y).toBeGreaterThan(-0.6);
-    }
-  });
-
-  it("comes lower and nearer for the room cam's close look", () => {
-    expect(VANTAGE.close.pos[1]).toBeLessThan(VANTAGE.audience.pos[1]);
-    expect(VANTAGE.close.pos[2]).toBeLessThan(VANTAGE.audience.pos[2]);
-  });
-
-  it("has both front rows in the close look, end to end, with the mic spot", () => {
-    const front = generateSeats().filter((s) => s.row <= 1);
-    expect(closeUpFor(1)).toBe(1); // these are the rows it comes all the way in for
-    const cam = shot(VANTAGE.close, 16 / 10); // the room cam's shape
-    expect(front.every((s) => seen(cam, head(s)))).toBe(true);
-    expect(seen(cam, new THREE.Vector3(MIC_POS.x, MIC_POS.y, MIC_POS.z))).toBe(true);
-    const now = shot(VANTAGE.audience, 16 / 10);
-    const tall = (c: THREE.Camera, s: (typeof front)[number]) => Math.abs(head(s).project(c).y - feet(s).project(c).y);
-    for (const s of front) expect(tall(cam, s)).toBeGreaterThan(tall(now, s));
+    it("has both front rows in its close look, end to end, with the mic spot", () => {
+      const front = generateSeats().filter((s) => s.row <= 1);
+      const cam = shot(VANTAGE.floorClose, 16 / 10);
+      expect(front.every((s) => seen(cam, head(s)))).toBe(true);
+      expect(seen(cam, mic)).toBe(true);
+      expect(VANTAGE.floorClose.pos[1]).toBeLessThan(VANTAGE.floor.pos[1]);
+    });
   });
 });
