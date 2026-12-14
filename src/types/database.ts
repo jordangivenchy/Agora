@@ -1,7 +1,7 @@
 export type DebateStatus = "created" | "live" | "ended" | "cancelled";
 export type ParticipantRole = "debater" | "spectator";
 export type Stance = "PRO" | "CON";
-export type DebateFormat = "open" | "oxford" | "1v1" | "panel";
+export type DebateFormat = "open" | "oxford" | "1v1" | "panel" | "roundtable";
 export type QueueStatus = "waiting" | "matched" | "expired" | "cancelled";
 
 export interface User {

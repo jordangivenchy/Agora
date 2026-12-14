@@ -62,6 +62,7 @@ const FORMAT_LABEL: Record<string, string> = {
   oxford: "Oxford",
   "1v1": "1v1",
   panel: "Panel",
+  roundtable: "Roundtable",
 };
 
 const REFRESH_MS = 30000;

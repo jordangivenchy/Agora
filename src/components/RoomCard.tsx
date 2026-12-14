@@ -25,7 +25,7 @@ export interface RoomCardRoom {
   community: { id: string; name: string; color: string | null } | null;
 }
 
-const FORMAT_LABEL: Record<string, string> = { open: "Open", oxford: "Oxford", "1v1": "1v1", panel: "Panel" };
+const FORMAT_LABEL: Record<string, string> = { open: "Open", oxford: "Oxford", "1v1": "1v1", panel: "Panel", roundtable: "Roundtable" };
 
 const card: React.CSSProperties = {
   background: "rgba(11,11,13,0.95)",

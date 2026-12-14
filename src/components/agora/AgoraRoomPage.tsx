@@ -29,7 +29,10 @@ import { setCamerasTall, setSmallFaces, useCallView } from "@/lib/callView";
 import GpuNotice from "@/components/agora/GpuNotice";
 import AgoraSidebar from "@/components/agora/AgoraSidebar";
 import AgoraAssistant from "@/components/AgoraAssistant";
-import { AGORA_AI } from "@/lib/features";
+import { AGORA_AI, ROUNDTABLE } from "@/lib/features";
+import { sceneOf, tableUp } from "./roomScene";
+import { seatPeople } from "./tableLayout";
+import { TalkingNow } from "./tableCam";
 import AgoraVideoDock from "@/components/agora/AgoraVideoDock";
 import AgoraStage from "@/components/agora/AgoraStage";
 import CrowdVoices from "@/components/agora/CrowdVoices";
@@ -38,7 +41,7 @@ import type { CrowdProbe } from "@/components/agora/crowdTalk";
 import { useAgoraCall, tileKey } from "@/components/agora/useAgoraCall";
 import { useRecorderSpeech } from "@/components/agora/useRecorderSpeech";
 import { useRecorderReactions } from "@/components/agora/useRecorderReactions";
-import { useVoiceOutlines } from "@/components/agora/useVoiceOutlines";
+import { useVoiceOutlines, type VoiceReading } from "@/components/agora/useVoiceOutlines";
 import { CallGallery, CallMultiSpeaker, type LayoutTile } from "@/components/agora/CallLayouts";
 import HostControls from "@/components/agora/HostControls";
 import { HlsBroadcastSurface, turnSoundOn, useBroadcastSound } from "@/components/agora/HlsPlayer";
@@ -1154,7 +1157,17 @@ function AgoraRoom({ roomId }: { roomId: string }) {
   useRecorderReactions({ roomId, pass: recorderPass, bus: call.voices });
   /* The ring around whoever is talking follows their voice. Not while
      LiveKit's recorder films: a recording draws no rings (agora.css). */
-  useVoiceOutlines(call.liveRoom, call.connected && (!broadcast || ownStream));
+  /* A roundtable's camera (a prototype, lib/features ROUNDTABLE) cuts
+     by the same decision as the ring: who is really making sound. It is
+     listened for only in a room that is one. */
+  const tableWanted = ROUNDTABLE && sceneOf(room) === "roundtable" && !duel;
+  const [tableTalk] = useState(() => new TalkingNow());
+  const hearTable = useCallback(
+    (identity: string, reading: VoiceReading) => tableTalk.hear(identity, reading.talking, performance.now()),
+    [tableTalk]
+  );
+  const tableTalking = useCallback(() => tableTalk.at(performance.now()), [tableTalk]);
+  useVoiceOutlines(call.liveRoom, call.connected && (!broadcast || ownStream), tableWanted ? hearTable : undefined);
   /* Filming begins on a log line (LiveKit's contract for a page it
      films), so the line waits until the stage is what is on screen: the
      room loaded, the call up, no loading screen left over it, and the
@@ -1229,6 +1242,20 @@ function AgoraRoom({ roomId }: { roomId: string }) {
   function rank(role: string) {
     return role === "host" ? 0 : role === "cohost" ? 1 : 2;
   }
+
+  /* The roundtable: everyone on stage sits at the table, the host in
+     the middle, while there are few enough of them to seat (roomScene).
+     Null in every other room, and the bowl is drawn as always. */
+  const table = useMemo(() => {
+    if (!tableWanted) return null;
+    const onStage = [
+      ...stageStrip.map((p) => ({ id: p.id, name: p.name, side: null })),
+      ...proSpeakers.map((p) => ({ id: p.id, name: p.name, side: "pro" as const })),
+      ...conSpeakers.map((p) => ({ id: p.id, name: p.name, side: "con" as const })),
+    ];
+    if (!tableUp({ on: ROUNDTABLE, scene: "roundtable", duel: false, onStage: onStage.length })) return null;
+    return { people: seatPeople(onStage, room?.host_id ?? null), talking: tableTalking };
+  }, [tableWanted, stageStrip, proSpeakers, conSpeakers, room?.host_id, tableTalking]);
 
   /* ── Speaker queue (derived — the DB timestamps ARE the queue) ─────
      Order: hand_raised_at asc, user_id tiebreak — identical to the
@@ -2602,6 +2629,7 @@ function AgoraRoom({ roomId }: { roomId: string }) {
           speakerQueue={speakerQueue}
           micHolder={(view === "speaker" && layout !== "stage") || !runsLine(room) ? null : micHolder}
           micLive={!!(room.mic_user_id && call.speakingIds.has(room.mic_user_id))}
+          table={table}
         />
 
         {/* ── Host controls (hosts and co-hosts only) ── */}

@@ -7,7 +7,14 @@
 
 import { useEffect } from "react";
 import { Icon } from "@/components/icons";
+import dynamic from "next/dynamic";
 import AgoraScene3D, { type AgoraView } from "./AgoraScene3D";
+import type { TablePerson } from "./TableScene3D";
+import type { Shot } from "./tableCam";
+
+/* The roundtable's scene, fetched only by a room that is one (the
+   format is behind lib/features ROUNDTABLE). */
+const TableScene3D = dynamic(() => import("./TableScene3D"), { ssr: false });
 import type { CrowdProbe } from "./crowdTalk";
 import { useUserMenu } from "../userMenuContext";
 
@@ -60,6 +67,11 @@ interface Props {
   /** A flat layout's tiles are over the scene, or the room is minimized
       to the call card's window: draw it as a backdrop. */
   background?: boolean;
+  /** A roundtable room (roomScene's `tableUp`): the people at the
+      table, left to right, and who is talking at this instant. The
+      table is drawn in place of the bowl, and its camera is its own
+      (tableCam), so the vantage switch is not offered. */
+  table?: { people: TablePerson[]; talking: () => Iterable<string>; shot?: Shot | null; onShot?: (shot: Shot) => void } | null;
   /** Shrinking into the call card's window or growing out of it: every
       frame drawn. */
   moving?: boolean;
@@ -141,15 +153,17 @@ export default function Amphitheater({
   background = false,
   moving = false,
   probe,
+  table = null,
 }: Props) {
   const inSpeaker = view === "speaker";
   /* Flat: no 3D scene at all (phones — a full Three.js bowl with shadow
      maps next to a WebRTC call is how Safari runs out of memory and
      kills the tab). The DOM stage waits for the camera glide to settle;
      with no camera, settle at once. */
+  const tableUp = !flat && !!table;
   useEffect(() => {
-    if (flat) onViewSettled?.(view);
-  }, [flat, view, onViewSettled]);
+    if (flat || tableUp) onViewSettled?.(view);
+  }, [flat, tableUp, view, onViewSettled]);
   /* The debaters' video moved out of the scene entirely: AgoraStage (DOM)
      draws the two speaker boxes over this canvas, where the panels stood.
      The scene keeps the environment — bowl, sky, stage, queue, crowd. */
@@ -157,6 +171,8 @@ export default function Amphitheater({
     <div className="ag-theater">
       {flat ? (
         <div className="ag-flat-backdrop" aria-hidden="true" />
+      ) : table ? (
+        <TableScene3D people={table.people} talking={table.talking} shot={table.shot} onShot={table.onShot} viewerCount={viewerCount} performanceMode={performanceMode} />
       ) : (
         <AgoraScene3D
           roomId={roomId}
@@ -184,7 +200,7 @@ export default function Amphitheater({
       )}
 
       {/* The stage rail: just the view toggle, floating over the scene */}
-      {!flat && <div className="ag-stage">
+      {!flat && !table && <div className="ag-stage">
         <div className="ag-stage-center">
           <button
             className="ag-switch-view"

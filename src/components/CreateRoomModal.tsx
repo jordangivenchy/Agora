@@ -12,6 +12,8 @@ import { MAX_THUMB_BYTES, makeSquareThumb } from "@/lib/thumbs";
 import TopicIcon from "./topicIcons";
 import { sessionUser } from "@/lib/session";
 import { NAME_MIN, cleanTextError } from "@/lib/cleanText";
+import { ROUNDTABLE } from "@/lib/features";
+import { SCENES, type RoomScene } from "./agora/roomScene";
 
 interface Props {
   open: boolean;
@@ -69,6 +71,10 @@ export default function CreateRoomModal({ open, onClose, initialMotion, initialT
   const [allowSpectators, setAllowSpectators] = useState(false);
   // Who can enter a private room without the invite code.
   const [accessMode, setAccessMode] = useState<"code" | "followers" | "friends" | "community">("code");
+  /* Amphitheater or roundtable, offered only while the roundtable
+     prototype is switched on (lib/features). The amphitheater is the
+     default. */
+  const [scene, setScene] = useState<RoomScene>("amphitheater");
 
   // Scheduling
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
@@ -115,6 +121,7 @@ export default function CreateRoomModal({ open, onClose, initialMotion, initialT
       setIsPrivate(false);
       setAllowSpectators(false);
       setAccessMode("code");
+      setScene("amphitheater");
       setScheduleEnabled(false);
       setScheduleAt(defaultScheduleValue());
       setThumbFile(null);
@@ -223,6 +230,15 @@ export default function CreateRoomModal({ open, onClose, initialMotion, initialT
         setError("Room creation failed — no room ID returned.");
         setLoading(false);
         return;
+      }
+
+      /* A roundtable is the room's format, written once the room exists
+         (create_room is shared with the phone app and makes every room
+         "open"). The room's owner may write their own room's row. If it
+         does not save, the room is the amphitheater every room is. */
+      if (ROUNDTABLE && scene === "roundtable") {
+        const { error: formatError } = await supabase.from("debate_rooms").update({ format: "roundtable" }).eq("id", roomId);
+        if (formatError) console.warn("[create-room] roundtable not saved, the room opens as an amphitheater:", formatError.message);
       }
 
       // Best-effort thumbnail — cards fall back to the host's profile picture.
@@ -876,6 +892,20 @@ export default function CreateRoomModal({ open, onClose, initialMotion, initialT
               </div>
             </div>
 
+            {/* Format: the roundtable prototype, when it is switched on */}
+            {ROUNDTABLE && (
+              <FieldGroup label="Format">
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Format">
+                  {SCENES.map((s) => (
+                    <PillSelect key={s.id} label={s.label} active={scene === s.id} onClick={() => setScene(s.id)} activeColor="#ffb700" activeText="#000" />
+                  ))}
+                </div>
+                <p style={{ margin: "8px 0 0", fontSize: "12px", color: "rgba(255,255,255,0.55)" }}>
+                  {SCENES.find((s) => s.id === scene)?.about}
+                </p>
+              </FieldGroup>
+            )}
+
             {/* Private Room */}
             <div
               style={{
@@ -1052,6 +1082,7 @@ function PillSelect({
   active,
   onClick,
   activeColor,
+  activeText = "white",
 }: {
   label: string;
   /** Drawn icon before the label (the topic set), never an emoji. */
@@ -1059,9 +1090,13 @@ function PillSelect({
   active: boolean;
   onClick: () => void;
   activeColor?: string;
+  /** The label's colour when chosen: black on the yellow of a selection. */
+  activeText?: string;
 }) {
   return (
     <button
+      type="button"
+      aria-pressed={active}
       onClick={onClick}
       className="cursor-pointer transition-all inline-flex items-center gap-1.5"
       style={{
@@ -1075,7 +1110,7 @@ function PillSelect({
           ? activeColor || "var(--accent-purple)"
           : "#0b0b0d",
         border: active ? "1px solid transparent" : "1px solid rgba(255,255,255,0.14)",
-        color: active ? "white" : "#c9c9d2",
+        color: active ? activeText : "#c9c9d2",
       }}
     >
       {icon}{label}

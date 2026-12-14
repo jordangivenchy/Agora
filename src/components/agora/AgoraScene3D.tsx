@@ -337,7 +337,7 @@ export function seatTaker(seats: Seat3D[]): (side: "pro" | "con") => number | un
   };
 }
 
-const AVATAR_COLORS = [
+export const AVATAR_COLORS = [
   0x8b5cf6, 0x4a9eff, 0xe17055, 0x00b894, 0xfd79a8,
   0xe2b96b, 0x00cec9, 0x9c84ef, 0x3ba3d0, 0xeb459e,
 ];
@@ -1082,7 +1082,7 @@ function buildOrchestra(scene: THREE.Scene) {
    twenty pixels from the bowl camera and looks meant at two hundred.
    Body and head are two instanced meshes sharing a base at the seat,
    so the head can nod on its own. Built once per crowd rebuild. */
-function figureGeometry(): { body: THREE.BufferGeometry; head: THREE.BufferGeometry } {
+export function figureGeometry(): { body: THREE.BufferGeometry; head: THREE.BufferGeometry } {
   const profile = [
     [0.0, 0.0], [0.40, 0.0], [0.44, 0.18], [0.42, 0.42], [0.40, 0.58],
     [0.45, 0.72], [0.43, 0.80], [0.30, 0.88], [0.17, 0.93], [0.0, 0.93],
@@ -1123,7 +1123,7 @@ mat3 agNod(float id) {
   return mat3(1., 0., 0., 0., c, s, 0., -s, c);
 }
 `;
-function figureMaterial(time: { value: number }, nod: boolean): THREE.MeshStandardMaterial {
+export function figureMaterial(time: { value: number }, nod: boolean): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ flatShading: true });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSway = time;
@@ -1780,7 +1780,7 @@ function buildOrchestraGlow(scene: THREE.Scene): {
 
 /* Night sky for the low camera: seeded starfield dome + distant mountain
    silhouettes on the horizon behind the scaenae. */
-function buildSky(scene: THREE.Scene): THREE.PointsMaterial[] {
+export function buildSky(scene: THREE.Scene): THREE.PointsMaterial[] {
   /* Gradient dome instead of a flat background colour + mountain cones:
      near-black at the zenith easing to a faintly blue horizon, so the
      ground fades into the sky with no visible seam (brief §19). Two

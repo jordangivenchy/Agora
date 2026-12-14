@@ -72,6 +72,7 @@ const FORMAT_LABEL: Record<string, string> = {
   oxford: "Oxford",
   "1v1": "1v1",
   panel: "Panel",
+  roundtable: "Roundtable",
 };
 
 type Participant = { user_id: string; left_at: string | null; role: string; stance: string | null; user: { username?: string | null; display_name?: string | null } | null };
