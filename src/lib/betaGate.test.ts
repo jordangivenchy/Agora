@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { BETA_COOKIE_MAX_AGE, BETA_PASS_GRACE, admitPass, hashBetaKey, issuePass, keysPerTester, looksLikeBetaKey, newBetaKey, normalizeBetaKey, readPass, sha256Hex, verifyPass } from "./betaGate";
+import { BETA_COOKIE_MAX_AGE, BETA_PASS_GRACE, FILM_LINK_SECONDS, admitPass, filmLinkOpens, hashBetaKey, issuePass, keysPerTester, looksLikeBetaKey, newBetaKey, normalizeBetaKey, readPass, sha256Hex, signFilmLink, verifyPass } from "./betaGate";
 
 describe("one-time keys", () => {
   it("look like AGORA-XXXX-XXXX from the unambiguous alphabet, and differ", () => {
@@ -161,5 +161,53 @@ describe("passes", () => {
   it("still honour the passes issued before this scheme", async () => {
     expect(await verifyPass(await sha256Hex(CODE), CODE, now)).toBe(true);
     expect(await verifyPass(await sha256Hex("other"), CODE, now)).toBe(false);
+  });
+});
+
+describe("the recorder's link to a clip being filmed", () => {
+  const CODE = "the-master-code";
+  const CLIP = "0b1f6c1e-2a3b-4c5d-8e9f-a0b1c2d3e4f5";
+  const OTHER = "0b1f6c1e-2a3b-4c5d-8e9f-a0b1c2d3e4f6";
+  const now = Date.parse("2026-12-14T12:00:00Z");
+
+  it("opens the clip it was signed for, until it runs out five minutes later", async () => {
+    const { until, sig } = await signFilmLink(CODE, CLIP, now);
+    expect(Number(until)).toBe(Math.floor(now / 1000) + FILM_LINK_SECONDS);
+    expect(FILM_LINK_SECONDS).toBe(300);
+    expect(sig).toMatch(/^[0-9a-f]{64}$/);
+    expect(await filmLinkOpens(CODE, CLIP, until, sig, now)).toBe(true);
+    expect(await filmLinkOpens(CODE, CLIP.toUpperCase(), until, sig, now + 299_000)).toBe(true);
+    expect(await filmLinkOpens(CODE, CLIP, until, sig, now + 301_000)).toBe(false);
+    expect(await filmLinkOpens(CODE, CLIP, until, sig, now + 86_400_000)).toBe(false);
+  });
+
+  it("opens no other clip, and nothing for anyone who does not hold the master code", async () => {
+    const { until, sig } = await signFilmLink(CODE, CLIP, now);
+    expect(await filmLinkOpens(CODE, OTHER, until, sig, now)).toBe(false);
+    expect(await filmLinkOpens("a-guess", CLIP, until, sig, now)).toBe(false);
+    const forged = await signFilmLink("a-guess", CLIP, now);
+    expect(await filmLinkOpens(CODE, CLIP, forged.until, forged.sig, now)).toBe(false);
+    /* A pass is not a film link, nor the other way about. */
+    const pass = await issuePass(CODE, "master", now);
+    expect(await filmLinkOpens(CODE, CLIP, until, pass.split(".")[2], now)).toBe(false);
+    expect(await verifyPass(`${CLIP}.${until}.${sig}`, CODE, now)).toBe(false);
+  });
+
+  it("cannot be kept alive by changing its date, or dated further ahead than a link is written for", async () => {
+    const { until, sig } = await signFilmLink(CODE, CLIP, now);
+    expect(await filmLinkOpens(CODE, CLIP, String(Number(until) + 600), sig, now + 400_000)).toBe(false);
+    /* One signed for a day from now (a clock set wrong, or a mistake in the signer) opens nothing today. */
+    const far = await signFilmLink(CODE, CLIP, now + 86_400_000);
+    expect(await filmLinkOpens(CODE, CLIP, far.until, far.sig, now)).toBe(false);
+    /* A minute's difference between the two clocks is forgiven. */
+    const ahead = await signFilmLink(CODE, CLIP, now + 30_000);
+    expect(await filmLinkOpens(CODE, CLIP, ahead.until, ahead.sig, now)).toBe(true);
+  });
+
+  it("is read defensively", async () => {
+    const { until, sig } = await signFilmLink(CODE, CLIP, now);
+    for (const [u, s] of [[null, sig], [until, null], ["", sig], [until, ""], ["soon", sig], [until, "zz"], [until, sig.slice(2)], [until + "0000000000", sig], ["-1", sig]] as const) {
+      expect(await filmLinkOpens(CODE, CLIP, u, s, now)).toBe(false);
+    }
   });
 });

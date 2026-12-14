@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { BETA_COOKIE, BETA_COOKIE_MAX_AGE, issuePass, verifyPass } from "@/lib/betaGate";
+import { BETA_COOKIE, BETA_COOKIE_MAX_AGE, issuePass, signFilmLink, verifyPass } from "@/lib/betaGate";
 
 /* The door itself: who gets through, who is sent to the key page, and
    that a browser's pass is kept alive by coming back. The session part
@@ -121,6 +121,43 @@ describe("the closed-beta door", () => {
     const res = await proxy(visit("/explore", { cookie: other }));
     expect(sentToTheKeyPage(res)).toBe(true);
     expect(newPass(res)).toBeNull();
+  });
+
+  describe("a clip being filmed", () => {
+    const CLIP = "0b1f6c1e-2a3b-4c5d-8e9f-a0b1c2d3e4f5";
+    const OTHER = "0b1f6c1e-2a3b-4c5d-8e9f-a0b1c2d3e4f6";
+    const link = async (clip = CLIP, at = Date.now(), code = CODE) => {
+      const door = await signFilmLink(code, clip, at);
+      return `film=1&until=${door.until}&sig=${door.sig}`;
+    };
+
+    it("lets LiveKit's recorder open the clip's upright page on a link the site signed, with no pass, and hands it none", async () => {
+      const res = await proxy(visit(`/clip/${CLIP}/vertical?${await link()}`));
+      expect(res.status).toBe(200);
+      expect(sentToTheKeyPage(res)).toBe(false);
+      expect(newPass(res)).toBeNull();
+    });
+
+    it("turns the same page away without the link, or with one that has run out, is for another clip, or was signed with another code", async () => {
+      expect(sentToTheKeyPage(await proxy(visit(`/clip/${CLIP}/vertical`)))).toBe(true);
+      expect(sentToTheKeyPage(await proxy(visit(`/clip/${CLIP}/vertical?film=1`)))).toBe(true);
+      expect(sentToTheKeyPage(await proxy(visit(`/clip/${CLIP}/vertical?${await link(CLIP, Date.now() - 6 * 60_000)}`)))).toBe(true);
+      expect(sentToTheKeyPage(await proxy(visit(`/clip/${CLIP}/vertical?${await link(OTHER)}`)))).toBe(true);
+      expect(sentToTheKeyPage(await proxy(visit(`/clip/${CLIP}/vertical?${await link(CLIP, Date.now(), "a-guess")}`)))).toBe(true);
+      /* The link without being told it is a filming. */
+      expect(sentToTheKeyPage(await proxy(visit(`/clip/${CLIP}/vertical?${(await link()).replace("film=1&", "")}`)))).toBe(true);
+    });
+
+    it("opens nothing else on the site: not the clip's own page, another page, or anything the filmed page asks for", async () => {
+      const door = await link();
+      expect(sentToTheKeyPage(await proxy(visit(`/clips/${CLIP}?${door}`)))).toBe(true);
+      expect(sentToTheKeyPage(await proxy(visit(`/clip/${CLIP}?${door}`)))).toBe(true);
+      expect(sentToTheKeyPage(await proxy(visit(`/clip/${CLIP}/vertical/more?${door}`)))).toBe(true);
+      expect(sentToTheKeyPage(await proxy(visit(`/clip/sample/vertical?${door}`)))).toBe(true);
+      expect(sentToTheKeyPage(await proxy(visit(`/explore?${door}`)))).toBe(true);
+      expect(sentToTheKeyPage(await proxy(visit(`/api/clips/${CLIP}/vertical?${door}`, { fetches: true })))).toBe(true);
+      expect(sentToTheKeyPage(await proxy(visit(`/clip/${CLIP}/vertical?${door}`, { method: "POST" })))).toBe(true);
+    });
   });
 
   it("asks nothing of the key page itself, or of a site with the gate off", async () => {

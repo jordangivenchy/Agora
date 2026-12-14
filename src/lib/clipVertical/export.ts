@@ -44,10 +44,16 @@ export function clipMarkUrl(publicBase: string, roomId: string, clipId: string):
   return `${trimmed(publicBase)}/${clipMarkKey(roomId, clipId)}`;
 }
 
+/** What lets the recorder past the closed-beta gate (lib/betaGate, signFilmLink). */
+export type FilmDoor = { until: string; sig: string };
+
 /** The page the recorder films. `film` has the page start itself and
-    say when it begins and ends (components/clips/VerticalClipStage). */
-export function filmedClipUrl(origin: string, clipId: string): string {
-  return `${trimmed(origin)}/clip/${clipId}/vertical?film=1`;
+    say when it begins and ends (components/clips/VerticalClipStage).
+    While the site is invite-only the address also carries `door`: the
+    recorder has no pass, and without it would film the key page. */
+export function filmedClipUrl(origin: string, clipId: string, door?: FilmDoor | null): string {
+  const page = `${trimmed(origin)}/clip/${clipId}/vertical?film=1`;
+  return door ? `${page}&until=${encodeURIComponent(door.until)}&sig=${encodeURIComponent(door.sig)}` : page;
 }
 
 /** The clip one of LiveKit's recorders is filming, or null when it is
@@ -99,10 +105,10 @@ export function exportState(fileThere: boolean, mark: ExportMark | null, lengthS
 }
 
 /** Have LiveKit film the clip's upright page into the bucket. */
-export async function startClipExport(opts: { egress: EgressClient; hls: HlsEnv; origin: string; roomId: string; clipId: string }): Promise<EgressInfo> {
-  const { egress, hls, origin, roomId, clipId } = opts;
+export async function startClipExport(opts: { egress: EgressClient; hls: HlsEnv; origin: string; roomId: string; clipId: string; door?: FilmDoor | null }): Promise<EgressInfo> {
+  const { egress, hls, origin, roomId, clipId, door } = opts;
   return egress.startWebEgress(
-    filmedClipUrl(origin, clipId),
+    filmedClipUrl(origin, clipId, door),
     new EncodedFileOutput({
       fileType: EncodedFileType.MP4,
       filepath: clipFileKey(roomId, clipId),

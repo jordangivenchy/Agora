@@ -18,6 +18,10 @@
    SHA-256 of the code) stay valid until they expire on their own.
    Everything here is Web-Crypto only, so it runs at the edge.
 
+   One more thing is let in, and it is not a person: LiveKit's recorder,
+   sent to film a clip's upright page, on a link signed the same way
+   that opens that one page for five minutes (signFilmLink, below).
+
    A pass lasts 30 days from the last visit, not from the day the key
    was used: a visit past its first day hands back a fresh one (the
    proxy for a browser, api/beta/pass for the phone app), unless the
@@ -163,6 +167,58 @@ export async function admitPass(
   const stands = who !== null && (who === "master" || (await opts.mayRenew(who).catch(() => false)));
   if (!stands) return { valid: live, renew: null };
   return { valid: true, renew: await issuePass(code, who, now) };
+}
+
+/* ── A link for the recorder ──────────────────────────────────────────
+
+   An upright clip is filmed by LiveKit's browser, on LiveKit's machines,
+   opening the clip's page on this site (lib/clipVertical/export). It
+   holds no pass and cannot be handed a cookie, so while the beta is
+   closed it would be shown the key page and film that.
+
+   The site sends it with a link of its own instead: the clip page's
+   address with `until` (epoch seconds) and `sig`, an HMAC of the clip
+   and that time under a secret derived from the master code, as a
+   pass's is. It opens that clip's upright page and nothing else, for
+   five minutes; nobody without the master code can write one; and
+   changing the code ends every one of them along with the passes.
+   What the page then shows is what a visitor with no account may see
+   of the clip (app/clip/[id]/vertical reads it as one).
+
+   The gate is Jordan's: do not widen this to other pages without
+   asking them. */
+
+/** How long the recorder has to open the page it was sent to. */
+export const FILM_LINK_SECONDS = 5 * 60;
+/* The two clocks (the one that signs, the one that checks) may differ. */
+const FILM_CLOCK_SLACK = 60;
+
+async function filmSecret(code: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey("raw", enc.encode(`film:${code}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+
+const filmBody = (clipId: string, until: number) => `clip.${clipId.toLowerCase()}.${until}`;
+
+/** What goes in a clip page's address so that the recorder is let in. */
+export async function signFilmLink(code: string, clipId: string, now = Date.now()): Promise<{ until: string; sig: string }> {
+  const until = Math.floor(now / 1000) + FILM_LINK_SECONDS;
+  const sig = hex(await crypto.subtle.sign("HMAC", await filmSecret(code), enc.encode(filmBody(clipId, until))));
+  return { until: String(until), sig };
+}
+
+/** Does this address open this clip's page? Only one this code signed,
+    for this clip, that has not run out. */
+export async function filmLinkOpens(code: string, clipId: string, until: string | null | undefined, sig: string | null | undefined, now = Date.now()): Promise<boolean> {
+  if (!until || !sig || !/^\d{1,12}$/.test(until) || !/^[0-9a-f]{64}$/.test(sig)) return false;
+  const at = Number(until);
+  const nowSeconds = Math.floor(now / 1000);
+  /* Run out, or dated further ahead than any link is ever written for. */
+  if (at < nowSeconds || at - nowSeconds > FILM_LINK_SECONDS + FILM_CLOCK_SLACK) return false;
+  try {
+    return await crypto.subtle.verify("HMAC", await filmSecret(code), unhex(sig), enc.encode(filmBody(clipId, at)));
+  } catch {
+    return false;
+  }
 }
 
 /** True for a pass that is in date (or a legacy pass): it opens the door with no questions asked. */

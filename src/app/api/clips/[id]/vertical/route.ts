@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient as createVisitor, type SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase-server";
 import { getAppConfig } from "@/lib/appConfig";
+import { signFilmLink } from "@/lib/betaGate";
 import { egressClient, putObject, readHlsEnv } from "@/lib/recordingEgress";
 import { isRoomUuid } from "@/lib/roomLifecycle";
 import {
@@ -30,10 +31,13 @@ import { MOST_SECONDS, readClipScript } from "@/lib/clipVertical/read";
      → 401 / 404 / 409 / 429 / 503 { error }
 
    LiveKit's recorder films the clip's upright page as a visitor with no
-   account and no beta pass. So only a clip anyone may watch can be
-   made (a posted recording's), and nothing can be while the site is
-   invite-only: the recorder would be shown the invite page, and would
-   film nothing until it was stopped. */
+   account, so only a clip anyone may watch can be made (a posted
+   recording's). It has no beta pass either: while the site is
+   invite-only it is sent with a link of its own, signed by the gate's
+   secret, that opens that one clip's page for five minutes
+   (lib/betaGate, signFilmLink). Until 2026-12-14 nothing could be made
+   while the site was invite-only: the recorder would have been shown
+   the key page, and filmed that. */
 export const maxDuration = 30;
 
 type Standing = { state: "unavailable" } | { state: Exclude<ExportState, "ready"> } | { state: "ready"; url: string };
@@ -45,8 +49,8 @@ function visitor(): SupabaseClient | null {
   return url && anon ? createVisitor(url, anon, { auth: { persistSession: false } }) : null;
 }
 
-/** The site lets only invited people in (lib/betaGate). */
-const inviteOnly = () => !!process.env.BETA_INVITE_CODE?.trim();
+/** The closed-beta gate's code, as the gate itself reads it (proxy.ts); null with the gate off. */
+const gateCode = () => process.env.BETA_INVITE_CODE || null;
 
 async function clipOf(anon: SupabaseClient, clipId: string): Promise<{ roomId: string; length: number } | null> {
   const { data } = await anon.from("clips").select("room_id, start_seconds, end_seconds").eq("id", clipId).maybeSingle();
@@ -74,7 +78,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const hls = readHlsEnv();
   const egress = egressClient();
   const anon = visitor();
-  if (!isRoomUuid(id) || !hls || !egress || !anon || inviteOnly()) return NextResponse.json({ state: "unavailable" } satisfies Standing);
+  if (!isRoomUuid(id) || !hls || !egress || !anon) return NextResponse.json({ state: "unavailable" } satisfies Standing);
   const clip = await clipOf(anon, id);
   if (!clip) return NextResponse.json({ state: "unavailable" } satisfies Standing);
 
@@ -100,7 +104,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const egress = egressClient();
   const anon = visitor();
   if (!hls || !egress || !anon) return NextResponse.json({ error: "Vertical videos can't be made from here right now." }, { status: 503 });
-  if (inviteOnly()) return NextResponse.json({ error: "Vertical videos can't be made while the site is invite-only." }, { status: 503 });
 
   const clip = await clipOf(anon, id);
   if (!clip) return NextResponse.json({ error: "That clip wasn't found." }, { status: 404 });
@@ -124,7 +127,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await putObject(hls, key, JSON.stringify({ egressId: null, startedAt } satisfies ExportMark), "application/json");
     const origin = (await getAppConfig()).app_origin ?? "https://agorasphere.net";
     try {
-      const info = await startClipExport({ egress, hls, origin, roomId: clip.roomId, clipId: id });
+      const code = gateCode();
+      const door = code ? await signFilmLink(code, id) : null;
+      const info = await startClipExport({ egress, hls, origin, roomId: clip.roomId, clipId: id, door });
       await putObject(hls, key, JSON.stringify({ egressId: info.egressId, startedAt } satisfies ExportMark), "application/json");
     } catch (e) {
       await putObject(hls, key, JSON.stringify({ egressId: null, startedAt, failed: true } satisfies ExportMark), "application/json").catch(() => {});

@@ -7,8 +7,7 @@
    that the button is its download.
 
    Not drawn where one cannot be made (api/clips/[id]/vertical answers
-   "unavailable": no recorder here, or the site is invite-only and the
-   recorder could not open the page). */
+   "unavailable": no recorder here, or no such clip). */
 
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Icon } from "@/components/icons";

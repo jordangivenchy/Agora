@@ -38,6 +38,7 @@ vi.mock("@/lib/recordingEgress", () => ({
 }));
 
 import { GET, POST } from "./route";
+import { filmLinkOpens } from "@/lib/betaGate";
 
 const params = { params: Promise.resolve({ id: CLIP }) };
 const ask = () => new Request(`https://agorasphere.net/api/clips/${CLIP}/vertical`);
@@ -81,13 +82,29 @@ describe("a clip's upright video", () => {
     vi.restoreAllMocks();
   });
 
-  it("cannot be made while the site is invite-only: no recorder is started", async () => {
+  it("while the site is invite-only, sends the recorder with a link of its own that the gate will open for this clip", async () => {
     process.env.BETA_INVITE_CODE = "the-code";
-    expect(await (await GET(ask(), params)).json()).toEqual({ state: "unavailable" });
+    expect(await (await GET(ask(), params)).json()).toEqual({ state: "none" });
     const res = await POST(ask(), params);
-    expect(res.status).toBe(503);
+    expect(res.status).toBe(202);
+    expect(desk.started).toHaveLength(1);
+    const sent = new URL(desk.started[0]);
+    expect(sent.origin + sent.pathname).toBe(`https://agorasphere.net/clip/${CLIP}/vertical`);
+    expect(sent.searchParams.get("film")).toBe("1");
+    const [until, sig] = [sent.searchParams.get("until"), sent.searchParams.get("sig")];
+    expect(await filmLinkOpens("the-code", CLIP, until, sig)).toBe(true);
+    expect(await filmLinkOpens("the-code", ROOM, until, sig)).toBe(false);
+    expect(await filmLinkOpens("another-code", CLIP, until, sig)).toBe(false);
+  });
+
+  it("still needs someone signed in while the site is invite-only, and a clip a visitor could watch", async () => {
+    process.env.BETA_INVITE_CODE = "the-code";
+    desk.user = null;
+    expect((await POST(ask(), params)).status).toBe(401);
+    desk.user = { id: "u1" };
+    desk.script = null;
+    expect((await POST(ask(), params)).status).toBe(409);
     expect(desk.started).toEqual([]);
-    expect(desk.put).toEqual([]);
   });
 
   it("needs someone signed in", async () => {

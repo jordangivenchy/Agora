@@ -20,6 +20,14 @@ describe("where an upright film is kept", () => {
 describe("what the recorder films", () => {
   it("the clip's upright page, told it is being filmed", () => {
     expect(filmedClipUrl("https://agorasphere.net/", CLIP)).toBe(`https://agorasphere.net/clip/${CLIP}/vertical?film=1`);
+    expect(filmedClipUrl("https://agorasphere.net/", CLIP, null)).toBe(`https://agorasphere.net/clip/${CLIP}/vertical?film=1`);
+  });
+
+  it("with what lets the recorder through the gate, while the site is invite-only", () => {
+    const sent = filmedClipUrl("https://agorasphere.net", CLIP, { until: "1797000000", sig: "ab".repeat(32) });
+    expect(sent).toBe(`https://agorasphere.net/clip/${CLIP}/vertical?film=1&until=1797000000&sig=${"ab".repeat(32)}`);
+    const web = { request: { case: "web" as const, value: { url: sent } } } as unknown as Parameters<typeof clipBeingFilmed>[0];
+    expect(clipBeingFilmed(web)).toBe(CLIP);
   });
 
   it("knows its own recorders from a room's", () => {

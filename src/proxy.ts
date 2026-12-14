@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { BETA_COOKIE, admitPass, passCookieOptions } from "@/lib/betaGate";
+import { BETA_COOKIE, admitPass, filmLinkOpens, passCookieOptions } from "@/lib/betaGate";
 import { keyStillStands } from "@/lib/betaKeys";
 
 /* Everything asks for the pass while the beta is closed — reading
@@ -32,6 +32,9 @@ const BETA_EXEMPT = [
   "/push-sw.js", // the notifications worker: the browser refetches it to update, pass or no pass
 ];
 
+/** A clip's upright page: what LiveKit's recorder is sent to film. */
+const CLIP_FILM = /^\/clip\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/vertical\/?$/i;
+
 export async function proxy(request: NextRequest) {
   /* A browser's pass, renewed on this visit: it goes out on whichever
      answer leaves here (lib/betaGate). */
@@ -46,12 +49,19 @@ export async function proxy(request: NextRequest) {
   if (betaCode && request.method !== "OPTIONS") {
     const { pathname } = request.nextUrl;
     const sp = request.nextUrl.searchParams;
+    /* A clip being filmed: LiveKit's recorder opening the clip's upright
+       page. It can't hold a beta cookie either, so the site sends it
+       with a link signed with the gate's own secret, for that one clip
+       and five minutes (lib/betaGate, signFilmLink). Only opening the
+       page is let through: nothing the page then asks the site for. */
+    const filmed = request.method === "GET" && sp.get("film") === "1" ? CLIP_FILM.exec(pathname) : null;
     const exempt =
       BETA_EXEMPT.some((p) => pathname === p || pathname.startsWith(p + "/")) ||
       /* A room being filmed — LiveKit's recorder, or a host's own
          streaming app on their stream link — carries its own room token
          in the URL and can't hold a beta cookie. */
-      (pathname.startsWith("/agora/") && sp.has("token") && sp.has("url"));
+      (pathname.startsWith("/agora/") && sp.has("token") && sp.has("url")) ||
+      (!!filmed && (await filmLinkOpens(betaCode, filmed[1], sp.get("until"), sp.get("sig"))));
     if (!exempt) {
       /* The browser carries the pass as a cookie; the phone app sends the
          same pass in a header, since it has no cookie jar. */
