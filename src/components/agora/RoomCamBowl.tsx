@@ -22,7 +22,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import AgoraScene3D, { type SeatedPerson } from "./AgoraScene3D";
-import CrowdVoices from "./CrowdVoices";
+import CrowdVoices, { type LinesWithin } from "./CrowdVoices";
 import { VoiceBus, type CrowdProbe } from "./crowdTalk";
 import { notesBetween, playedBetween, presentAt, reactionFrom } from "./roomCamPlan";
 import type { RoomCamData } from "@/lib/roomCamData";
@@ -45,9 +45,12 @@ export interface RoomCamBowlProps {
   stamp: number;
   /** Hears how many are in the seats, when it changes. */
   onCount?: (n: number) => void;
+  /** Only part of the picture is seen (an upright clip): how far in from
+      its edges a chat line stays (CrowdVoices `within`). */
+  linesWithin?: LinesWithin;
 }
 
-export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount }: RoomCamBowlProps) {
+export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount, linesWithin }: RoomCamBowlProps) {
   const [bus] = useState(() => new VoiceBus());
   const [probe] = useState<CrowdProbe>(() => ({ locate: null, moving: null }));
   const [seated, setSeated] = useState(NOBODY);
@@ -98,7 +101,7 @@ export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount
       {/* Not the scene's `background` mode, cheap as it is: in it nobody
           has a place in the picture, and a chat line needs its writer's. */}
       <AgoraScene3D roomId={roomId} audience={seated.people} viewerCount={seated.people.length} view="audience" probe={probe} closeUp />
-      <CrowdVoices bus={bus} probe={probe} most={SAY_AT_ONCE} />
+      <CrowdVoices bus={bus} probe={probe} most={SAY_AT_ONCE} within={linesWithin} />
     </>
   );
 }

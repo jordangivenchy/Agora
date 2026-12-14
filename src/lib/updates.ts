@@ -35,6 +35,12 @@ export type Update = ShippedUpdate | NextUpdate;
 
 export const UPDATES: Update[] = [
   {
+    id: "vertical-clips",
+    state: "next",
+    title: "Clips as vertical videos",
+    text: "Any clip of a posted recording can be made into a tall video for TikTok, Reels and Shorts: the amphitheater and the people who watched on top, the speakers below, and captions with the word being said lit up. One button on the clip's page makes it; after that the button is its download.",
+  },
+  {
     id: "line-or-panel",
     state: "next",
     title: "A line to the mic, or a panel",

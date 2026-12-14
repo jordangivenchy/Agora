@@ -15,6 +15,14 @@ describe("filmedView", () => {
     ["/agora/0b1f", "?token=&url=", false],
     ["/replays/some-talk-0b1f", "?token=eyJ&url=wss%3A%2F%2Fcall.example", false],
     ["/", "?token=eyJ&url=wss%3A%2F%2Fcall.example", false],
+    /* A clip's upright page, filmed into a file. */
+    ["/clip/7f7b70ac-ee44-4180-94dd-d20cfa53187e/vertical", "?film=1", true],
+    ["/clip/7f7b70ac-ee44-4180-94dd-d20cfa53187e/vertical", "?x=2&film=1", true],
+    ["/clip/7f7b70ac-ee44-4180-94dd-d20cfa53187e/vertical", "", false],
+    ["/clip/7f7b70ac-ee44-4180-94dd-d20cfa53187e/vertical", "?film=0", false],
+    ["/clip/7f7b70ac-ee44-4180-94dd-d20cfa53187e/vertical", "?film=10", false],
+    ["/clips/7f7b70ac-ee44-4180-94dd-d20cfa53187e", "?film=1", false],
+    ["/clip/7f7b70ac/vertical/more", "?film=1", false],
   ];
   it.each(cases)("%s%s → %s", (pathname, search, expected) => {
     expect(filmedView({ pathname, search })).toBe(expected);

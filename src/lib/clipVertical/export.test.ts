@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { clipBeingFilmed, clipFileKey, clipFileUrl, clipMarkKey, clipMarkUrl, exportState, filmedClipUrl, filmingAllowance, readMark } from "./export";
+
+const ROOM = "7f7b70ac-ee44-4180-94dd-d20cfa53187e";
+const CLIP = "0b1f6c1e-2a3b-4c5d-8e9f-a0b1c2d3e4f5";
+
+describe("where an upright film is kept", () => {
+  it("in the room's own folder, so it goes when the recording does", () => {
+    expect(clipFileKey(ROOM, CLIP)).toBe(`${ROOM}/clips/${CLIP}.mp4`);
+    expect(clipMarkKey(ROOM, CLIP)).toBe(`${ROOM}/clips/${CLIP}.json`);
+    expect(clipFileKey(ROOM, CLIP).startsWith(`${ROOM}/`)).toBe(true);
+  });
+
+  it("and read from the bucket's public address, with or without a slash at its end", () => {
+    expect(clipFileUrl("https://files.example/", ROOM, CLIP)).toBe(`https://files.example/${ROOM}/clips/${CLIP}.mp4`);
+    expect(clipMarkUrl("https://files.example", ROOM, CLIP)).toBe(`https://files.example/${ROOM}/clips/${CLIP}.json`);
+  });
+});
+
+describe("what the recorder films", () => {
+  it("the clip's upright page, told it is being filmed", () => {
+    expect(filmedClipUrl("https://agorasphere.net/", CLIP)).toBe(`https://agorasphere.net/clip/${CLIP}/vertical?film=1`);
+  });
+
+  it("knows its own recorders from a room's", () => {
+    const web = (url: string) => ({ request: { case: "web" as const, value: { url } } }) as unknown as Parameters<typeof clipBeingFilmed>[0];
+    expect(clipBeingFilmed(web(filmedClipUrl("https://agorasphere.net", CLIP)))).toBe(CLIP);
+    expect(clipBeingFilmed(web(`https://agorasphere.net/clip/${CLIP.toUpperCase()}/vertical?film=1`))).toBe(CLIP);
+    expect(clipBeingFilmed(web(`https://agorasphere.net/agora/${ROOM}?token=a&url=b`))).toBeNull();
+    expect(clipBeingFilmed(web(`https://agorasphere.net/clips/${CLIP}`))).toBeNull();
+    expect(clipBeingFilmed({ request: { case: "roomComposite", value: {} } } as unknown as Parameters<typeof clipBeingFilmed>[0])).toBeNull();
+    expect(clipBeingFilmed({ request: { case: undefined } } as unknown as Parameters<typeof clipBeingFilmed>[0])).toBeNull();
+  });
+});
+
+describe("the note beside a film being made", () => {
+  it("is read defensively", () => {
+    expect(readMark(JSON.stringify({ egressId: "EG_1", startedAt: 1000 }))).toEqual({ egressId: "EG_1", startedAt: 1000 });
+    expect(readMark(JSON.stringify({ egressId: null, startedAt: 1000, failed: true }))).toEqual({ egressId: null, startedAt: 1000, failed: true });
+    expect(readMark(JSON.stringify({ egressId: 7, startedAt: 1000 }))).toEqual({ egressId: null, startedAt: 1000 });
+    for (const bad of [null, undefined, "", "not json", "null", "[]", JSON.stringify({ egressId: "EG_1" }), JSON.stringify({ startedAt: "soon" })]) {
+      expect(readMark(bad), String(bad)).toBeNull();
+    }
+  });
+});
+
+describe("where a clip's upright film stands", () => {
+  const t0 = 1_800_000_000_000;
+  const mark = { egressId: "EG_1", startedAt: t0 };
+
+  it("ready as soon as the file is there, whatever the note says", () => {
+    expect(exportState(true, null, 30, t0)).toEqual({ state: "ready", overdue: false });
+    expect(exportState(true, { ...mark, failed: true }, 30, t0)).toEqual({ state: "ready", overdue: false });
+  });
+
+  it("nothing begun", () => {
+    expect(exportState(false, null, 30, t0)).toEqual({ state: "none", overdue: false });
+  });
+
+  it("making, for as long as it could take", () => {
+    expect(exportState(false, mark, 30, t0 + 5_000)).toEqual({ state: "making", overdue: false });
+    expect(exportState(false, mark, 30, t0 + filmingAllowance(30) * 1000)).toEqual({ state: "making", overdue: false });
+  });
+
+  it("given up on once it has taken longer than that: the recorder is to be stopped", () => {
+    expect(exportState(false, mark, 30, t0 + filmingAllowance(30) * 1000 + 1)).toEqual({ state: "failed", overdue: true });
+  });
+
+  it("a longer clip is given longer", () => {
+    expect(filmingAllowance(180)).toBeGreaterThan(filmingAllowance(30));
+    expect(exportState(false, mark, 180, t0 + filmingAllowance(30) * 1000 + 1).state).toBe("making");
+  });
+
+  it("failed stays failed, without stopping anything twice", () => {
+    expect(exportState(false, { ...mark, failed: true }, 30, t0 + 10 * 60_000)).toEqual({ state: "failed", overdue: false });
+  });
+});

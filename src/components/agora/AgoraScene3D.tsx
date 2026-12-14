@@ -319,6 +319,24 @@ export function fillOrder(seats: Seat3D[]): number[] {
     .sort((a, b) => seats[a].row - seats[b].row || seats[a].center - seats[b].center || seats[a].sub - seats[b].sub || a - b);
 }
 
+/** Hands out the bowl's seats as people arrive: the next free seat on
+    the side asked for, in the order seats fill (fillOrder), or on the
+    other side once that one is full. The crowd is seated by turns, one
+    side then the other, so the two halves fill together. Shared with
+    whatever needs to know where the nth arrival sits without drawing
+    the room (the upright clip's crop, components/clips/bowlCrop). */
+export function seatTaker(seats: Seat3D[]): (side: "pro" | "con") => number | undefined {
+  const bySide: Record<"pro" | "con", number[]> = { pro: [], con: [] };
+  fillOrder(seats).forEach((i) => bySide[seats[i].side].push(i));
+  const next = { pro: 0, con: 0 };
+  return (side) => {
+    const other = side === "pro" ? "con" : "pro";
+    if (next[side] < bySide[side].length) return bySide[side][next[side]++];
+    if (next[other] < bySide[other].length) return bySide[other][next[other]++];
+    return undefined;
+  };
+}
+
 const AVATAR_COLORS = [
   0x8b5cf6, 0x4a9eff, 0xe17055, 0x00b894, 0xfd79a8,
   0xe2b96b, 0x00cec9, 0x9c84ef, 0x3ba3d0, 0xeb459e,
@@ -2599,15 +2617,7 @@ export default function AgoraScene3D({
     const count = Math.max(viewerCountRef.current, people.length);
     const layout = layoutFor(count);
     const seats = generateSeats(layout);
-    const bySide: Record<"pro" | "con", number[]> = { pro: [], con: [] };
-    fillOrder(seats).forEach((i) => bySide[seats[i].side].push(i));
-    const next = { pro: 0, con: 0 };
-    const take = (side: "pro" | "con"): number | undefined => {
-      const other = side === "pro" ? "con" : "pro";
-      if (next[side] < bySide[side].length) return bySide[side][next[side]++];
-      if (next[other] < bySide[other].length) return bySide[other][next[other]++];
-      return undefined;
-    };
+    const take = seatTaker(seats);
     const occupancy = new Map<number, SeatedPerson | number>();
     const seatOf = new Map<string, Seat3D>();
     const namelessSeats: Seat3D[] = [];

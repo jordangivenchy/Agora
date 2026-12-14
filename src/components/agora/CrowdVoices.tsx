@@ -64,6 +64,14 @@ export function ringFor(figure: number): { d: number; up: number } {
   return { d, up: Math.max(0, (d - f) / 2) };
 }
 
+export interface LinesWithin {
+  left: number;
+  right: number;
+  top: number;
+}
+/** The whole picture is seen: a line keeps a finger's width from its sides. */
+const WHOLE_PICTURE: LinesWithin = { left: 8, right: 8, top: 0 };
+
 interface Line {
   id: string;
   el: HTMLDivElement;
@@ -78,6 +86,7 @@ export default function CrowdVoices({
   probe,
   lines = true,
   most,
+  within,
 }: {
   bus: VoiceBus;
   probe: CrowdProbe;
@@ -85,16 +94,21 @@ export default function CrowdVoices({
   /** Chat lines up at once, where the picture is too small for the usual
       number (the room cam beside a recording). */
   most?: number;
+  /** Where only part of the picture is seen (an upright clip crops it):
+      how far in from its left, right and top edges a line must stay. */
+  within?: LinesWithin;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const linesRef = useRef(lines);
   const mostRef = useRef(most);
+  const withinRef = useRef(within);
   useEffect(() => {
     linesRef.current = lines;
     mostRef.current = most;
-  }, [lines, most]);
+    withinRef.current = within;
+  }, [lines, most, within]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -178,6 +192,9 @@ export default function CrowdVoices({
     const here = { left: 0, top: 0, width: w, height: h };
     const picture = { left: 0, top: 0, width: w, height: h };
     const at = { x: 0, y: 0, figure: 0 };
+    /* This layer's pixels to one of the screen's (1 unless a parent scales it). */
+    let kx = 1;
+    let ky = 1;
     const measure = () => {
       here.width = picture.width = w;
       here.height = picture.height = h;
@@ -185,12 +202,21 @@ export default function CrowdVoices({
       const box = probe.frame?.();
       if (!box || box.width < 2 || box.height < 2) return;
       const mine = root.getBoundingClientRect();
-      here.left = mine.left;
-      here.top = mine.top;
-      picture.left = box.left;
-      picture.top = box.top;
-      picture.width = box.width;
-      picture.height = box.height;
+      /* Both boxes are measured on the screen, and this layer is laid
+         out in its own pixels: the two differ wherever a parent draws
+         the picture at another size (the room cam beside a recording is
+         scaled to its window, an upright clip enlarges it). Taken as the
+         same, a line over the third seat of a cam at half size stood
+         over the first, and in a clip enlarged two and a half times
+         nearly every line was off the layer and never written. */
+      kx = mine.width > 1 ? w / mine.width : 1;
+      ky = mine.height > 1 ? h / mine.height : 1;
+      here.left = mine.left * kx;
+      here.top = mine.top * ky;
+      picture.left = box.left * kx;
+      picture.top = box.top * ky;
+      picture.width = box.width * kx;
+      picture.height = box.height * ky;
     };
     const find = (id: string): boolean => !!probe.locate?.(id, spot) && onLayer(spot, picture, here, at);
 
@@ -279,7 +305,8 @@ export default function CrowdVoices({
 
       const bw = box.offsetWidth;
       const bh = box.offsetHeight;
-      const shift = Math.max(8 + bw / 2 - x, Math.min(0, w - 8 - bw / 2 - x));
+      const edge = withinRef.current ?? WHOLE_PICTURE;
+      const shift = Math.max(edge.left + bw / 2 - x, Math.min(0, w - edge.right - bw / 2 - x));
       let lift = 0;
       for (let pass = 0; pass < 2; pass++) {
         for (const other of said.values()) {
@@ -287,11 +314,16 @@ export default function CrowdVoices({
           const o = other.el.firstElementChild?.getBoundingClientRect();
           const mine = box.getBoundingClientRect();
           if (!o) continue;
-          const apart = mine.right + shift < o.left || mine.left + shift > o.right || mine.bottom - lift < o.top || mine.top - lift > o.bottom;
-          if (!apart) lift += mine.bottom - lift - o.top + 6;
+          /* The screen's boxes, in this layer's pixels (as shift and lift are). */
+          const apart =
+            mine.right * kx + shift < o.left * kx ||
+            mine.left * kx + shift > o.right * kx ||
+            mine.bottom * ky - lift < o.top * ky ||
+            mine.top * ky - lift > o.bottom * ky;
+          if (!apart) lift += (mine.bottom - o.top) * ky - lift + 6;
         }
       }
-      lift = Math.min(lift, Math.max(0, y - bh - 24));
+      lift = Math.min(lift, Math.max(0, y - bh - 24 - edge.top));
       el.style.setProperty("--say-shift", `${shift.toFixed(1)}px`);
       el.style.setProperty("--say-lift", `${lift.toFixed(1)}px`);
       said.set(e.id, { id: e.id, el, text: words, until: now + sayMs(text), own: e.own, gone: false });

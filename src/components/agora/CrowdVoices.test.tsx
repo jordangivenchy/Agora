@@ -228,6 +228,41 @@ describe("a chat line over its writer", () => {
     expect(lines()[0].style.transform).toBe("translate3d(300.0px, 300.0px, 0)");
   });
 
+  it("stands over its writer when a parent draws the picture at another size (the room cam scaled to its window, an upright clip enlarging it)", async () => {
+    /* The layer is laid out 1000 by 600 and drawn at half that: on the
+       screen the picture is 500 wide. Ana, at 0.3 of it, is 300 of the
+       layer's own pixels in, not 150. */
+    const onScreen = (k: number) => ({ left: 700, top: 200, width: 1000 * k, height: 600 * k });
+    let k = 0.5;
+    probe.frame = () => onScreen(k);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ ...onScreen(k), right: 700 + 1000 * k, bottom: 200 + 600 * k, x: 700, y: 200, toJSON() {} }) as DOMRect);
+    await mount();
+    bus.say("ana", "Ana", "hello");
+    run(32);
+    expect(lines()[0].style.transform).toBe("translate3d(300.0px, 300.0px, 0)");
+    /* Enlarged two and a half times, Ben (0.6 across) was 1500 px in by
+       the old sum: off the layer, and his line was never written. */
+    k = 2.5;
+    bus.say("ben", "Ben", "and me");
+    run(32);
+    expect(lines().map(textOf)).toEqual(["hello", "and me"]);
+    expect(lines()[1].style.transform).toBe("translate3d(600.0px, 240.0px, 0)");
+  });
+
+  it("keeps to the part of the picture that is seen, where it is told only part is (an upright clip crops it)", async () => {
+    await act(async () => root.render(createElement(CrowdVoices, { bus, probe, within: { left: 200, right: 300, top: 0 } })));
+    bus.say("cy", "Cy", "at the left");
+    run(32);
+    // Cy is 50px in; the seen part starts at 200, and half the 120px box is 60: moved right by 210.
+    expect(lines()[0].style.getPropertyValue("--say-shift")).toBe("210.0px");
+    SEATS.right = { x: 0.68, y: 0.5 };
+    bus.say("right", "Right", "at the right");
+    run(32);
+    // 680px in; the seen part ends at 700, less half the box: moved left by 40.
+    expect(lines()[1].style.getPropertyValue("--say-shift")).toBe("-40.0px");
+    delete SEATS.right;
+  });
+
   it("is replaced by the writer's next line, and leaves once it has been read", async () => {
     await mount();
     bus.say("ana", "Ana", "first");

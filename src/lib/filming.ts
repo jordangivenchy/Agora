@@ -30,17 +30,25 @@ export function recorderCanSee(room: { is_private?: boolean | null; access_mode?
 
 type Place = { pathname: string; search: string };
 
-/** The room page opened to be filmed, not to be used. */
+/** A clip's upright page, which LiveKit films into a file with `film=1`
+    in the address (lib/clipVertical/export). */
+const CLIP_FILM = /^\/clip\/[^/]+\/vertical\/?$/;
+
+/** A page opened to be filmed, not to be used: the room page with the
+    call's `token` and `url`, or a clip's upright page with `film=1`.
+    Such a page shows none of the site's opening or its loading bar. */
 export function filmedView(loc: Place | null = typeof window === "undefined" ? null : window.location): boolean {
-  if (!loc || !loc.pathname.startsWith("/agora/")) return false;
+  if (!loc) return false;
   const sp = new URLSearchParams(loc.search);
+  if (CLIP_FILM.test(loc.pathname)) return sp.get("film") === "1";
+  if (!loc.pathname.startsWith("/agora/")) return false;
   return !!sp.get("token") && !!sp.get("url");
 }
 
 /** The same test as an expression for an inline script, which runs
     before any bundle has loaded (BootSplash's starter). */
 export const FILMED_VIEW_JS =
-  "(/^\\/agora\\//.test(location.pathname) && /[?&]token=[^&]/.test(location.search) && /[?&]url=[^&]/.test(location.search))";
+  "((/^\\/agora\\//.test(location.pathname) && /[?&]token=[^&]/.test(location.search) && /[?&]url=[^&]/.test(location.search)) || (/^\\/clip\\/[^\\/]+\\/vertical\\/?$/.test(location.pathname) && /[?&]film=1(&|$)/.test(location.search)))";
 
 /** Drawn at all: not `display: none`, and inside nothing that is. */
 function drawn(el: Element, view: Window): boolean {

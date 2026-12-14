@@ -23,6 +23,7 @@ import { enterRoomOnClick } from "@/lib/enterRoom";
 import { TOPICS } from "@/types/database";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { downloadClip } from "@/lib/clipDownload";
+import VerticalExportButton from "@/components/clips/VerticalExportButton";
 import { openPostComposer } from "@/components/community/GlobalPostComposer";
 import ClipTile, { formatClipDuration, formatViews, type ClipTileData } from "@/components/clips/ClipTile";
 import { sessionUser } from "@/lib/session";
@@ -303,6 +304,9 @@ export default function ClipPage({ params }: { params: Promise<{ id: string }> }
               <Icon name="download" size={13} style={{ marginRight: 6 }} />
               {dlState === "busy" ? `Preparing… ${Math.round(dlPct * 100)}%` : dlState === "err" ? "Download failed — retry" : "Download"}
             </button>
+            {/* The clip as a 1080 × 1920 video with the amphitheater in
+                it; only where one can be made. */}
+            {clip && src && <VerticalExportButton clipId={clip.id} style={pill("#26262e", "#eeeef5")} />}
             <button
             onClick={() => clip && openPostComposer({ clip: { id: clip.id, title: clip.title || "Clip", duration: formatClipDuration(clip.duration_seconds) } })}
             disabled={!clip}
