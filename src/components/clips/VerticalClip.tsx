@@ -15,30 +15,37 @@
      - the people on stage, filling the rest (lib/clipVertical/grid);
      - the words being said, low over the tiles, the one being said lit.
 
+   A person is drawn the way the call draws them (Jordan, 2026-12-14:
+   "use our call design language as the profiles", "people have profile
+   pictures that kind of look like discord bound by a circle"): a dark
+   call window, their profile picture in a circle ringed in their side's
+   colour, or their initial on the dark disc (CameraOffFace, the call's
+   own face), their name on the window with no bubble behind it, and the
+   call's solid gold line round the window while they talk. A recording
+   has no pictures of the speakers' cameras apart, only the whole call's
+   picture, so a window shows the person as the call shows someone whose
+   camera is off.
+
    Everything is placed in the frame's own pixels; whoever shows it
    scales the whole frame. */
 
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { floorAt, floorChanges, speakingAt } from "@/lib/floor";
-import { FRAME_H, FRAME_W, planTiles, topRow, MOST_TILES } from "@/lib/clipVertical/grid";
+import { FRAME_H, FRAME_W, planFaces, planTiles, topRow, MOST_TILES, type Box, type FacePlan } from "@/lib/clipVertical/grid";
 import { seatingAt } from "@/lib/clipVertical/order";
 import { captionAt, captionsFor } from "@/lib/clipVertical/captions";
 import { factAt } from "@/lib/clipVertical/factLine";
 import { openingOrder, type ClipScript, type ClipSpeaker } from "@/lib/clipVertical/script";
 import type { RoomCamData } from "@/lib/roomCamData";
+import CameraOffFace from "@/components/agora/CameraOffFace";
+/* The call's own styles: the face is the call's, drawn by its rules. */
+import "@/app/agora/agora.css";
 import "./vertical-clip.css";
 
 /* The amphitheater carries the 3D scene, the heaviest thing here: its
    own chunk, as on a recording's page. */
 const ClipBowl = dynamic(() => import("./ClipBowl"), { ssr: false });
-
-const COLORS = ["#6d4ab8", "#3a6cc2", "#b0623a", "#2f8f6b", "#a8456f", "#8a8a2f", "#3d4f8f", "#9c3f3a"];
-function colorFor(seed: string): string {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (seed.charCodeAt(i) + ((h << 5) - h)) | 0;
-  return COLORS[Math.abs(h) % COLORS.length];
-}
 
 function Eye() {
   return (
@@ -49,29 +56,39 @@ function Eye() {
   );
 }
 
-function Tile({ person, box, talking, big }: { person: ClipSpeaker; box: { x: number; y: number; w: number; h: number }; talking: boolean; big: boolean }) {
-  const [broken, setBroken] = useState(false);
-  const picture = person.avatar && !broken ? person.avatar : null;
+const placed = (box: Box) => ({ transform: `translate(${box.x}px, ${box.y}px)`, width: box.w, height: box.h });
+
+function Tile({ person, box, face, talking }: { person: ClipSpeaker; box: Box; face: FacePlan; talking: boolean }) {
+  const name = <span className="vc-name">{person.name}</span>;
   return (
-    <div
-      className={`vc-tile${talking ? " is-talking" : ""}${big ? " is-big" : ""}`}
-      style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: box.w, height: box.h, background: colorFor(person.id) }}
-    >
-      {picture ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img className="vc-face" src={picture} alt="" onError={() => setBroken(true)} />
-      ) : (
-        <span className="vc-initial" style={{ fontSize: Math.min(box.w, box.h) * 0.42 }}>{(person.name.trim()[0] ?? "?").toUpperCase()}</span>
-      )}
-      <span className="vc-name">
-        {person.side && <i className={`vc-side vc-side--${person.side}`} />}
-        {person.name}
+    <div className={`vc-tile${talking ? " is-talking" : ""}${face.line ? " is-line" : ""}`} style={placed(box)}>
+      {/* The part of the window above the words being said (planFaces). */}
+      <span className="vc-fill" style={{ height: face.room }}>
+        <CameraOffFace name={person.name.trim() || "?"} avatarUrl={person.avatar} side={person.side} size={face.size} />
+        {face.line && name}
       </span>
-      {talking && (
-        <span className="vc-meter" aria-hidden>
-          <i /><i /><i /><i />
+      {!face.line && name}
+    </div>
+  );
+}
+
+/* "+N", as the call's last window past nine has it: the first faces
+   behind it, overlapping, and how many. It is in the bottom row, which
+   the words being said run over, so it keeps to the part above them. */
+function MoreTile({ people, box, face }: { people: ClipSpeaker[]; box: Box; face: FacePlan }) {
+  const size = face.line ? Math.min(face.size, 84) : Math.round(Math.max(64, Math.min(150, face.size * 0.62)));
+  return (
+    <div className={`vc-tile vc-more${face.line ? " is-line" : ""}`} style={placed(box)}>
+      <span className="vc-fill" style={{ height: face.room }}>
+        <span className="vc-more-faces">
+          {people.slice(0, 3).map((p, i) => (
+            <span key={p.id} className="vc-more-face" style={{ zIndex: 3 - i, marginLeft: i ? -Math.round(size * 0.3) : 0 }}>
+              <CameraOffFace name={p.name.trim() || "?"} avatarUrl={p.avatar} side={p.side} size={size} />
+            </span>
+          ))}
         </span>
-      )}
+        <span className="vc-more-count" style={{ fontSize: Math.round(size * 0.5) }}>+{people.length}</span>
+      </span>
     </div>
   );
 }
@@ -98,6 +115,7 @@ export default function VerticalClip({ script, t, running, crowdT }: VerticalCli
   }, [script.turns, ids]);
   const captions = useMemo(() => captionsFor(script.turns), [script.turns]);
   const plan = useMemo(() => planTiles(people.length), [people.length]);
+  const faces = useMemo(() => planFaces(plan.tiles), [plan]);
   const top = topRow(people.length);
 
   const { order } = useMemo(() => seatingAt(ids, changes, t, top), [ids, changes, t, top]);
@@ -151,12 +169,14 @@ export default function VerticalClip({ script, t, running, crowdT }: VerticalCli
       {order.slice(0, shown).map((id, i) => {
         const person = byId.get(id);
         if (!person) return null;
-        return <Tile key={id} person={person} box={plan.tiles[i]} big={people.length === 3 && i === 0} talking={floor === id ? speakingAt(script.turns, id, t) : false} />;
+        return <Tile key={id} person={person} box={plan.tiles[i]} face={faces[i]} talking={floor === id ? speakingAt(script.turns, id, t) : false} />;
       })}
       {plan.more && (
-        <div className="vc-tile vc-more" style={{ transform: `translate(${plan.tiles[plan.more.index].x}px, ${plan.tiles[plan.more.index].y}px)`, width: plan.tiles[plan.more.index].w, height: plan.tiles[plan.more.index].h }}>
-          <span>+{people.length - shown}</span>
-        </div>
+        <MoreTile
+          box={plan.tiles[plan.more.index]}
+          face={faces[plan.more.index]}
+          people={order.slice(shown).flatMap((id) => byId.get(id) ?? [])}
+        />
       )}
 
       {said && (

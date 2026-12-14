@@ -97,3 +97,45 @@ export function planTiles(count: number): TilePlan {
   });
   return { bowl, tiles, more };
 }
+
+/* ── A face in its window ──
+   A person is their profile picture in a circle (VerticalClip), and the
+   words being said run across the frame's foot, over the bottom row of
+   windows. A face is never under the words: a window they cross keeps
+   its face in the part above them. Where that part is too short for a
+   face of any size under a name (the bottom row of three), the window
+   is laid out like a line of a call's list: a small face with the name
+   beside it. */
+
+/** The words' bottom edge, from the frame's foot, the size of their
+    type and of a line of it (vertical-clip.css `.vc-caption`). */
+export const WORDS = { foot: 180, type: 33, line: 1.22, lines: 2 } as const;
+/** Where the words begin, from the frame's top, with a little air. */
+export const WORDS_TOP = Math.floor(FRAME_H - WORDS.foot - WORDS.lines * WORDS.type * WORDS.line - 12);
+/** A window with less room than this above the words is laid out as a line. */
+export const LINE_UNDER = 210;
+
+export interface FacePlan {
+  /** The height of the window's part above the words: the face is centred in it. */
+  room: number;
+  /** The face's width, its ring included. */
+  size: number;
+  /** A small face with the name beside it. */
+  line: boolean;
+}
+
+/** A face for each window. Windows of one width wear one size of face,
+    so a row that the words cross does not have smaller people in it than
+    the row above. */
+export function planFaces(tiles: readonly Box[]): FacePlan[] {
+  const room = tiles.map((b) => Math.max(0, Math.min(b.h, WORDS_TOP - b.y)));
+  const fits = tiles.map((b, i) => Math.min(b.w * 0.46, room[i] * 0.56));
+  return tiles.map((b, i) => {
+    if (room[i] < LINE_UNDER) return { room: room[i], line: true, size: Math.round(Math.max(56, Math.min(112, room[i] - 34))) };
+    let size = fits[i];
+    tiles.forEach((o, k) => {
+      if (room[k] >= LINE_UNDER && Math.abs(o.w - b.w) < 1) size = Math.min(size, fits[k]);
+    });
+    return { room: room[i], line: false, size: Math.round(size) };
+  });
+}

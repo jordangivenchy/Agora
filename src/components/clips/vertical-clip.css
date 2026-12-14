@@ -141,115 +141,109 @@
   opacity: 0.78;
 }
 
-/* ── The people on stage ── */
+/* ── The people on stage ──
+   Each is a window of the call (agora.css `.ag-lt`): the same dark
+   ground and hairline, the same face (CameraOffFace: the profile picture
+   in a circle, ringed in the side's colour, or the initial on the dark
+   disc), the same name with no bubble behind it, the same solid gold
+   line while they talk. The call's sizes are for a screen; these are
+   the frame's own pixels, three to one of a phone's, so a line here is
+   about twice the call's width to read as the same line. */
 .vc-tile {
   position: absolute;
   left: 0;
   top: 0;
   overflow: hidden;
-  border-radius: 18px;
-  background: #0d0d0f;
+  border-radius: 26px;
+  background: #0a0a10;
   /* A tile changing places slides and resizes; it never jumps. */
   transition: transform 520ms cubic-bezier(0.22, 0.8, 0.25, 1), width 520ms cubic-bezier(0.22, 0.8, 0.25, 1), height 520ms cubic-bezier(0.22, 0.8, 0.25, 1);
   will-change: transform;
 }
+/* The window's edge, and the gold line of whoever is talking: up at
+   once, down with a short fade, a solid line and never a glow. Drawn
+   inside the window, so it is never under a neighbour. */
 .vc-tile::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  border: 4px solid transparent;
-  transition: border-color 160ms ease;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  transition: border-color 150ms ease, border-width 150ms ease;
   pointer-events: none;
 }
-.vc-tile.is-talking::after { border-color: #ffb700; }
-.vc-face {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.vc-tile.is-talking::after {
+  border: 6px solid #e2b96b;
+  transition: border-color 60ms linear, border-width 60ms linear;
 }
-.vc-initial {
+/* The face, centred in the part of the window above the words being
+   said (lib/clipVertical/grid planFaces sets that part's height and the
+   face's size): a face is never under the words. */
+.vc-fill {
   position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.9);
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.35));
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
+.vc-tile .ag-pane-avatar { border-width: 6px; }
+/* The name sits on the window, kept legible by a soft shadow, as the
+   call's does. Top-left here, where the call has it bottom-left: the
+   words being said run over the bottom of the frame. */
 .vc-name {
   position: absolute;
-  left: 12px;
-  top: 12px;
-  max-width: calc(100% - 24px);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 13px 6px 11px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.62);
-  font-size: 21px;
+  left: 20px;
+  top: 16px;
+  max-width: calc(100% - 40px);
+  font-size: 25px;
   font-weight: 700;
   line-height: 1.15;
+  color: #fff;
+  text-shadow: 0 2px 4px #000, 0 0 16px rgba(0, 0, 0, 0.55);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.vc-side {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+/* A window with little room above the words (the bottom row of three):
+   a small face with the name beside it, like a line of the call's list. */
+.vc-tile.is-line .vc-fill {
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 0 18px;
 }
-.vc-side--pro { background: #a98bff; }
-.vc-side--con { background: #6fb0ff; }
-/* The sound meter: four bars moving while they talk. The recording's
-   sound cannot be measured by the page (the files are on another site
-   that does not allow it), so the bars say "talking", not how loudly. */
-.vc-meter {
-  position: absolute;
-  right: 14px;
-  top: 14px;
+.vc-tile.is-line .ag-pane-avatar { border-width: 4px; }
+.vc-tile.is-line .vc-name {
+  position: static;
+  min-width: 0;
+  max-width: none;
+}
+/* "+N" (the call's `.ag-lt--more`): the faces behind it, overlapping on
+   opaque discs so one does not show through another, and the count. */
+.vc-more { color: #f5f5f0; }
+.vc-more .vc-fill {
+  flex-direction: column;
+  gap: 14px;
+}
+.vc-more.is-line .vc-fill {
+  flex-direction: row;
+  justify-content: center;
+  gap: 16px;
+}
+.vc-more-faces { display: flex; align-items: center; }
+.vc-more-face {
+  position: relative;
   display: inline-flex;
-  align-items: flex-end;
-  gap: 4px;
-  height: 26px;
-  padding: 5px 8px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.62);
+  box-shadow: 0 0 0 5px #0a0a10;
 }
-.vc-meter i {
-  width: 4px;
-  height: 100%;
-  border-radius: 2px;
-  background: #ffb700;
-  transform-origin: 50% 100%;
-  animation: vc-meter 620ms ease-in-out infinite alternate;
-}
-.vc-meter i:nth-child(1) { animation-duration: 540ms; animation-delay: -120ms; }
-.vc-meter i:nth-child(2) { animation-duration: 430ms; animation-delay: -300ms; }
-.vc-meter i:nth-child(3) { animation-duration: 610ms; animation-delay: -60ms; }
-.vc-meter i:nth-child(4) { animation-duration: 480ms; animation-delay: -220ms; }
-@keyframes vc-meter {
-  from { transform: scaleY(0.25); }
-  to { transform: scaleY(1); }
-}
-.vc-more {
-  background: #0d0d0f;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-/* Its number is pinned to the top: the caption runs over the bottom row. */
-.vc-more span {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 22%;
-  text-align: center;
-  font-size: 44px;
+.vc-tile .vc-more-face .ag-pane-avatar { border-width: 4px; }
+.vc-tile .vc-more-face .ag-pane-initial { background: #1c1c22; }
+.vc-more-count {
+  font-family: "Space Grotesk", "DM Sans", sans-serif;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.72);
+  line-height: 1;
 }
 
 /* ── The words being said ── */
@@ -278,7 +272,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .vc-tile { transition: none; }
-  .vc-meter i { animation: none; transform: scaleY(0.7); }
 }
 
 /* ── The page the frame is shown on (VerticalClipStage) ── */

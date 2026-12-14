@@ -23,13 +23,42 @@ const SAID = [
 const CHAT = ["he didn't answer the question", "source?", "this is the best one so far", "no way", "agreed", "wait what", "fair point", "lol"];
 const EMOJI = ["😂", "🔥", "👏", "😂", "🤔", "🔥"];
 
+/* A stand-in profile picture: a drawn head and shoulders on a flat
+   ground, as a data address, so the sample shows people with pictures
+   without using anyone's. Every third person has none, as some of a
+   real room will not: their initial is drawn for them. */
+const GROUNDS = ["#f2b35d", "#6fb7a8", "#e0787a", "#7a9be0", "#c9a2e8", "#8fc46b", "#e89a5a", "#5fa8c9"];
+const SKINS = ["#f3d2b3", "#d9a47c", "#a8704a", "#7a4b2e", "#ecc19c", "#c58b62"];
+const HAIRS = ["#2a1c14", "#4a2e1c", "#111418", "#7a4a22", "#c9c2b8", "#3a2a40"];
+function standIn(i: number): string | null {
+  if (i % 3 === 2) return null;
+  const ground = GROUNDS[i % GROUNDS.length];
+  const skin = SKINS[(i * 5 + 1) % SKINS.length];
+  const hair = HAIRS[(i * 3 + 2) % HAIRS.length];
+  const top = GROUNDS[(i * 3 + 4) % GROUNDS.length];
+  const cut = [
+    `<path d="M62 86c0-30 16-46 38-46s38 16 38 46c-8-14-20-22-38-22s-30 8-38 22z" fill="${hair}"/>`,
+    `<path d="M58 96c-4-40 16-60 42-60s46 20 42 60l-8 30c2-34-8-56-34-56s-36 22-34 56z" fill="${hair}"/>`,
+    `<path d="M64 80c2-26 16-38 36-38s34 12 36 38c-10-10-22-14-36-14s-26 4-36 14z" fill="${hair}"/><circle cx="100" cy="36" r="13" fill="${hair}"/>`,
+  ][i % 3];
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">` +
+    `<rect width="200" height="200" fill="${ground}"/>` +
+    `<path d="M28 200c4-44 34-62 72-62s68 18 72 62z" fill="${top}"/>` +
+    `<rect x="88" y="116" width="24" height="30" rx="10" fill="${skin}"/>` +
+    `<circle cx="100" cy="92" r="36" fill="${skin}"/>` +
+    cut +
+    `</svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 /** `people` on stage, `seats` in the audience, `length` seconds. */
 export function sampleScript(people: number, seats = 80, length = 30): ClipScript {
   const n = Math.max(1, Math.min(NAMES.length, Math.floor(people)));
   const speakers: ClipSpeaker[] = Array.from({ length: n }, (_, i) => ({
     id: `speaker-${i}`,
     name: NAMES[i],
-    avatar: null,
+    avatar: standIn(i),
     side: i % 2 ? "con" : "pro",
   }));
   /* The talk goes round the first few, and reaches someone further down
