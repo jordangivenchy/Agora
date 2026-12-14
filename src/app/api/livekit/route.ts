@@ -1,12 +1,15 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 import { createClient } from "@/lib/supabase-server";
 import { createAdminClient, hasAdminCredentials } from "@/lib/supabase-admin";
 import {
   audienceThresholdFromEnv,
+  countAudience,
   decideAudienceMode,
   handFastLaneCapFromEnv,
 } from "@/lib/audienceMode";
+import { considerOverflow, tendOverflow } from "@/lib/overflowBroadcast";
+import { isOverflowPath } from "@/lib/recordingParts";
 
 /* LiveKit token mint. Identity is server-verified: the Supabase session
    (the browser's cookie, or the app's bearer token) decides who you are —
@@ -18,6 +21,11 @@ import {
    gates the UI, but a token is the thing that actually admits you. */
 
 const DOOR_MS = 30 * 60 * 1000;
+
+/* Room for the work done after the answer (starting the overflow's
+   stream asks LiveKit three things in a row). The token itself is as
+   quick as it was. */
+export const maxDuration = 30;
 
 export async function POST(request: NextRequest) {
   try {
@@ -74,7 +82,7 @@ export async function POST(request: NextRequest) {
        is what makes RLS apply. */
     const { data: room } = await supabase
       .from("debate_rooms")
-      .select("host_id, status, scheduled_start, hls_url")
+      .select("host_id, status, scheduled_start, hls_url, is_private, access_mode, allow_spectators")
       .eq("id", roomId)
       .maybeSingle();
     if (!room) {
@@ -120,6 +128,21 @@ export async function POST(request: NextRequest) {
           (seat.role === "debater" ||
             ["host", "cohost", "speaker"].includes(seat.stage_role ?? ""));
       }
+    }
+
+    /* ── The overflow's stream runs itself ───────────────────────────
+       The block below needs a stream to send people to, and a room whose
+       host records nothing has none. So when someone from the audience
+       joins a live room with no stream, the audience is counted and,
+       near the ceiling, a broadcast-only stream is started; and where
+       the room's stream is one of those, it is checked to still be
+       running (lib/overflowBroadcast). Both happen after this request
+       has been answered: nobody's join waits on them. */
+    if (room.status === "live" && !canPublish) {
+      const origin = request.nextUrl.origin;
+      const stream = room.hls_url;
+      if (!stream) after(() => considerOverflow(roomId, room, origin).then(() => undefined));
+      else if (isOverflowPath(stream)) after(() => tendOverflow(roomId, stream).then(() => undefined));
     }
 
     /* ── Audience overflow → HLS ─────────────────────────────────────
@@ -175,12 +198,7 @@ export async function POST(request: NextRequest) {
             /* Audience = connected non-publishers. Publish rights track the
                stage exactly (tokens above), and the filter also drops the
                hidden egress recorder so it never pads the count. */
-            const audienceCount = parts.filter(
-              (p) =>
-                !p.permission?.canPublish &&
-                !p.permission?.hidden &&
-                !p.permission?.recorder
-            ).length;
+            const audienceCount = countAudience(parts);
             const decision = decideAudienceMode({
               isStage,
               audienceCount,

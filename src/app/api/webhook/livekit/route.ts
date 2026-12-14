@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { RoomServiceClient, WebhookReceiver } from "livekit-server-sdk";
 import { createAdminClient, hasAdminCredentials } from "@/lib/supabase-admin";
 import { isRoomUuid, planWebhook } from "@/lib/roomLifecycle";
-import { egressClient, readHlsEnv, recorderEnded } from "@/lib/recordingEgress";
+import { egressClient, isOverflow, readHlsEnv, recorderEnded } from "@/lib/recordingEgress";
+import { overflowEnded } from "@/lib/overflowBroadcast";
 import { getAppConfig } from "@/lib/appConfig";
 
 /* LiveKit Cloud lifecycle webhook. This is how the server learns that a
@@ -23,7 +24,9 @@ import { getAppConfig } from "@/lib/appConfig";
    egress_ended       → a recording part finished: store the size and
                         length LiveKit reports; if the room is still
                         live and nobody stopped it (lib/recordingParts),
-                        start the next part.
+                        start the next part. Or an overflow broadcast
+                        finished (lib/overflowBroadcast): the room stops
+                        pointing at it and its files are deleted.
 
    Signature: WebhookReceiver verifies the raw body against the
    Authorization JWT minted with our LIVEKIT_API_KEY/SECRET — nobody
@@ -73,8 +76,13 @@ export async function POST(request: NextRequest) {
       const egress = egressClient();
       const hls = readHlsEnv();
       if (egress && hls && isRoomUuid(event.egressInfo.roomName)) {
-        const outcome = await recorderEnded(createAdminClient(), egress, hls, event.egressInfo, origin);
-        console.log(`[recording] egress_ended ${event.egressInfo.egressId}: ${outcome}`);
+        if (isOverflow(event.egressInfo)) {
+          const outcome = await overflowEnded(createAdminClient(), hls, event.egressInfo);
+          console.log(`[overflow] egress_ended ${event.egressInfo.egressId}: ${outcome}`);
+        } else {
+          const outcome = await recorderEnded(createAdminClient(), egress, hls, event.egressInfo, origin);
+          console.log(`[recording] egress_ended ${event.egressInfo.egressId}: ${outcome}`);
+        }
       }
     } catch (e) {
       console.error("livekit webhook egress_ended", event.egressInfo.egressId, e);

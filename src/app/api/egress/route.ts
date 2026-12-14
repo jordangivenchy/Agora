@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { AccessToken } from "livekit-server-sdk";
+import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 import { createClient } from "@/lib/supabase-server";
 import { createAdminClient, hasAdminCredentials } from "@/lib/supabase-admin";
-import { checkRecording, egressClient, isRecording, readHlsEnv, startRecordingPart } from "@/lib/recordingEgress";
+import { checkRecording, egressClient, isRecording, readHlsEnv, startRecordingPart, writesSegments } from "@/lib/recordingEgress";
+import { audienceThresholdFromEnv, countAudience, overflowOn } from "@/lib/audienceMode";
 import { OWN_STREAM_HOURS, ownStreamGrant, ownStreamIdentity, ownStreamLink } from "@/lib/ownStream";
 import { recorderCanSee } from "@/lib/filming";
 import { askAgain } from "@/lib/askAgain";
@@ -54,7 +55,9 @@ async function noteStartFailure(roomId: string, userId: string, step: string, wh
  * POST { roomId, action: "check_recording" } → { state }
  * POST { roomId, action: "stop", egressId }  → { ok }
  * POST { roomId, action: "stop_all" }        → { ok, stopped }
- * POST { roomId, action: "status" }          → { egressId | null, hlsConfigured }
+ * POST { roomId, action: "status" }          → { egressId | null, hlsConfigured,
+ *   overflow: { on, audience, threshold } } — `on` while new listeners are
+ *   being sent to the broadcast (the host's one status line)
  * POST { roomId, action: "own_link" }        → { url, hours } — a link for
  *   OBS or Streamlabs on the host's computer (lib/ownStream)
  *
@@ -76,7 +79,7 @@ export async function POST(request: NextRequest) {
 
     const { data: room } = await supabase
       .from("debate_rooms")
-      .select("host_id, status, is_private, access_mode, allow_spectators")
+      .select("host_id, status, hls_url, is_private, access_mode, allow_spectators")
       .eq("id", roomId)
       .maybeSingle();
     if (!room || room.host_id !== user.id) {
@@ -121,7 +124,32 @@ export async function POST(request: NextRequest) {
          recorded room — with a Stop that ended the recording. (Only a
          restream begun before they were retired can turn up here now.) */
       const active = await egress.listEgress({ roomName: roomId, active: true });
-      return NextResponse.json({ egressId: active.find((e) => !isRecording(e))?.egressId ?? null, hlsConfigured });
+      /* Whether the room is big enough that new listeners are being sent
+         to its stream: the same count and ceiling the token route uses.
+         The stream runs itself (lib/overflowBroadcast); this is only so
+         the host can be told. Not known is "no". */
+      const threshold = audienceThresholdFromEnv(process.env.HLS_AUDIENCE_THRESHOLD);
+      let audience: number | null = null;
+      if (room.status === "live" && room.hls_url) {
+        try {
+          const lkUrl = process.env.NEXT_PUBLIC_LIVEKIT_URL;
+          const apiKey = process.env.LIVEKIT_API_KEY;
+          const apiSecret = process.env.LIVEKIT_API_SECRET;
+          if (lkUrl && apiKey && apiSecret) {
+            const svc = new RoomServiceClient(lkUrl.replace(/^wss?:\/\//, "https://"), apiKey, apiSecret);
+            audience = countAudience(await svc.listParticipants(roomId));
+          }
+        } catch {
+          /* LiveKit unreachable: say nothing */
+        }
+      }
+      return NextResponse.json({
+        /* Never anything writing segments (the recorder, or the overflow
+           broadcast): see above. */
+        egressId: active.find((e) => !writesSegments(e))?.egressId ?? null,
+        hlsConfigured,
+        overflow: { on: audience !== null && overflowOn(room.status === "live", room.hls_url, audience, threshold), audience, threshold },
+      });
     }
 
     /* The host's page asks every little while during a recorded call: a
@@ -239,12 +267,15 @@ export async function POST(request: NextRequest) {
        Stopping the recording stops whichever part is filming now — a
        page can hold the id of a part that has since been replaced. */
     const target = (await egress.listEgress({ egressId }).catch(() => [])).find((e) => e.egressId === egressId);
-    if (target && !isRecording(target)) {
+    if (target && !writesSegments(target)) {
       await egress.stopEgress(egressId);
       return NextResponse.json({ ok: true });
     }
     await markStreamStopped(supabase, roomId);
-    const recorders = (await egress.listEgress({ roomName: roomId, active: true })).filter(isRecording);
+    /* Anything writing the room's stream, an overflow broadcast included:
+       hls_url has just been cleared, and a stream nothing points at films
+       for nobody. A room still big enough gets a new one by itself. */
+    const recorders = (await egress.listEgress({ roomName: roomId, active: true })).filter(writesSegments);
     const ids = new Set([...recorders.map((e) => e.egressId), ...(target ? [] : [egressId])]);
     await Promise.allSettled([...ids].map((id) => egress.stopEgress(id)));
     return NextResponse.json({ ok: true });

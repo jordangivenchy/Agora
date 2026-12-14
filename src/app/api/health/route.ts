@@ -5,6 +5,7 @@ import { emailConfigured } from "@/lib/email";
 import { newsConfigured } from "@/lib/news";
 import { discordConfigured } from "@/lib/discord";
 import { gateConfigured } from "@/lib/discordGate";
+import { readHlsEnv } from "@/lib/recordingEgress";
 
 /* Integration health: which optional backends are live. Safe to expose —
    booleans only, never values. Hit this after pasting a key into Vercel
@@ -28,13 +29,11 @@ export async function GET() {
     email: emailConfigured(),
     news: newsConfigured(),
     posthog: Boolean(process.env.POSTHOG_PERSONAL_API_KEY && process.env.POSTHOG_PROJECT_ID),
-    hlsStorage: Boolean(
-      // Must mirror the names /api/egress actually reads.
-      process.env.HLS_S3_ENDPOINT &&
-        process.env.HLS_S3_BUCKET &&
-        process.env.HLS_S3_ACCESS_KEY &&
-        process.env.HLS_S3_SECRET
-    ),
+    /* Exactly what recording and the overflow broadcast read
+       (lib/recordingEgress): all six settings, the region and the public
+       address included. It used to check four, and read true with either
+       of those two missing while nothing could be filmed. */
+    hlsStorage: readHlsEnv() !== null,
     webPush: push,
     cron: Boolean(process.env.CRON_SECRET),
     discord: discordConfigured(),

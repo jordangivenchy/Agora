@@ -45,6 +45,54 @@ export function partFiles(roomId: string, n: number) {
   };
 }
 
+/* ── The overflow broadcast's files ──────────────────────────────────
+   A big room that is not being recorded still needs a stream for its
+   overflow (lib/audienceMode). That stream is nobody's recording: it is
+   written to a folder of its own, outside every room's recording folder,
+   and deleted when it ends (lib/overflowBroadcast). One folder per
+   start, so a stream that had to start again never writes over the
+   playlist viewers of the earlier one still hold. */
+
+/** Where every overflow broadcast is written. */
+export const OVERFLOW_ROOT = "overflow/";
+
+const ROOM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** One room's overflow folder (all its starts). */
+export function overflowFolder(roomId: string): string {
+  if (!ROOM_ID.test(roomId)) throw new Error(`not a room id: ${roomId}`);
+  return `${OVERFLOW_ROOT}${roomId}/`;
+}
+
+/** LiveKit's output names for one start of a room's overflow broadcast.
+    `stamp` tells the starts apart (letters and digits only). */
+export function overflowFiles(roomId: string, stamp: string) {
+  if (!/^[a-z0-9]{1,24}$/i.test(stamp)) throw new Error(`not a stamp: ${stamp}`);
+  const dir = `${overflowFolder(roomId)}${stamp}/`;
+  return {
+    filenamePrefix: `${dir}seg`,
+    playlistName: `${dir}index.m3u8`,
+    livePlaylistName: `${dir}live.m3u8`,
+  };
+}
+
+const OVERFLOW_PATH = /(?:^|\/)overflow\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(?:([a-z0-9]{1,24})\/)?/i;
+
+/** A bucket key or a playlist address that belongs to an overflow
+    broadcast, not to a recording. */
+export function isOverflowPath(keyOrUrl: string | null | undefined): boolean {
+  return !!keyOrUrl && OVERFLOW_PATH.test(keyOrUrl);
+}
+
+/** The room an overflow key or address belongs to, and the folder of
+    that one start (null for the room's folder itself, or anything that
+    is not an overflow path). */
+export function readOverflowPath(keyOrUrl: string | null | undefined): { roomId: string; folder: string | null } | null {
+  const m = keyOrUrl ? OVERFLOW_PATH.exec(keyOrUrl) : null;
+  if (!m) return null;
+  return { roomId: m[1], folder: m[2] ? `${OVERFLOW_ROOT}${m[1]}/${m[2]}/` : null };
+}
+
 /** The bucket key of the stitched playlist for a recording in parts. */
 export function replayKey(roomId: string): string {
   return `${roomId}/replay.m3u8`;

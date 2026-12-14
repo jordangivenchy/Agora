@@ -5,6 +5,7 @@ import { readHlsEnv, writeReplayPlaylist } from "@/lib/recordingEgress";
 import { configuredProviders, generateAnswer } from "@/lib/ai/provider";
 import { runReadings } from "@/lib/totals/readRun";
 import { deleteExpiredRecordings } from "@/lib/recordingRetention";
+import { sweepOverflowFiles } from "@/lib/overflowBroadcast";
 
 /* Daily housekeeping (see vercel.json):
      1. sweep ghost seats — participants whose tab died without stamping
@@ -20,6 +21,9 @@ import { deleteExpiredRecordings } from "@/lib/recordingRetention";
         counted has spoken in one
      6. delete recordings whose 30 days are up, with their transcripts,
         fact checks and clips (lib/recordingRetention)
+     7. delete what an overflow broadcast left in the bucket for a room
+        that is no longer live (lib/overflowBroadcast: its end normally
+        deletes them at once)
 
    Auth: same CRON_SECRET bearer scheme as refresh-traits. */
 
@@ -183,6 +187,14 @@ export async function GET(req: Request) {
       : "storage_not_configured";
   } catch (e) {
     report.recordingsDeleted = `error: ${e instanceof Error ? e.message : "unknown"}`;
+  }
+
+  // 7. Files an overflow broadcast left behind
+  try {
+    const hls = readHlsEnv();
+    report.overflowSwept = hls ? await sweepOverflowFiles(admin, hls, { budgetMs: 20_000 }) : "storage_not_configured";
+  } catch (e) {
+    report.overflowSwept = `error: ${e instanceof Error ? e.message : "unknown"}`;
   }
 
   return NextResponse.json({ ok: true, ...report });

@@ -67,60 +67,35 @@ export default function HostControls({ room, participants, currentUser, myRole, 
   const supabase = useMemo(() => createClient(), []);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("requests");
-  /* HLS broadcast for audience overflow — hidden until the S3 env exists. */
-  const [hlsConfigured, setHlsConfigured] = useState(false);
-  const [hlsEgressId, setHlsEgressId] = useState<string | null>(null);
-  const [hlsLive, setHlsLive] = useState(!!room.hls_url);
-  const [hlsBusy, setHlsBusy] = useState(false);
-  const [hlsError, setHlsError] = useState<string | null>(null);
-
+  /* A big room sends its new listeners to the broadcast, and the stream
+     for that starts by itself (lib/overflowBroadcast). There was a button
+     for it here; now there is one line, shown only while it is happening.
+     Asked of the server when the panel opens and every half minute while
+     it stays open: the count and the ceiling are the server's. */
+  const [bigRoom, setBigRoom] = useState(false);
+  const roomLive = room.status === "live";
   useEffect(() => {
-    // On open: whether the HLS broadcast can be offered here.
-    if (!open) return;
-    fetch("/api/egress", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ roomId: room.id, action: "status" }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d && typeof d.hlsConfigured === "boolean") setHlsConfigured(d.hlsConfigured);
-        setHlsLive(!!room.hls_url);
-      })
-      .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, room.id]);
-
-  const toggleHls = async () => {
-    setHlsBusy(true);
-    setHlsError(null);
-    try {
-      const body = hlsLive
-        ? hlsEgressId
-          ? { roomId: room.id, action: "stop", egressId: hlsEgressId }
-          : { roomId: room.id, action: "stop_all" }
-        : { roomId: room.id, action: "start_hls" };
-      const res = await fetch("/api/egress", {
+    if (!open || !roomLive) return;
+    let gone = false;
+    const ask = () => {
+      fetch("/api/egress", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const d = await res.json();
-      if (!res.ok) {
-        setHlsError(d.error === "hls_not_configured" ? "HLS storage isn't configured yet." : d.error || "HLS failed");
-      } else if (hlsLive) {
-        setHlsLive(false);
-        setHlsEgressId(null);
-      } else {
-        setHlsLive(true);
-        setHlsEgressId(d.egressId ?? null);
-      }
-    } catch {
-      setHlsError("HLS failed — try again.");
-    } finally {
-      setHlsBusy(false);
-    }
-  };
+        body: JSON.stringify({ roomId: room.id, action: "status" }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!gone) setBigRoom(!!d?.overflow?.on);
+        })
+        .catch(() => {});
+    };
+    ask();
+    const every = setInterval(ask, 30_000);
+    return () => {
+      gone = true;
+      clearInterval(every);
+    };
+  }, [open, roomLive, room.id]);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -412,6 +387,11 @@ export default function HostControls({ room, participants, currentUser, myRole, 
             ))}
           </div>
 
+          {isPrimaryHost && bigRoom && (
+            <div className="ag-host-bigroom" role="status">
+              Big room: new listeners join the broadcast, about 10 seconds behind.
+            </div>
+          )}
           {notice && <div className="ag-host-notice">{notice}</div>}
 
           <div className="ag-host-body">
@@ -637,25 +617,6 @@ export default function HostControls({ room, participants, currentUser, myRole, 
                     {thumbError && <div className="ag-host-err">{thumbError}</div>}
                     <div className="ag-host-finehint">
                       Square art shown on room cards. Center-cropped to 512px — 5MB max.
-                    </div>
-                  </div>
-                )}
-                {isPrimaryHost && hlsConfigured && (
-                  <div className="ag-host-sect">
-                    <div className="ag-host-sect-title">
-                      HLS broadcast {hlsLive && <span className="ag-host-live">● LIVE</span>}
-                    </div>
-                    <button
-                      className={`ag-host-act wide${hlsLive ? " danger" : ""}`}
-                      disabled={hlsBusy}
-                      onClick={toggleHls}
-                    >
-                      {hlsBusy ? "…" : hlsLive ? "Stop HLS broadcast" : "Start HLS broadcast"}
-                    </button>
-                    {hlsError && <div className="ag-host-err">{hlsError}</div>}
-                    <div className="ag-host-finehint">
-                      Gives the audience a low-cost stream view for big rooms — the stage stays
-                      on WebRTC; listeners can switch to the stream from the top bar.
                     </div>
                   </div>
                 )}

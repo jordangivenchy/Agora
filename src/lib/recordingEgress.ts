@@ -16,7 +16,7 @@ import {
   type EgressInfo,
 } from "livekit-server-sdk";
 import type { createAdminClient } from "@/lib/supabase-admin";
-import { partFiles, readParts, recordingUrlFor, replayKey, shouldRestart, stitchPlaylists } from "@/lib/recordingParts";
+import { isOverflowPath, partFiles, readParts, recordingUrlFor, replayKey, shouldRestart, stitchPlaylists } from "@/lib/recordingParts";
 import { signS3Request } from "@/lib/s3Sign";
 import { mintSpeechKey } from "@/lib/recordingSpeechKey";
 
@@ -73,6 +73,52 @@ export function egressClient(): EgressClient | null {
 export const RECORDING_ENCODING = () =>
   new EncodingOptions({ width: 1920, height: 1080, framerate: 30, videoBitrate: 5000, audioBitrate: 128 });
 
+/** LiveKit's browser opens `pageUrl`, films it, and writes it as HLS
+    segments under `files` in the bucket: a part of a room's recording,
+    or the overflow broadcast of a room that has none
+    (lib/overflowBroadcast). Either way it is the same picture. */
+export async function startSegmentsEgress(opts: {
+  egress: EgressClient;
+  hls: HlsEnv;
+  roomId: string;
+  files: { filenamePrefix: string; playlistName: string; livePlaylistName: string };
+  pageUrl: string;
+  origin: string;
+}): Promise<EgressInfo> {
+  const { egress, hls, roomId, files, pageUrl, origin } = opts;
+  return egress.startRoomCompositeEgress(
+    roomId,
+    {
+      segments: new SegmentedFileOutput({
+        ...files,
+        segmentDuration: 2, // shorter segments ≈ 7-10s glass-to-glass for broadcast viewers
+        protocol: SegmentedFileProtocol.HLS_PROTOCOL,
+        output: {
+          case: "s3",
+          value: new S3Upload({
+            endpoint: hls.endpoint,
+            region: hls.region,
+            bucket: hls.bucket,
+            accessKey: hls.accessKey,
+            secret: hls.secret,
+            forcePathStyle: true,
+          }),
+        },
+      }),
+    },
+    {
+      layout: "speaker",
+      customBaseUrl: pageUrl,
+      encodingOptions: RECORDING_ENCODING(),
+      /* The project webhook didn't bring this recorder's end in
+         production; LiveKit sends a request's own webhooks too. */
+      webhooks: process.env.LIVEKIT_API_KEY
+        ? [new WebhookConfig({ url: `${origin}/api/webhook/livekit`, signingKey: process.env.LIVEKIT_API_KEY })]
+        : [],
+    }
+  );
+}
+
 /** Start the next part of a room's recording. `closeOpen`: the caller has
     checked LiveKit and nothing is filming, so any part still marked open
     is finished. Returns null when another start holds the claim. */
@@ -99,37 +145,7 @@ export async function startRecordingPart(opts: {
   const pageUrl = `${origin}/agora/${roomId}${speechSecret ? `?rk=${mintSpeechKey(roomId, speechSecret)}` : ""}`;
   let info: EgressInfo;
   try {
-    info = await egress.startRoomCompositeEgress(
-      roomId,
-      {
-        segments: new SegmentedFileOutput({
-          ...files,
-          segmentDuration: 2, // shorter segments ≈ 7-10s glass-to-glass for broadcast viewers
-          protocol: SegmentedFileProtocol.HLS_PROTOCOL,
-          output: {
-            case: "s3",
-            value: new S3Upload({
-              endpoint: hls.endpoint,
-              region: hls.region,
-              bucket: hls.bucket,
-              accessKey: hls.accessKey,
-              secret: hls.secret,
-              forcePathStyle: true,
-            }),
-          },
-        }),
-      },
-      {
-        layout: "speaker",
-        customBaseUrl: pageUrl,
-        encodingOptions: RECORDING_ENCODING(),
-        /* The project webhook didn't bring this recorder's end in
-           production; LiveKit sends a request's own webhooks too. */
-        webhooks: process.env.LIVEKIT_API_KEY
-          ? [new WebhookConfig({ url: `${origin}/api/webhook/livekit`, signingKey: process.env.LIVEKIT_API_KEY })]
-          : [],
-      }
-    );
+    info = await startSegmentsEgress({ egress, hls, roomId, files, pageUrl, origin });
   } catch (e) {
     await admin.rpc("drop_recording_part", { p_room: roomId, p_n: n });
     throw e;
@@ -162,7 +178,19 @@ export async function startRecordingPart(opts: {
     )
     .eq("id", roomId);
   if (n > 1) await writeReplayPlaylist(admin, hls, roomId).catch((e) => console.error(`[recording] ${roomId}: replay playlist`, e));
+  /* The room's stream is the recording's from here on (hls_url, just
+     written). An overflow broadcast that was standing in for one is let
+     go: its viewers fall back to the call and are sent to this stream. */
+  await stopOverflow(egress, roomId).catch((e) => console.error(`[recording] ${roomId}: stopping the overflow broadcast`, e));
   return { egressId: info.egressId, hlsUrl, part: n };
+}
+
+/** Stop a room's overflow broadcast, if one is running. Its end deletes
+    its files (the LiveKit webhook, lib/overflowBroadcast). */
+export async function stopOverflow(egress: EgressClient, roomId: string): Promise<number> {
+  const running = (await egress.listEgress({ roomName: roomId, active: true })).filter(isOverflow);
+  await Promise.allSettled(running.map((e) => egress.stopEgress(e.egressId)));
+  return running.length;
 }
 
 /** Put one small object into the recordings bucket (path-style, signed). */
@@ -227,11 +255,30 @@ export function segmentsResult(info: EgressInfo): { duration: number; bytes: num
   return { duration: Number(seg.duration) / 1e9, bytes: Number(seg.size) };
 }
 
-/** An egress writing HLS segments — the room's recording, not a restream. */
-export function isRecording(e: EgressInfo): boolean {
-  if (e.request?.case !== "roomComposite") return false;
+/** Where an egress writes its HLS segments (the bucket key they begin
+    with), or null for one that writes none (a restream). */
+export function segmentPrefixOf(e: EgressInfo): string | null {
+  if (e.request?.case !== "roomComposite") return null;
   const req = e.request.value;
-  return req.segmentOutputs.length > 0 || req.output?.case === "segments";
+  const out = req.segmentOutputs[0] ?? (req.output?.case === "segments" ? req.output.value : null);
+  return out ? out.filenamePrefix : null;
+}
+
+/** An egress writing HLS segments: a recording's part or an overflow
+    broadcast, not a restream. */
+export function writesSegments(e: EgressInfo): boolean {
+  return segmentPrefixOf(e) !== null;
+}
+
+/** The overflow broadcast of a room that is not being recorded
+    (lib/overflowBroadcast): a stream and nothing more. */
+export function isOverflow(e: EgressInfo): boolean {
+  return isOverflowPath(segmentPrefixOf(e));
+}
+
+/** A part of the room's recording. */
+export function isRecording(e: EgressInfo): boolean {
+  return writesSegments(e) && !isOverflow(e);
 }
 
 type RoomState = { status: string | null; hls_url: string | null; parts: number };
@@ -258,7 +305,10 @@ async function carryOn(opts: { admin: Admin; egress: EgressClient; hls: HlsEnv; 
   if (room.parts >= 2) {
     await writeReplayPlaylist(admin, hls, roomId).catch((e) => console.error(`[recording] ${roomId}: replay playlist`, e));
   }
-  if (room.status !== "live" || !room.hls_url) return "finished" as const;
+  /* An overflow broadcast's address in hls_url is not a recording that
+     wants carrying on: the recording was stopped, and the stream that
+     came after it is the room's own business. */
+  if (room.status !== "live" || !room.hls_url || isOverflowPath(room.hls_url)) return "finished" as const;
   const active = await egress.listEgress({ roomName: roomId, active: true });
   const otherRecorder = active.some((e) => e.egressId !== opts.endedEgressId && isRecording(e));
   if (!shouldRestart(room, otherRecorder)) return "finished" as const;
@@ -272,6 +322,7 @@ const nsToIso = (ns: bigint) => (ns ? new Date(Number(ns / BigInt(1_000_000))).t
 
 /** LiveKit's egress_ended for one of our recorders. */
 export async function recorderEnded(admin: Admin, egress: EgressClient, hls: HlsEnv, info: EgressInfo, origin: string) {
+  if (isOverflow(info)) return "not_recording" as const; // a stream, never a part
   const result = segmentsResult(info);
   if (!result) return "not_recording" as const; // restreams carry no segments
   const room = await closePart(admin, info.roomName, info.egressId, nsToIso(info.endedAt), result.duration, result.bytes);
@@ -289,6 +340,9 @@ export async function checkRecording(admin: Admin, egress: EgressClient, hls: Hl
     .eq("id", roomId)
     .maybeSingle();
   if (!row || row.status !== "live" || !row.hls_url || !row.recording_url) return "idle" as const;
+  /* The stream is an overflow broadcast: there is no recorder to check
+     on, and nothing here may start one. */
+  if (isOverflowPath(row.hls_url as string)) return "idle" as const;
   const active = await egress.listEgress({ roomName: roomId, active: true });
   if (active.some(isRecording)) return "recording" as const;
   const parts = readParts(row.recording_parts, row.recording_url as string);

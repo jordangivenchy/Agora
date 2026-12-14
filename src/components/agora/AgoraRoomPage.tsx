@@ -42,6 +42,7 @@ import { useVoiceOutlines } from "@/components/agora/useVoiceOutlines";
 import { CallGallery, CallMultiSpeaker, type LayoutTile } from "@/components/agora/CallLayouts";
 import HostControls from "@/components/agora/HostControls";
 import { HlsBroadcastSurface, turnSoundOn, useBroadcastSound } from "@/components/agora/HlsPlayer";
+import { isOverflowPath } from "@/lib/recordingParts";
 import DebateReplay from "@/components/agora/DebateReplay";
 import RecordingPostScreen from "@/components/agora/RecordingPostScreen";
 import SiteChrome from "@/components/SiteChrome";
@@ -1057,7 +1058,10 @@ function AgoraRoom({ roomId }: { roomId: string }) {
   }, []);
   useEffect(() => {
     if (broadcast || autoHlsRef.current) return;
-    if (!room || room.status !== "live" || room.hls_url) return;
+    /* A stream that is the room's overflow broadcast (started by the
+       server for a big room, lib/overflowBroadcast) is not a recording:
+       the host's recording still starts, and takes the stream over. */
+    if (!room || room.status !== "live" || (room.hls_url && !isOverflowPath(room.hls_url))) return;
     if (!currentUser || currentUser.id !== room.host_id || !call.connected) return;
     autoHlsRef.current = true;
     const startingRoom = room.id;
@@ -1109,7 +1113,7 @@ function AgoraRoom({ roomId }: { roomId: string }) {
      the check closes that part and starts the next (/api/egress
      check_recording, lib/recordingEgress). */
   const hostRecording =
-    !broadcast && !!room && room.status === "live" && !!room.hls_url && !!currentUser && currentUser.id === room.host_id && call.connected;
+    !broadcast && !!room && room.status === "live" && !!room.hls_url && !isOverflowPath(room.hls_url) && !!currentUser && currentUser.id === room.host_id && call.connected;
   const recordingRoomId = room?.id ?? null;
   useEffect(() => {
     if (!hostRecording || !recordingRoomId) return;

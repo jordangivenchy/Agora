@@ -69,7 +69,27 @@ async function signedFetch(hls: HlsEnv, method: string, url: string, body: strin
 /** Delete everything in a room's folder. Returns how many files went;
     throws if any couldn't be deleted (the job tries again next day). */
 export async function deleteRoomFiles(hls: HlsEnv, roomId: string, fetcher: Fetch = fetch): Promise<number> {
-  const prefix = roomFolder(roomId);
+  return deleteFolder(hls, roomFolder(roomId), fetcher);
+}
+
+/* The only folders anything here may empty: one room's recording
+   ("<room id>/") and a room's overflow broadcast, or one start of it
+   ("overflow/<room id>/", "overflow/<room id>/<stamp>/",
+   lib/recordingParts). Anything else is refused before a key is listed. */
+const FOLDER = /^(?:overflow\/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(?:[a-z0-9]{1,24}\/)?$/i;
+
+/** The first thousand keys under a folder (or under the overflow root,
+    for the daily sweep of what a stream left behind). */
+export async function listFolder(hls: HlsEnv, prefix: string, fetcher: Fetch = fetch): Promise<string[]> {
+  if (prefix !== "overflow/" && !FOLDER.test(prefix)) throw new Error(`not a folder this may list: ${prefix}`);
+  const listing = readListing(await signedFetch(hls, "GET", bucketUrl(hls, { "list-type": "2", prefix, "max-keys": "1000" }), "", {}, fetcher));
+  return listing.keys.filter((k) => k.startsWith(prefix));
+}
+
+/** Delete everything under one folder. Returns how many files went;
+    throws if any couldn't be deleted. */
+export async function deleteFolder(hls: HlsEnv, prefix: string, fetcher: Fetch = fetch): Promise<number> {
+  if (!FOLDER.test(prefix)) throw new Error(`not a folder this may empty: ${prefix}`);
   let deleted = 0;
   /* Listed afresh after each delete, until the folder is empty. */
   for (let round = 0; round < 50; round++) {

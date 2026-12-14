@@ -41,6 +41,13 @@ export const UPDATES: Update[] = [
     text: "Hosts choose how people come up to speak in their room: a line that reaches the mic one at a time, or a panel the host brings people onto. The room shows only the controls for the one in use.",
   },
   {
+    id: "big-rooms-broadcast-themselves",
+    state: "shipped",
+    date: "2026-12-13",
+    title: "Big rooms keep letting people in",
+    text: "When a public room gets very large, a broadcast now starts by itself so new listeners can keep joining, whether or not the host is recording. It is not a recording and takes nothing from the host's storage. Hosts no longer have a button for it: a line in the host controls says when it is on.",
+  },
+  {
     id: "path-to-the-mic",
     state: "shipped",
     date: "2026-12-13",

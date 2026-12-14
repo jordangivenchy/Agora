@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { MAX_PARTS, partFiles, partPrefix, readParts, recordingUrlFor, replayKey, shouldRestart, stitchPlaylists, totalBytes } from "./recordingParts";
+import {
+  MAX_PARTS,
+  OVERFLOW_ROOT,
+  isOverflowPath,
+  overflowFiles,
+  overflowFolder,
+  partFiles,
+  partPrefix,
+  readOverflowPath,
+  readParts,
+  recordingUrlFor,
+  replayKey,
+  shouldRestart,
+  stitchPlaylists,
+  totalBytes,
+} from "./recordingParts";
 
 const ROOM = "d065f134-b85b-4424-81f2-97812a0e85ee";
 const BASE = "https://pub-x.r2.dev";
@@ -119,5 +134,50 @@ describe("recording parts", () => {
     const missing = stitchPlaylists([parts[0], { text: null, url: `${BASE}/${ROOM}/p2/index.m3u8` }], true);
     expect(missing).not.toContain("#EXT-X-DISCONTINUITY");
     expect(missing).not.toContain("#EXT-X-ENDLIST");
+  });
+});
+
+describe("the overflow broadcast's files", () => {
+  const files = overflowFiles(ROOM, "mb1x2y3z");
+
+  it("are written outside every room's recording folder", () => {
+    for (const key of Object.values(files)) {
+      expect(key.startsWith(OVERFLOW_ROOT)).toBe(true);
+      expect(key.startsWith(`${ROOM}/`)).toBe(false); // what deleting a recording empties
+    }
+    expect(files.livePlaylistName).toBe(`overflow/${ROOM}/mb1x2y3z/live.m3u8`);
+    expect(files.filenamePrefix).toBe(`overflow/${ROOM}/mb1x2y3z/seg`);
+  });
+
+  it("get a folder of their own for each start", () => {
+    expect(overflowFiles(ROOM, "a").livePlaylistName).not.toBe(overflowFiles(ROOM, "b").livePlaylistName);
+    expect(overflowFiles(ROOM, "a").livePlaylistName.startsWith(overflowFolder(ROOM))).toBe(true);
+  });
+
+  it("are told apart from a recording's, as keys and as addresses", () => {
+    expect(isOverflowPath(files.filenamePrefix)).toBe(true);
+    expect(isOverflowPath(`${BASE}/${files.livePlaylistName}`)).toBe(true);
+    for (let n = 1; n <= 3; n++) {
+      expect(isOverflowPath(partFiles(ROOM, n).filenamePrefix)).toBe(false);
+      expect(isOverflowPath(`${BASE}/${partFiles(ROOM, n).livePlaylistName}`)).toBe(false);
+    }
+    expect(isOverflowPath(recordingUrlFor(BASE, ROOM, 2))).toBe(false);
+    expect(isOverflowPath(null)).toBe(false);
+    expect(isOverflowPath("")).toBe(false);
+  });
+
+  it("say which room and which start they belong to", () => {
+    expect(readOverflowPath(`${BASE}/${files.livePlaylistName}`)).toEqual({ roomId: ROOM, folder: `overflow/${ROOM}/mb1x2y3z/` });
+    expect(readOverflowPath(`${files.filenamePrefix}_00012.ts`)).toEqual({ roomId: ROOM, folder: `overflow/${ROOM}/mb1x2y3z/` });
+    expect(readOverflowPath(overflowFolder(ROOM))).toEqual({ roomId: ROOM, folder: null });
+    expect(readOverflowPath(`${ROOM}/index.m3u8`)).toBeNull();
+    expect(readOverflowPath("overflow/not-a-room/x/live.m3u8")).toBeNull();
+  });
+
+  it("refuse anything that is not a room id or a plain stamp", () => {
+    expect(() => overflowFolder("../other")).toThrow();
+    expect(() => overflowFolder("")).toThrow();
+    expect(() => overflowFiles(ROOM, "../x")).toThrow();
+    expect(() => overflowFiles(ROOM, "")).toThrow();
   });
 });
