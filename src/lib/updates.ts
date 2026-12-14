@@ -47,18 +47,19 @@ export const UPDATES: Update[] = [
     text: "Any clip of a posted recording can be made into a tall video for TikTok, Reels and Shorts: the amphitheater and the people who watched on top, the speakers below as they look in a call (profile picture in a circle, a gold line round whoever is talking), and captions with the word being said lit up. One button on the clip's page makes it; after that the button is its download.",
   },
   {
-    id: "line-or-panel",
-    state: "next",
-    title: "A line to the mic, or a panel",
-    text: "Hosts choose how people come up to speak in their room: a line that reaches the mic one at a time, or a panel the host brings people onto. The room shows only the controls for the one in use.",
-  },
-  {
     id: "brighter-amphitheater",
     state: "shipped",
     date: "2026-12-14",
     title: "A brighter, livelier amphitheater",
     text: "Lanterns along the top wall light the upper rows, one worn path leads from the tunnel to the mic, and the ring at the mic glows while someone is talking. The audience view now faces the crowd, with the whole amphitheater in the picture.",
     milestone: true,
+  },
+  {
+    id: "line-or-panel",
+    state: "shipped",
+    date: "2026-12-14",
+    title: "A line to the mic, or a panel",
+    text: "Hosts choose how people come up to speak in their room: a line that reaches the mic one at a time, or a panel the host brings people onto. A room starts with the line; the switch is in the host controls, under Room. The room shows only the controls for the one in use.",
   },
   {
     id: "room-comes-alive",
