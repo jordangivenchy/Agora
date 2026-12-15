@@ -50,6 +50,13 @@ type CastableVideo = HTMLVideoElement & {
   remote?: { watchAvailability: (cb: (available: boolean) => void) => Promise<number>; cancelWatchAvailability: (id?: number) => Promise<void>; prompt: () => Promise<void> };
 };
 
+/** The page's own Clip button: pressing it opens the editor over the video
+    at the moment showing, and closes it again. */
+export interface ClipButton { press: () => void }
+/** What that button should look like: the video isn't there yet, a clip
+    can be made, or the editor is open. */
+export type ClipState = "wait" | "ready" | "open";
+
 export interface ReplayPlayerProps {
   src: string | null;
   poster?: string;
@@ -81,6 +88,11 @@ export interface ReplayPlayerProps {
   /** Enable the ✂ control: viewers mark [start, end] at the current
       position and the range is saved to the clips table for this room. */
   clipRoomId?: string | null;
+  /** The page draws the Clip button itself (the recording's page has it
+      under the video, beside Share: Jordan, 2026-12-15), so the controls
+      leave it out. It presses this, and looks as onClipState says. */
+  clipButton?: React.Ref<ClipButton>;
+  onClipState?: (state: ClipState) => void;
   /** Theater view, as on YouTube: the page lays the player across its
       whole width. Passing onTheaterChange adds the button (and the t
       key); the page owns the state and the layout. */
@@ -100,7 +112,7 @@ export interface ReplayPlayerProps {
 }
 
 const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
-  function ReplayPlayer({ src, poster, onTimeUpdate, onSeeking, errorFallback, onError, range, startAt, startPending = false, autoPlay = false, clipRoomId, theater = false, onTheaterChange, audience = true, onAudienceChange, marks, overlay, style }, fwdRef) {
+  function ReplayPlayer({ src, poster, onTimeUpdate, onSeeking, errorFallback, onError, range, startAt, startPending = false, autoPlay = false, clipRoomId, clipButton, onClipState, theater = false, onTheaterChange, audience = true, onAudienceChange, marks, overlay, style }, fwdRef) {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const wrapRef = useRef<HTMLDivElement | null>(null);
     const barRef = useRef<HTMLDivElement | null>(null);
@@ -225,6 +237,20 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
       v.pause();
       setEditorAt(v.currentTime);
     }, [clipRoomId]);
+    const clipState: ClipState = editorAt !== null ? "open" : dur > 0 ? "ready" : "wait";
+    useImperativeHandle(clipButton, () => ({
+      press: () => {
+        if (clipState === "open") { setEditorAt(null); return; }
+        if (clipState === "wait") return;
+        openClipEditor();
+        /* The button is under the video, so part of the video may be off
+           the screen; and Escape closes the editor from inside it. */
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        wrapRef.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+        wrapRef.current?.focus({ preventScroll: true });
+      },
+    }), [clipState, openClipEditor]);
+    useEffect(() => { onClipState?.(clipState); }, [clipState, onClipState]);
 
     /* Controls linger 2.6s after the last activity while playing. */
     const poke = useCallback(() => {
@@ -403,6 +429,7 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
           position: "relative", width: "100%", borderRadius: fs ? 0 : 12,
           overflow: "hidden", background: "black", outline: "none",
           cursor: chrome ? "default" : "none",
+          scrollMarginTop: "calc(var(--nav-height, 60px) + 8px)",
           ...style,
         }}
       >
@@ -603,7 +630,7 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
                 </span>
               )}
             </span>
-            {clipRoomId && (
+            {clipRoomId && !clipButton && (
               <button onClick={openClipEditor} aria-label="Clip this moment" title="Clip this moment" className="rp-btn">
                 <Icon name="scissors" />
               </button>

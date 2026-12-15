@@ -21,7 +21,7 @@ import { displayName } from "@/lib/names";
 import { TOPICS } from "@/types/database";
 import { Icon } from "@/components/icons";
 import UserAvatar from "@/components/UserAvatar";
-import ReplayPlayer from "./ReplayPlayer";
+import ReplayPlayer, { type ClipButton, type ClipState } from "./ReplayPlayer";
 import ReplayDescription from "./ReplayDescription";
 import RecordingPostScreen from "./RecordingPostScreen";
 import { keptLength, readTrim, trimRange } from "@/lib/recordingTrim";
@@ -474,6 +474,8 @@ export default function DebateReplay({
   const [playerError, setPlayerError] = useState<string | null>(null);
   /* "Try again" on a recording that couldn't be loaded: a fresh player. */
   const [playerTry, setPlayerTry] = useState(0);
+  const clipButton = useRef<ClipButton | null>(null);
+  const [clipState, setClipState] = useState<ClipState>("wait");
 
   const load = useCallback(async () => {
     try {
@@ -1084,6 +1086,8 @@ export default function DebateReplay({
                     ref={videoRef}
                     src={recordingUrl}
                     clipRoomId={room.id}
+                    clipButton={clipButton}
+                    onClipState={setClipState}
                     poster={room.thumbnail_url ?? room.host?.avatar_url ?? undefined}
                     onTimeUpdate={setCurrentTime}
                     onSeeking={() => setUserScrolled(false)}
@@ -1243,6 +1247,19 @@ export default function DebateReplay({
                     title={room.motion?.trim() || "Discussion"}
                     onClose={() => setSharing(false)}
                   />
+                )}
+                {/* Beside Share, where it can be seen, not among the
+                    player's controls (Jordan, 2026-12-15). */}
+                {recorded && (
+                  <button
+                    className={`dr-btn${clipState === "open" ? " is-on" : ""}`}
+                    onClick={() => clipButton.current?.press()}
+                    disabled={clipState === "wait" || !!playerError}
+                    aria-pressed={clipState === "open"}
+                    title={clipState === "open" ? "Close the clip editor" : "Clip this moment"}
+                  >
+                    <Icon name="scissors" size={13} /> Clip
+                  </button>
                 )}
                 {/* The host changes what's posted: title, description, trim. */}
                 {recorded && !unposted && isHost && (
