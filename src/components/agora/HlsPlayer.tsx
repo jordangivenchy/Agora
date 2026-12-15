@@ -7,6 +7,13 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "@/components/icons";
+import { seekSpot } from "@/lib/seekSpot";
+
+/** A recording that breaks is opened again this many times a minute
+    before the page says it can't be loaded, waiting a little longer each
+    time (in ms). */
+const REOPEN_WAITS = [0, 1000, 3000];
+const REOPEN_WITHIN_MS = 60_000;
 
 /* Whether the broadcast's sound is on, for the whole page: one tap on
    any surface (or the minimized call card's sound button) turns it on
@@ -30,7 +37,14 @@ export function useBroadcastSound(): boolean {
 /* Attach an HLS source to a <video>: native on Safari, hls.js elsewhere.
    `live` tunes hls.js for edge-chasing; VOD playlists (the replay) load
    with defaults so seeking across the whole recording works. Shared by
-   the live overflow overlay and the ended-room replay player. */
+   the live overflow overlay and the ended-room replay player.
+
+   A browser's own reader gives up for good at the first thing it trips
+   over: one two-second piece that didn't arrive is enough (Chrome 158,
+   2026-12-14: "This recording couldn't be loaded", on a file that was
+   fine), and so is the end of the file (lib/seekSpot). It opens again in
+   about a second. So a recording is opened again where it was, playing
+   if it was playing. */
 export function useHlsSource(
   videoRef: React.RefObject<HTMLVideoElement | null>,
   src: string | null,
@@ -45,11 +59,49 @@ export function useHlsSource(
     let cancelled = false;
     setError(null);
 
-    const onNativeError = () => setError("This recording couldn't be loaded.");
+    let reopened: number[] = [];
+    let reopening = 0;
+    let backTo: (() => void) | null = null;
+    /* Where it was: kept through a second failure on the way back. */
+    let was: { at: number; rate: number; playing: boolean } | null = null;
+    /* Breaking pauses it too, so whether it was playing is kept here. */
+    let playing = !video.paused;
+    const onPlay = () => { playing = true; };
+    const onPause = () => { if (!video.error) playing = false; };
+    const forget = () => {
+      if (backTo) video.removeEventListener("loadedmetadata", backTo);
+      backTo = null;
+    };
+    const onNativeError = () => {
+      const now = Date.now();
+      reopened = reopened.filter((at) => now - at < REOPEN_WITHIN_MS);
+      if (live || reopened.length >= REOPEN_WAITS.length) {
+        setError("This recording couldn't be loaded.");
+        return;
+      }
+      const wait = REOPEN_WAITS[reopened.length];
+      reopened.push(now);
+      window.clearTimeout(reopening);
+      reopening = window.setTimeout(() => {
+        if (video.readyState > 0 || !was) was = { at: video.currentTime, rate: video.playbackRate, playing };
+        const { at, rate, playing: resume } = was;
+        forget();
+        backTo = () => {
+          forget();
+          video.playbackRate = rate;
+          if (at > 0) video.currentTime = seekSpot(at, video.duration);
+          if (resume) video.play().catch(() => {});
+        };
+        video.addEventListener("loadedmetadata", backTo);
+        video.src = src;
+      }, wait);
+    };
 
     if (video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = src;
       video.addEventListener("error", onNativeError);
+      video.addEventListener("play", onPlay);
+      video.addEventListener("pause", onPause);
       if (autoplay) video.play().catch(() => {});
     } else {
       import("hls.js").then(({ default: Hls }) => {
@@ -66,7 +118,11 @@ export function useHlsSource(
     }
     return () => {
       cancelled = true;
+      window.clearTimeout(reopening);
+      forget();
       video.removeEventListener("error", onNativeError);
+      video.removeEventListener("play", onPlay);
+      video.removeEventListener("pause", onPause);
       if (hls) hls.destroy();
     };
   }, [videoRef, src, live, autoplay]);

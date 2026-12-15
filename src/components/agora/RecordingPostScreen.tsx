@@ -35,6 +35,7 @@ import { createClient } from "@/lib/supabase-browser";
 import { BODY_MIN, NAME_MIN, cleanTextError } from "@/lib/cleanText";
 import { RETENTION_DAYS } from "@/lib/recordingExpiry";
 import { MIN_KEEP, clampHandles, keptLength, playlistState, readTrim, toTrim } from "@/lib/recordingTrim";
+import { seekSpot } from "@/lib/seekSpot";
 import type { RoomFraming } from "@/types/database";
 import { FRAME_MAX_LINES, frameLength, frameLines } from "./frameModel";
 import "./recording-post.css";
@@ -321,7 +322,7 @@ export default function RecordingPostScreen({
   const seek = useCallback((t: number) => {
     const v = videoRef.current;
     if (!v) return;
-    v.currentTime = t;
+    v.currentTime = seekSpot(t, v.duration);
     setNow(t);
   }, []);
 

@@ -39,6 +39,7 @@ import RichEditor from "@/components/community/RichEditor";
 import RichText from "@/components/community/RichText";
 import { FACT_CHECK_SELECT, VERDICT_COLOR, VERDICT_LABEL, currentCheck, readFactChecks, type FactCheck } from "@/lib/factCheck/verdicts";
 import { firstSpeechAt } from "@/lib/recordingStart";
+import { seekSpot } from "@/lib/seekSpot";
 import { timelineText } from "@/lib/recordingTimeline";
 import { EXPIRY_NOTE, deletedNote, expiryLabel } from "@/lib/recordingExpiry";
 import { FACT_CHECK_NOTE, FactCheckItem, FactCheckOverlay, InlineCheck, MarkedLine } from "./FactChecks";
@@ -471,6 +472,8 @@ export default function DebateReplay({
   /* Load errors surface from the shared ReplayPlayer (which owns the
      HLS attach); seeking from the transcript is gated on them. */
   const [playerError, setPlayerError] = useState<string | null>(null);
+  /* "Try again" on a recording that couldn't be loaded: a fresh player. */
+  const [playerTry, setPlayerTry] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -851,7 +854,7 @@ export default function DebateReplay({
   const seekTo = (sec: number) => {
     const v = videoRef.current;
     if (!v) return;
-    v.currentTime = Math.max(trim?.start ?? 0, videoOffset(sec) - 1);
+    v.currentTime = seekSpot(Math.max(trim?.start ?? 0, videoOffset(sec) - 1), v.duration);
     v.play().catch(() => {});
     setUserScrolled(false);
   };
@@ -1077,6 +1080,7 @@ export default function DebateReplay({
               {recorded ? (
                 <>
                   <ReplayPlayer
+                    key={playerTry}
                     ref={videoRef}
                     src={recordingUrl}
                     clipRoomId={room.id}
@@ -1112,7 +1116,10 @@ export default function DebateReplay({
                     }
                     errorFallback={
                       <div className="dr-player-error">
-                        This recording couldn&apos;t be loaded. It may still be finalizing — try again in a minute.
+                        <p>This recording couldn&apos;t be loaded. If the discussion has only just ended, it may need another minute.</p>
+                        <button type="button" className="dr-btn" onClick={() => setPlayerTry((n) => n + 1)}>
+                          Try again
+                        </button>
                       </div>
                     }
                     style={{ height: "100%", borderRadius: 0 }}

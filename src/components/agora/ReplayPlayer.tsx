@@ -26,6 +26,7 @@ import {
 } from "react";
 import { useHlsSource } from "./HlsPlayer";
 import { Icon } from "@/components/icons";
+import { seekSpot } from "@/lib/seekSpot";
 import ClipEditor from "./ClipEditor";
 import "./replay-player.css";
 
@@ -252,7 +253,7 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
       if (!v) return;
       const lo = rStart;
       const hi = rEnd ?? (v.duration || 0);
-      v.currentTime = Math.max(lo, Math.min(hi, v.currentTime + delta));
+      v.currentTime = seekSpot(Math.max(lo, Math.min(hi, v.currentTime + delta)), v.duration);
       poke();
     }, [poke, rStart, rEnd]);
 
@@ -335,7 +336,7 @@ const ReplayPlayer = forwardRef<HTMLVideoElement | null, ReplayPlayerProps>(
       const r = bar.getBoundingClientRect();
       const pct = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
       const span = rEnd !== null ? rEnd - rStart : v.duration - rStart;
-      v.currentTime = rStart + pct * span;
+      v.currentTime = seekSpot(rStart + pct * span, v.duration);
       setTime(v.currentTime);
     }, [rStart, rEnd]);
     const onBarPointerDown = useCallback((e: React.PointerEvent) => {
