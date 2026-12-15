@@ -19,7 +19,8 @@ import { createLongPress } from "@/lib/longPress";
 import type { ReactNode } from "react";
 import { Icon } from "@/components/icons";
 import RichText from "./RichText";
-import { clipIdInBody, stripClipLink } from "./ClipEmbed";
+import { clipIdInBody, stripClipLink } from "@/lib/clipVertical/link";
+import { FeedClip } from "./ClipEmbed";
 import { openImage } from "@/lib/lightbox";
 import PostTopicQueue from "./PostTopicQueue";
 import VerifiedMark from "@/components/VerifiedMark";
@@ -484,7 +485,9 @@ export default function PostCard<P extends PostRow>({
             <RichText text={stripClipLink(p.body)} />
           </div>
         )}
-        <ClipChip clipId={clipIdInBody(p.body)} small={compact} />
+        {compact
+          ? <ClipChip clipId={clipIdInBody(p.body)} small />
+          : <FeedClip post={p} otherwise={<ClipChip clipId={clipIdInBody(p.body)} />} />}
         {p.image_url && (feed ? (
           /* In the feed's narrow column (Jordan, 2026-12-08: narrow, and
              "let them take more vertical space"), a picture is the text's

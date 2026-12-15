@@ -51,6 +51,7 @@ export default function PostComposer({
   onSubmit,
   onClose,
   clip,
+  clipShape = null,
   canAttachTopic,
   topic,
   onTopic,
@@ -71,6 +72,9 @@ export default function PostComposer({
   /** A clip riding along with the post (the clip page's "Post to
       community"): shown as a fixed attachment under the text. */
   clip?: { title: string; duration: string | null } | null;
+  /** Whether that clip goes in wide or as its upright video, where it can
+      have one; `made`: the upright video exists, so it can be chosen. */
+  clipShape?: { tall: boolean; made: boolean; onChange: (tall: boolean) => void } | null;
   /** Shown when composing from All: which community this goes to. */
   pickCommunity: { communities: PickerCommunities; value: string; onChange: (id: string) => void } | null;
   title: string;
@@ -357,6 +361,38 @@ export default function PostComposer({
                 <span style={{ fontSize: 11, color: "rgba(238,238,245,0.5)" }}>Clip{clip.duration ? ` · ${clip.duration}` : ""} · attached to this post</span>
               </span>
             </span>
+            {clipShape && (
+              <span role="radiogroup" aria-label="How the clip shows in the post" style={{ display: "inline-flex", gap: 6 }}>
+                {([false, true] as const).map((tall) => {
+                  const on = clipShape.tall === tall;
+                  const off = tall && !clipShape.made;
+                  return (
+                    <button
+                      key={String(tall)}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      disabled={off}
+                      onClick={() => clipShape.onChange(tall)}
+                      title={off ? "Make the vertical video on the clip's page first" : undefined}
+                      style={{
+                        display: "inline-flex", alignItems: "center", gap: 7, height: 34, padding: "0 13px", borderRadius: 999,
+                        background: "#000", border: on ? "1px solid #ffb700" : "var(--edge-strong)", color: on ? "#ffb700" : "#e5e5ec",
+                        fontFamily: "inherit", fontSize: 12.5, fontWeight: 600, cursor: off ? "default" : "pointer", opacity: off ? 0.5 : 1,
+                      }}
+                    >
+                      <span aria-hidden style={{ width: tall ? 8 : 14, height: tall ? 14 : 8, borderRadius: 2, border: "1.5px solid currentColor" }} />
+                      {tall ? "Vertical" : "Wide"}
+                    </button>
+                  );
+                })}
+              </span>
+            )}
+            {clipShape && !clipShape.made && (
+              <span style={{ flexBasis: "100%", fontSize: 11.5, color: "rgba(238,238,245,0.5)" }}>
+                To post it tall, press “Vertical video” on the clip&apos;s page first.
+              </span>
+            )}
           </div>
         )}
 

@@ -18,7 +18,7 @@ import UserAvatar from "@/components/UserAvatar";
 import { createClient } from "@/lib/supabase-browser";
 import useEscapeClose from "@/lib/useEscapeClose";
 import RichText from "./RichText";
-import { stripClipLink } from "./ClipEmbed";
+import { stripClipLink } from "@/lib/clipVertical/link";
 import { CommunityTile, type PostRow } from "./PostCard";
 import { POST_BODY_MAX } from "./PostComposer";
 import "./post-actions.css";

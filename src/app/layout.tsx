@@ -9,6 +9,7 @@ import PresenceBoot from "@/components/PresenceBoot";
 import TermsBoot from "@/components/TermsBoot";
 import MessagesDock from "@/components/messages/MessagesDock";
 import ImageLightbox from "@/components/ImageLightbox";
+import ClipReelHost from "@/components/clips/ClipReelHost";
 import CreateMenu from "@/components/CreateMenu";
 import GlobalPostComposer from "@/components/community/GlobalPostComposer";
 
@@ -78,6 +79,7 @@ export default function RootLayout({
           {call}
           <MessagesDock />
           <ImageLightbox />
+          <ClipReelHost />
           <CreateMenu />
           <GlobalPostComposer />
         </UserMenuProvider>

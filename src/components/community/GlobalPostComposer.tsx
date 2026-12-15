@@ -21,6 +21,7 @@ import { EMPTY_TOPIC, attachPostTopic, type TopicDraft } from "@/lib/postTopics"
 import { sessionUser } from "@/lib/session";
 import { BODY_MIN, NAME_MIN, cleanTextError } from "@/lib/cleanText";
 import { navigateTo } from "@/lib/progress";
+import { clipLink } from "@/lib/clipVertical/link";
 
 export type ComposeClip = { id: string; title: string; duration: string | null };
 export type ComposeRequest = { to?: "profile" | string; clip?: ComposeClip };
@@ -50,6 +51,26 @@ export default function GlobalPostComposer() {
   const [topic, setTopic] = useState<TopicDraft>(EMPTY_TOPIC);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /* The clip's upright video, when one has been made (the clip page's
+     "Vertical video"): the post can show that instead of the wide one,
+     and does unless told otherwise. Null: not known yet, or none can be
+     made here, and nothing is offered. */
+  const [tallMade, setTallMade] = useState<boolean | null>(null);
+  const [tall, setTall] = useState(false);
+  const clipId = req?.clip?.id ?? null;
+  useEffect(() => {
+    if (!clipId) return;
+    let alive = true;
+    fetch(`/api/clips/${clipId}/vertical`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b: { state?: string } | null) => {
+        if (!alive || !b?.state || b.state === "unavailable") return;
+        setTallMade(b.state === "ready");
+        setTall(b.state === "ready");
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [clipId]);
 
   const pickImage = useCallback((file: File | null) => {
     setImage(file);
@@ -63,6 +84,7 @@ export default function GlobalPostComposer() {
   const close = useCallback(() => {
     setReq(null);
     setTitle(""); setBody(""); setTagId(""); setGifUrl(null); setTopic(EMPTY_TOPIC); setError(null);
+    setTallMade(null); setTall(false);
     pickImage(null);
   }, [pickImage]);
 
@@ -140,7 +162,7 @@ export default function GlobalPostComposer() {
       }
     }
     /* A clip rides as its link at the end of the body (ClipEmbed keys off it). */
-    const text = [body.trim(), req.clip ? `${window.location.origin}/clips/${req.clip.id}` : ""].filter(Boolean).join("\n\n");
+    const text = [body.trim(), req.clip ? clipLink(window.location.origin, req.clip.id, tall) : ""].filter(Boolean).join("\n\n");
     const { data, error: err } = await supabase
       .from("community_posts")
       .insert({ community_id: composeCommunity, author_id: userId, title: t, body: text || null, tag_id: tagId || null, image_url: imageUrl ?? gifUrl })
@@ -169,12 +191,13 @@ export default function GlobalPostComposer() {
     close();
     window.dispatchEvent(new CustomEvent("agora:post-created", { detail: { id, communityId: composeCommunity, topicNote } }));
     if (!onProfile) navigateTo(router, pathFor.post(id));
-  }, [req, userId, busy, title, composeCommunity, body, image, gifUrl, tagId, topic, supabase, close, router]);
+  }, [req, userId, busy, title, composeCommunity, body, image, gifUrl, tagId, topic, tall, supabase, close, router]);
 
   if (!req) return null;
   return (
     <PostComposer
       clip={req.clip ?? null}
+      clipShape={tallMade === null ? null : { tall, made: tallMade, onChange: setTall }}
       pickCommunity={{ communities, value: composeCommunity, onChange: (id) => { setComposeCommunity(id); setTagId(""); } }}
       title={title}
       onTitle={setTitle}

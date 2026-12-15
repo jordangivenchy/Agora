@@ -26,6 +26,7 @@ import VerifiedMark from "@/components/VerifiedMark";
 import { fmtAgo, fmtViews, replayLength } from "@/lib/duration";
 import { useRoomTimes } from "@/lib/useRoomTimes";
 import { openPostComposer } from "@/components/community/GlobalPostComposer";
+import useReelVotes from "@/lib/useReelVotes";
 import { Icon, type IconName } from "@/components/icons";
 import FollowListModal from "@/components/FollowListModal";
 import Wordmark from "@/components/Wordmark";
@@ -546,6 +547,7 @@ export default function ProfileView({
     const { error: err } = await supabase.rpc("vote_post", { p_post: post.id, p_value: value });
     if (err) patch((x) => ({ ...x, score: post.score, my_vote: post.my_vote }));
   }, [supabase, viewerId]);
+  useReelVotes(useCallback((v) => setPosts((list) => list?.map((x) => (x.id === v.id ? { ...x, score: v.score, my_vote: v.my_vote } : x)) ?? list), []));
   const reposts = useMemo(() => posts?.filter((p) => p.is_repost) ?? null, [posts]);
 
   /* Repost rows only carry the original author's username; resolve

@@ -34,6 +34,7 @@ import { sessionUser } from "@/lib/session";
 import { useRouter } from "next/navigation";
 import { navigateTo } from "@/lib/progress";
 import { layoutFeed } from "@/lib/feedLayout";
+import useReelVotes from "@/lib/useReelVotes";
 import { useMediaQuery } from "@/lib/media";
 import useScrollMemory from "@/lib/useScrollMemory";
 import VideoCard from "@/components/VideoCard";
@@ -303,6 +304,10 @@ export default function FeedPage({ open = true, onClose, initialFilter }: Props)
     const { error: err } = await supabase.rpc("vote_post", { p_post: post.id, p_value: value });
     if (err) patch((p) => ({ ...p, score: post.score, my_vote: post.my_vote }));
   }, [supabase, userId]);
+
+  /* A vote cast in the full-screen clips (components/clips/ClipReel). */
+  useReelVotes(useCallback((v) => setItems((list) => list?.map((i) =>
+    (i.kind === "post" || i.kind === "repost") && i.payload.id === v.id ? { ...i, payload: { ...i.payload, score: v.score, my_vote: v.my_vote } } : i) ?? list), []));
 
   const toggleReminder = useCallback(async (roomId: string) => {
     if (!userId) { window.location.href = "/login"; return; }

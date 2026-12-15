@@ -40,7 +40,9 @@ import PostCard, { InlineVotes, PinnedBadge, RoleBadge, TagChip, VoteBox, pictur
 import PostListSkeleton from "./community/PostListSkeleton";
 import InviteFriends from "./community/InviteFriends";
 import ReplayEmbed from "./community/ReplayEmbed";
-import ClipEmbed, { stripClipLink } from "./community/ClipEmbed";
+import ClipEmbed from "./community/ClipEmbed";
+import { stripClipLink } from "@/lib/clipVertical/link";
+import useReelVotes from "@/lib/useReelVotes";
 import { openImage } from "@/lib/lightbox";
 import PostTopicQueue from "./community/PostTopicQueue";
 import { EMPTY_TOPIC, attachPostTopic, type TopicDraft } from "@/lib/postTopics";
@@ -1125,6 +1127,12 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     }
   }, [supabase, requireAuth]);
 
+  useReelVotes(useCallback((v) => {
+    const apply = (p: Post): Post => (p.id === v.id ? { ...p, score: v.score, my_vote: v.my_vote } : p);
+    setPosts((ps) => ps.map(apply));
+    setOpenPost((p) => (p ? apply(p) : p));
+  }, []));
+
   const voteComment = useCallback(async (comment: Comment, value: number) => {
     if (!requireAuth()) return;
     const prev = { score: comment.score, my_vote: comment.my_vote };
@@ -2159,7 +2167,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         <p className="tw-post-text"><RichText text={p.title} inline /></p>
         {body && <div className="tw-post-body"><RichText text={body} /></div>}
         <ReplayEmbed postId={p.id} />
-        <ClipEmbed body={p.body} />
+        <ClipEmbed post={p} />
         <PostTopicQueue postId={p.id} />
         {p.image_url && (
           <button type="button" className="tw-post-media" onClick={(e) => { e.stopPropagation(); if (p.image_url) openImage(largeGif(p.image_url)); }} aria-label="Open image">
@@ -2952,7 +2960,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                         component no-ops for every ordinary post. */}
                     <ReplayEmbed postId={openPost.id} />
                     {/* Posts sharing a clip link embed the clip the same way. */}
-                    <ClipEmbed body={openPost.body} />
+                    <ClipEmbed post={openPost} />
                     {/* A conversation attached by a verified author: queue in here. */}
                     <PostTopicQueue postId={openPost.id} />
                     {openPost.image_url && (

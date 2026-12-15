@@ -23,7 +23,7 @@ import { parseRoomParam, replayPath } from "@/lib/urls";
 import { progressOnClick } from "@/lib/progress";
 import { displayName } from "@/lib/names";
 import type { SharedThing } from "@/lib/postShare";
-import { stripClipLink } from "@/components/community/ClipEmbed";
+import { stripClipLink } from "@/lib/clipVertical/link";
 import { formatClipDuration } from "@/components/clips/ClipTile";
 import type { PostRow } from "@/components/community/PostCard";
 import "@/components/community/post-list.css";
