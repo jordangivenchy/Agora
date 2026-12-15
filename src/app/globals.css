@@ -3511,7 +3511,9 @@ html.reduce-motion .nav-sparkle {
 .clip-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .clip-channel { display: flex; align-items: center; gap: 14px; margin-top: 20px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.08); }
 @media (max-width: 639px) {
-  .clip-page-col { padding: var(--page-top, 20px) 12px calc(76px + env(safe-area-inset-bottom)); }
+  /* No rail here (a tab bar takes its place), so nothing to stand beside:
+     with the rail's space kept, the page was a column 90px wide. */
+  .clip-page-col { margin: 0; padding: var(--page-top, 20px) 12px calc(76px + env(safe-area-inset-bottom)); }
   .clip-stage { width: 100%; min-width: 0; }
   .clip-channel { gap: 10px; margin-top: 16px; padding-top: 14px; }
   .clip-channel > button { padding: 0 14px !important; height: 32px !important; font-size: 12.5px !important; }
