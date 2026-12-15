@@ -126,6 +126,63 @@ export default function PostComposer({
   const heading = clip ? "Post clip" : editing ? "Edit post" : "New post";
   const attachment = imagePreview ?? gifUrl;
 
+  /* A picture comes by the Photo button, by paste, or dropped anywhere on
+     the window. */
+  const [dropping, setDropping] = useState(false);
+  const addPhoto = (file: File | null) => { onPickImage(file); onGif(null); };
+  const photoIn = (data: DataTransfer | null) => Array.from(data?.files ?? []).find((f) => f.type.startsWith("image/")) ?? null;
+  const onPaste = (e: React.ClipboardEvent) => {
+    const file = attachments ? photoIn(e.clipboardData) : null;
+    /* Text copied with its own picture (from a document, a web page) is
+       still text. */
+    if (!file || e.clipboardData.getData("text/plain")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    addPhoto(file);
+  };
+  const onDrag = (e: React.DragEvent) => {
+    if (!attachments || !Array.from(e.dataTransfer.types).includes("Files")) return;
+    e.preventDefault();
+    setDropping(true);
+  };
+  const onDrop = (e: React.DragEvent) => {
+    setDropping(false);
+    if (!attachments || !Array.from(e.dataTransfer.types).includes("Files")) return;
+    /* Any file: let go of, it would open in place of the page. */
+    e.preventDefault();
+    e.stopPropagation();
+    const file = photoIn(e.dataTransfer);
+    if (file) addPhoto(file);
+  };
+
+  const mediaBtn: CSSProperties = {
+    display: "inline-flex", alignItems: "center", gap: 7, height: 36, padding: "0 14px", borderRadius: 999,
+    background: "#000", border: "var(--edge-strong)", color: "#f5f5f0", fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer",
+  };
+  const media = attachments ? (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+      <button type="button" onClick={() => fileRef.current?.click()} style={mediaBtn}>
+        <Icon name="image" size={16} /> {imagePreview ? "Change photo" : "Photo"}
+      </button>
+      {giphyEnabled && (
+        <span className="relative inline-block cm-popover-host">
+          <button type="button" onClick={() => setPicker(picker === "gif" ? null : "gif")} aria-expanded={picker === "gif"} style={mediaBtn}>GIF</button>
+          {picker === "gif" && (
+            <GifPicker
+              placement="above"
+              onPick={(u) => {
+                onGif(u);
+                onPickImage(null);
+                setPicker(null);
+              }}
+              onClose={() => setPicker(null)}
+            />
+          )}
+        </span>
+      )}
+    </span>
+  ) : null;
+
   const submitBtn = (compact: boolean) => (
     <button
       type="button"
@@ -164,8 +221,12 @@ export default function PostComposer({
         role="dialog"
         aria-label={heading}
         className="w-full composer-sheet"
-        style={cardStyle}
+        style={dropping ? { ...cardStyle, border: "1px solid #ffb700" } : cardStyle}
         onClick={(e) => e.stopPropagation()}
+        onPasteCapture={onPaste}
+        onDragOver={onDrag}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false); }}
+        onDropCapture={onDrop}
       >
         {/* Header */}
         {phone ? (
@@ -247,8 +308,6 @@ export default function PostComposer({
             onChange={onBody}
             placeholder={clip ? "Say something about the clip (optional — @ to mention someone)" : "Text (optional — @ to mention someone)"}
             mentions={mentions}
-            onImage={attachments ? () => fileRef.current?.click() : undefined}
-            onGif={attachments && giphyEnabled ? () => setPicker(picker === "gif" ? null : "gif") : undefined}
             onEmoji={() => setPicker(picker === "emoji" ? null : "emoji")}
             trailing={
               <span className="relative inline-block cm-popover-host shrink-0" style={{ alignSelf: "stretch" }}>
@@ -256,17 +315,6 @@ export default function PostComposer({
                   <EmojiPicker
                     align="right"
                     onPick={(e) => editorRef.current?.insertText(e)}
-                    onClose={() => setPicker(null)}
-                  />
-                )}
-                {picker === "gif" && (
-                  <GifPicker
-                    align="right"
-                    onPick={(u) => {
-                      onGif(u);
-                      onPickImage(null);
-                      setPicker(null);
-                    }}
                     onClose={() => setPicker(null)}
                   />
                 )}
@@ -279,8 +327,8 @@ export default function PostComposer({
             accept="image/*"
             className="hidden"
             onChange={(e) => {
-              onPickImage(e.target.files?.[0] ?? null);
-              onGif(null);
+              /* Closed without a choice: what was there stays. */
+              if (e.target.files?.[0]) addPhoto(e.target.files[0]);
               e.target.value = "";
             }}
           />
@@ -351,7 +399,7 @@ export default function PostComposer({
         )}
 
         {clip && (
-          <div style={{ display: "flex", alignItems: "center", padding: "8px 0 2px", flexShrink: 0, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px 10px", padding: "8px 0 2px", flexShrink: 0, minWidth: 0 }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 9, padding: "6px 12px 6px 7px", borderRadius: 10, background: "#000", border: "var(--edge-strong)", maxWidth: "100%", minWidth: 0 }}>
               <span style={{ width: 28, height: 28, borderRadius: 8, background: "#ffb700", color: "#1a0e00", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 <Icon name="play" size={11} strokeWidth={0} style={{ fill: "currentColor", marginLeft: 1 }} />
@@ -397,16 +445,16 @@ export default function PostComposer({
         )}
 
         {attachment && (
-          <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0 2px", flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 0 2px", flexShrink: 0 }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={attachment} alt="" style={{ height: 64, maxWidth: 160, borderRadius: 8, objectFit: "cover", display: "block" }} />
+            <img src={attachment} alt="The picture in this post" style={{ height: phone ? 110 : 150, maxWidth: "80%", borderRadius: 12, objectFit: "cover", display: "block", border: "var(--edge)" }} />
             <button
               type="button"
               onClick={() => {
                 onPickImage(null);
                 onGif(null);
               }}
-              aria-label="Remove attachment"
+              aria-label="Remove the picture"
               style={{ ...modalClose, width: 26, height: 26, borderRadius: 999 }}
             >
               <Icon name="x" size={12} />
@@ -419,6 +467,7 @@ export default function PostComposer({
         {/* Desktop footer. Phones post from the header. */}
         {!phone && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, flexShrink: 0 }}>
+            {media}
             {nearMax && (
               <span style={{ fontSize: 11, color: body.length > maxLength ? "#e26b6b" : "rgba(238,238,245,0.5)" }}>
                 {body.length.toLocaleString()} / {maxLength.toLocaleString()}
@@ -436,7 +485,7 @@ export default function PostComposer({
             {body.length.toLocaleString()} / {maxLength.toLocaleString()}
           </span>
         )}
-        {phone && <div style={{ height: 8, flexShrink: 0 }} />}
+        {phone && <div style={{ padding: media ? "8px 0 calc(10px + env(safe-area-inset-bottom))" : "8px 0 0", flexShrink: 0 }}>{media}</div>}
       </div>
     </div>,
     document.body

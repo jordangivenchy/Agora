@@ -5,7 +5,17 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export const MAX_POST_IMAGE_BYTES = 8 * 1024 * 1024;
+/* A picture is shrunk here, in the browser, before it goes up, so what
+   it weighed before hardly matters: a phone's photo is often over 10 MB.
+   A GIF goes up as it is, and the bucket takes no file over 5 MB. */
+export const MAX_POST_IMAGE_BYTES = 40 * 1024 * 1024;
+export const MAX_GIF_BYTES = 5 * 1024 * 1024;
+
+/** Why a file can't be the picture of a post, or null when it can. */
+export function postImageProblem(file: { size: number; type: string }): string | null {
+  if (file.type === "image/gif") return file.size > MAX_GIF_BYTES ? "That GIF is too large. Keep it under 5 MB." : null;
+  return file.size > MAX_POST_IMAGE_BYTES ? "That picture is too large. Keep it under 40 MB." : null;
+}
 
 export async function makePostImage(file: File): Promise<Blob> {
   const url = URL.createObjectURL(file);
@@ -42,13 +52,14 @@ export async function uploadPostImage(
   userId: string,
   file: File
 ): Promise<string> {
-  if (file.size > MAX_POST_IMAGE_BYTES) {
-    throw new Error("Image is too large — keep it under 8 MB.");
-  }
+  const problem = postImageProblem(file);
+  if (problem) throw new Error(problem);
   if (file.type === "image/gif") {
     return uploadBlob(supabase, userId, file, "gif", "image/gif");
   }
-  const blob = await makePostImage(file);
+  const blob = await makePostImage(file).catch(() => {
+    throw new Error("This picture couldn't be opened. Try a JPEG or PNG.");
+  });
   return uploadBlob(supabase, userId, blob);
 }
 
@@ -58,9 +69,7 @@ export async function uploadSquareImage(
   userId: string,
   file: File
 ): Promise<string> {
-  if (file.size > MAX_POST_IMAGE_BYTES) {
-    throw new Error("Image is too large — keep it under 8 MB.");
-  }
+  if (file.size > MAX_POST_IMAGE_BYTES) throw new Error("That picture is too large. Keep it under 40 MB.");
   const { makeSquareThumb } = await import("./thumbs");
   const blob = await makeSquareThumb(file);
   return uploadBlob(supabase, userId, blob);

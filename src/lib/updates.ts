@@ -47,6 +47,26 @@ export const UPDATES: Update[] = [
     text: "Any clip of a posted recording can be made into a tall video for TikTok, Reels and Shorts: the amphitheater and the people who watched on top, the speakers below as they look in a call (profile picture in a circle, a gold line round whoever is talking), and captions with the word being said lit up. One button on the clip's page makes it; after that the button is its download.",
   },
   {
+    id: "clips-in-the-feed",
+    state: "next",
+    title: "Clips play as you scroll",
+    text: "A vertical clip in a post plays by itself, without sound, when you reach it. Tap it to fill the screen, and swipe up for the next one. Its comments, its votes and the whole discussion it came from are right under it.",
+  },
+  {
+    id: "photo-button",
+    state: "shipped",
+    date: "2026-12-15",
+    title: "Photos are easier to add to a post",
+    text: "The post window has a Photo button at the bottom, and a GIF button beside it. You can also paste a picture in or drop one on the window. Full-size phone photos are fine: they are made smaller before they go up.",
+  },
+  {
+    id: "clip-beside-share",
+    state: "shipped",
+    date: "2026-12-15",
+    title: "Clip is under the video",
+    text: "On a recording's page, the Clip button now sits beside Share, where it used to be a small pair of scissors in the player.",
+  },
+  {
     id: "brighter-amphitheater",
     state: "shipped",
     date: "2026-12-14",
