@@ -25,12 +25,14 @@ vi.mock("@/components/RouteLoading", () => ({ default: () => createElement("p", 
 import ModPage from "./ModPage";
 
 const base = { created_at: new Date().toISOString(), status: "open" as const, description: null, room_id: null, reporter_id: "r", reporter_username: "red", reported_user_id: "u2", reported_username: "sam" };
+const PICTURE = "https://db.example/storage/v1/object/public/post-images/u3/a.webp";
 const REPORTS: ModReport[] = [
   { ...base, id: "a", reason: "spam", context: "post", message_content: "Buy now\n\nCheap", post_id: "p1", comment_id: null, content_gone: false },
   { ...base, id: "b", reason: "harassment", context: "comment", message_content: "rude", post_id: "p1", comment_id: "c1", content_gone: false },
   { ...base, id: "c", reason: "hate_speech", context: "comment", message_content: "rude", post_id: "p1", comment_id: "c1", content_gone: false, reporter_username: "oth" },
   { ...base, id: "d", reason: "impersonation", context: "profile", message_content: null },
   { ...base, id: "e", reason: "spam", context: "post", message_content: "Old", post_id: "p9", comment_id: null, content_gone: true },
+  { ...base, id: "f", reason: "sexual_content", context: "profile", message_content: null, description: `Picture check: ${PICTURE}`, reporter_id: "u3", reported_user_id: "u3", reporter_username: "kit", reported_username: "kit" },
 ];
 
 let host: HTMLDivElement;
@@ -49,6 +51,7 @@ const press = (el: Element | null) => act(async () => {
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   rpc.mockReset();
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://db.example");
   rpc.mockImplementation(async (name: string) =>
     name === "mod_list_reports" ? { data: REPORTS, error: null } : name === "mod_remove_reported" ? { data: "removed", error: null } : { data: null, error: null });
   vi.stubGlobal("confirm", vi.fn(() => true));
@@ -66,6 +69,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("ModPage: reported posts and comments", () => {
@@ -87,6 +91,14 @@ describe("ModPage: reported posts and comments", () => {
     expect([...person.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Remove"))).toBe(false);
   });
 
+  it("says a picture the check wasn't sure of is that, and links to it unseen", () => {
+    const el = card("a picture");
+    expect(el?.textContent).toContain("added a picture the automatic check wasn't sure about");
+    expect(el?.textContent).not.toContain("reported by");
+    expect(el?.querySelector(`a[href="${PICTURE}"]`)?.textContent).toBe("Open the picture");
+    expect(el?.querySelector("img")).toBeNull();
+  });
+
   it("says when the post is already gone, with nothing to remove", () => {
     const gone = card("Old")!;
     expect(gone.textContent).toContain("The post has been removed.");
@@ -94,10 +106,10 @@ describe("ModPage: reported posts and comments", () => {
   });
 
   it("removes a comment and closes every open report of it", async () => {
-    expect(tab("Open")?.textContent).toBe("Open5");
+    expect(tab("Open")?.textContent).toBe("Open6");
     await press(buttonIn(card("Harassment"), "Remove comment"));
     expect(rpc).toHaveBeenCalledWith("mod_remove_reported", { p_report: "b" });
-    expect(tab("Open")?.textContent).toBe("Open3");
+    expect(tab("Open")?.textContent).toBe("Open4");
     expect(tab("Actioned")?.textContent).toBe("Actioned2");
     await press(tab("Actioned"));
     expect(cards().map((c) => c.textContent?.includes("The comment has been removed."))).toEqual([true, true]);

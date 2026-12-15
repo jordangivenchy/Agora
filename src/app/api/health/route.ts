@@ -6,6 +6,7 @@ import { feedState, newsConfigured, newsProvider, type FeedState } from "@/lib/n
 import { discordConfigured } from "@/lib/discord";
 import { gateConfigured } from "@/lib/discordGate";
 import { readHlsEnv } from "@/lib/recordingEgress";
+import { pictureCheckOn } from "@/lib/pictures/check";
 
 /* Integration health: which optional backends are live. Safe to expose —
    booleans only, never values. Hit this after pasting a key into Vercel
@@ -38,6 +39,8 @@ export async function GET() {
        address included. It used to check four, and read true with either
        of those two missing while nothing could be filmed. */
     hlsStorage: readHlsEnv() !== null,
+    /* Are added pictures checked before they go up (lib/pictures)? */
+    pictureCheck: pictureCheckOn(),
     webPush: push,
     cron: Boolean(process.env.CRON_SECRET),
     discord: discordConfigured(),

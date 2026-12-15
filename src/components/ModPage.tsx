@@ -20,6 +20,7 @@ import type { ModInitial, ModReport } from "@/lib/modData";
 import { sessionUser } from "@/lib/session";
 import { progressOnClick } from "@/lib/progress";
 import { pathFor } from "@/lib/routes";
+import { checkedPicture } from "@/lib/pictures/report";
 
 type Report = ModReport;
 
@@ -244,7 +245,7 @@ export default function ModPage({ initial }: {
                     {REASON_LABEL[r.reason] ?? r.reason}
                   </span>
                   <span className="text-[11px]" style={{ color: "#8b8b94" }}>
-                    {where(r)} · {timeAgo(r.created_at)}
+                    {checkedPicture(r) ? "a picture" : where(r)} · {timeAgo(r.created_at)}
                   </span>
                 </div>
 
@@ -252,11 +253,20 @@ export default function ModPage({ initial }: {
                   <a href={`/users/${r.reported_username}`} style={{ color: "#9cc4f0", textDecoration: "none" }}>
                     @{r.reported_username}
                   </a>
-                  <span style={{ color: "#8b8b94" }}> reported by </span>
-                  @{r.reporter_username}
+                  {checkedPicture(r)
+                    ? <span style={{ color: "#8b8b94" }}> added a picture the automatic check wasn&apos;t sure about</span>
+                    : <><span style={{ color: "#8b8b94" }}> reported by </span>@{r.reporter_username}</>}
                 </p>
 
-                {r.description && (
+                {checkedPicture(r) && (
+                  /* A link, not the picture: it may be one nobody wants to
+                     see without choosing to. */
+                  <a href={checkedPicture(r)!} target="_blank" rel="noopener noreferrer" className="inline-block mt-1.5 text-[12px]" style={{ color: "#9cc4f0" }}>
+                    Open the picture
+                  </a>
+                )}
+
+                {r.description && !checkedPicture(r) && (
                   <p className="m-0 mt-1.5 text-[12px] leading-relaxed" style={{ color: "#c0c0c8" }}>
                     &ldquo;{r.description}&rdquo;
                   </p>

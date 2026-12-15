@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icons";
 import { createClient } from "@/lib/supabase-browser";
+import { sendPicture } from "@/lib/pictures/upload";
 import useEscapeClose from "@/lib/useEscapeClose";
 import { TOPICS, LANGUAGES } from "@/types/database";
 import { useRouter } from "next/navigation";
@@ -245,14 +246,8 @@ export default function CreateRoomModal({ open, onClose, initialMotion, initialT
       if (thumbFile) {
         try {
           const blob = await makeSquareThumb(thumbFile);
-          const path = `${user.id}/${roomId}.webp`;
-          const { error: upErr } = await supabase.storage
-            .from("thumbnails")
-            .upload(path, blob, { upsert: true, cacheControl: "3600", contentType: "image/webp" });
-          if (!upErr) {
-            const { data: urlData } = supabase.storage.from("thumbnails").getPublicUrl(path);
-            await supabase.from("debate_rooms").update({ thumbnail_url: urlData.publicUrl }).eq("id", roomId);
-          }
+          const url = await sendPicture("thumbnail", blob, roomId);
+          await supabase.from("debate_rooms").update({ thumbnail_url: url }).eq("id", roomId);
         } catch {
           /* cosmetic — the room is already created */
         }

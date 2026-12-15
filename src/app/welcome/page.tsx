@@ -6,6 +6,7 @@ import AuthShell from "@/components/auth/AuthShell";
 import { LoadingLine } from "@/components/LoadingScreen";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
+import { sendPicture } from "@/lib/pictures/upload";
 import AvatarCropModal from "@/components/AvatarCropModal";
 import { friendlyProfileError } from "@/lib/profileText";
 import PeopleSuggestions from "@/components/people/PeopleSuggestions";
@@ -115,16 +116,9 @@ export default function WelcomePage() {
     if (!userId) return;
     setUploading(true);
     try {
-      const path = `${userId}/${Date.now()}.webp`;
-      const { error: upErr } = await supabase.storage
-        .from("avatars")
-        .upload(path, blob, { upsert: true, cacheControl: "3600", contentType: "image/webp" });
-      if (upErr) {
-        setError("Upload failed: " + upErr.message);
-        return;
-      }
-      const { data: urlData } = supabase.storage.from("avatars").getPublicUrl(path);
-      setAvatarUrl(urlData.publicUrl);
+      setAvatarUrl(await sendPicture("avatar", blob));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The picture couldn't be sent. Try again.");
     } finally {
       setUploading(false);
       closeCrop();

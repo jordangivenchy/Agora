@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/icons";
 import { createClient } from "@/lib/supabase-browser";
+import { sendPicture } from "@/lib/pictures/upload";
 import useEscapeClose from "@/lib/useEscapeClose";
 import AvatarCropModal from "./AvatarCropModal";
 import { MAX_SOCIAL_LINKS, normalizeSocialLink } from "@/lib/socialLinks";
@@ -147,16 +148,9 @@ function EditProfileForm({
   async function handleCroppedUpload(blob: Blob) {
     setUploading(true);
     try {
-      const path = `${userId}/${Date.now()}.webp`;
-      const { error: upErr } = await supabase.storage
-        .from("avatars")
-        .upload(path, blob, { upsert: true, cacheControl: "3600", contentType: "image/webp" });
-      if (upErr) {
-        setError("Upload failed: " + upErr.message);
-        return;
-      }
-      const { data: urlData } = supabase.storage.from("avatars").getPublicUrl(path);
-      setAvatarUrl(urlData.publicUrl);
+      setAvatarUrl(await sendPicture("avatar", blob));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The picture couldn't be sent. Try again.");
     } finally {
       setUploading(false);
       closeCrop();
@@ -192,17 +186,9 @@ function EditProfileForm({
           setError("Could not process the image in this browser.");
           return;
         }
-        const path = `${userId}/banner.webp`;
-        const { error: upErr } = await supabase.storage
-          .from("avatars")
-          .upload(path, blob, { upsert: true, cacheControl: "3600", contentType: "image/webp" });
-        if (upErr) {
-          setError("Upload failed: " + upErr.message);
-          return;
-        }
-        const { data: urlData } = supabase.storage.from("avatars").getPublicUrl(path);
-        // Fixed path + upsert, so cache-bust the URL when replacing.
-        setBannerUrl(`${urlData.publicUrl}?v=${Date.now()}`);
+        setBannerUrl(await sendPicture("banner", blob));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "The picture couldn't be sent. Try again.");
       } finally {
         setBannerUploading(false);
       }

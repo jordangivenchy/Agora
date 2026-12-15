@@ -269,6 +269,7 @@ export function privacySections(): LegalSection[] {
             "LiveKit: live audio and video, and recording.",
             "Cloudflare: storage of recordings.",
             "Google: sign-in with Google, and the AI model that writes transcripts, checks the claims of fact made in recordings, and sorts what was argued for the anonymous totals.",
+            "OpenAI: an automatic check of pictures added on the website, for nudity, gore and self-harm. It is sent the picture, not who added it.",
             "Discord: sign-in with Discord, and your beta key if you get it there.",
             "Anthropic: a second AI model for Agora's assistant, when that is switched on.",
             "Resend: email.",

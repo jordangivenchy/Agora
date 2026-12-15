@@ -154,7 +154,7 @@ export default function GlobalPostComposer() {
     let imageUrl: string | null = null;
     if (image) {
       try {
-        imageUrl = await uploadPostImage(supabase, userId, image);
+        imageUrl = await uploadPostImage(image);
       } catch (e) {
         setBusy(false);
         setError(e instanceof Error ? e.message : "Image upload failed.");

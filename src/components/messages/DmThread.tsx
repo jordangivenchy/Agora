@@ -33,7 +33,7 @@ import { createLongPress } from "@/lib/longPress";
 import { createClient } from "@/lib/supabase-browser";
 import UserAvatar from "../UserAvatar";
 import { displayName } from "@/lib/names";
-import { uploadPostImage } from "@/lib/postImages";
+import { postImageProblem, uploadPostImage } from "@/lib/postImages";
 import { pathFor } from "@/lib/routes";
 import { imageFromDataTransfer } from "@/lib/pasteImage";
 import { openImage } from "@/lib/lightbox";
@@ -92,7 +92,6 @@ export function relTime(iso: string) {
 }
 
 export const DM_SELECT = "id, sender_id, recipient_id, content, image_url, created_at, reply_to, read_at, community_id";
-export const MAX_DM_IMAGE_BYTES = 5 * 1024 * 1024;
 /* Unsend (gone for both sides) is allowed this long after sending — the
    delete policy in 20260888 enforces the same window. After that the
    only removal is "delete for you". */
@@ -510,7 +509,7 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
     let imageUrl: string | null = null;
     if (file) {
       try {
-        imageUrl = await uploadPostImage(supabase, me, file);
+        imageUrl = await uploadPostImage(file, "message");
       } catch (e) {
         setSending(false);
         setSendError(e instanceof Error ? e.message : "Image upload failed.");
@@ -525,14 +524,15 @@ const DmThread = forwardRef<DmThreadHandle, Props>(function DmThread(
       clearFile();
       taRef.current?.focus();
     }
-  }, [draft, file, me, sending, supabase, sendMessage, clearFile, replyTo]);
+  }, [draft, file, sending, sendMessage, clearFile, replyTo]);
 
   const pickFile = useCallback(
     (f: File | null) => {
       clearFile();
       if (!f) return;
-      if (f.size > MAX_DM_IMAGE_BYTES) {
-        setSendError("Image is too large — keep it under 5 MB.");
+      const problem = postImageProblem(f);
+      if (problem) {
+        setSendError(problem);
         return;
       }
       setSendError(null);

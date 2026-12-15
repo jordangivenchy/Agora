@@ -1183,7 +1183,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     let imageUrl: string | null = null;
     if (newImage && userId) {
       try {
-        imageUrl = await uploadPostImage(supabase, userId, newImage);
+        imageUrl = await uploadPostImage(newImage);
       } catch (e) {
         setBusy(false);
         setError(e instanceof Error ? e.message : "Image upload failed.");
@@ -1242,7 +1242,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     let imageUrl: string | null = null;
     if (image && userId) {
       try {
-        imageUrl = await uploadPostImage(supabase, userId, image);
+        imageUrl = await uploadPostImage(image);
       } catch (e) {
         setBusy(false);
         setError(e instanceof Error ? e.message : "Image upload failed.");
@@ -1427,8 +1427,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
       let url = "";
       if (file) {
         url = kind === "banner"
-          ? await uploadPostImage(supabase, userId, file)
-          : await uploadSquareImage(supabase, userId, file);
+          ? await uploadPostImage(file)
+          : await uploadSquareImage(file);
       }
       const { error: err } = await supabase.rpc("update_community_settings", {
         p_community: selectedCommunity.id,
@@ -1571,7 +1571,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     let imageUrl = editing.imageUrl;
     if (editing.file && userId) {
       try {
-        imageUrl = await uploadPostImage(supabase, userId, editing.file);
+        imageUrl = await uploadPostImage(editing.file);
       } catch (e) {
         setBusy(false);
         setError(e instanceof Error ? e.message : "Image upload failed.");

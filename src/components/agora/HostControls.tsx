@@ -24,6 +24,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/icons";
 import { createClient } from "@/lib/supabase-browser";
+import { sendPicture } from "@/lib/pictures/upload";
 import type { User } from "@supabase/supabase-js";
 import {
   type StageParticipant,
@@ -118,19 +119,14 @@ export default function HostControls({ room, participants, currentUser, myRole, 
     setThumbBusy(true);
     try {
       const blob = await makeSquareThumb(file);
-      const path = `${room.host_id}/${room.id}.webp`;
-      const { error: upErr } = await supabase.storage
-        .from("thumbnails")
-        .upload(path, blob, { upsert: true, cacheControl: "3600", contentType: "image/webp" });
-      if (upErr) throw new Error(upErr.message);
-      const { data: urlData } = supabase.storage.from("thumbnails").getPublicUrl(path);
+      const url = await sendPicture("thumbnail", blob, room.id);
       const { error: dbErr } = await supabase
         .from("debate_rooms")
-        .update({ thumbnail_url: urlData.publicUrl })
+        .update({ thumbnail_url: url })
         .eq("id", room.id);
       if (dbErr) throw new Error(dbErr.message);
       /* Cache-bust the preview — the storage URL is stable across upserts. */
-      setThumbUrl(`${urlData.publicUrl}?t=${Date.now()}`);
+      setThumbUrl(`${url}?t=${Date.now()}`);
       onChanged();
     } catch (e) {
       setThumbError(e instanceof Error && e.message ? e.message : "Thumbnail update failed — try again.");

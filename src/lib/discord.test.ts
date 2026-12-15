@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   betaKeyEmbed,
   callTroubleMessage,
@@ -469,6 +469,16 @@ describe("reportMessage", () => {
     expect(e.description).toContain("**someone** reported **[ghost](https://agorasphere.net/@ghost)**");
     expect(e.description).toContain(" └ · The message:\n> you @everyone are wrong");
     expect(reportMessage({ id: "r3", reason: "threats_violence", description: null, context: "profile", message_content: null, created_at: "2026-09-12T01:00:00.000Z" }, null, null, null, ORIGIN).embeds![0].title).toBe("Report: Threats or violence");
+  });
+
+  it("says a picture the check wasn't sure of is that, not a person reporting themselves", () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://db.example");
+    const url = "https://db.example/storage/v1/object/public/post-images/u1/a.webp";
+    const e = reportMessage({ id: "r9", reason: "sexual_content", description: `Picture check: ${url}`, context: "profile", message_content: null, created_at: "2026-12-15T01:00:00.000Z", reporter_id: "u1", reported_user_id: "u1" }, HOST, HOST, null, ORIGIN).embeds![0];
+    vi.unstubAllEnvs();
+    expect(e.title).toBe("A picture to look at");
+    expect(e.description).toContain(`[Open the picture](${url})`);
+    expect(e.description).not.toContain("reported");
   });
 
   it("links a reported post, and a reported comment inside its thread", () => {

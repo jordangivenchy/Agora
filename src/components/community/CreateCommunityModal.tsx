@@ -173,8 +173,8 @@ function CreateCommunitySheet({ onClose, onCreated, onCreateDiscussion, switchPh
     setError(null);
     try {
       const [avatar_url, banner_url] = await Promise.all([
-        avatar ? uploadSquareImage(supabase, userId, avatar) : Promise.resolve(null),
-        banner ? uploadPostImage(supabase, userId, banner) : Promise.resolve(null),
+        avatar ? uploadSquareImage(avatar) : Promise.resolve(null),
+        banner ? uploadPostImage(banner) : Promise.resolve(null),
       ]);
       const { data, error: err } = await supabase
         .from("communities")

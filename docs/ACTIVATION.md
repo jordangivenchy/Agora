@@ -114,6 +114,24 @@ once more (it makes an invite again).
 The bot's avatar and the tile on every card is `public/mark-512.png`,
 fetched by Discord from the production origin (PNGs bypass the beta gate).
 
+## 5. The picture check (OpenAI) — `pictureCheck: true`
+
+1. Sign in at platform.openai.com → API keys → Create new secret key.
+2. Add it to Vercel as `OPENAI_API_KEY` → redeploy.
+
+Only OpenAI's moderation model is used, which is free. Every picture added
+on the website is then looked at before it goes up (`src/lib/pictures`):
+nudity, gore and self-harm are refused, and one it isn't sure of goes up
+and into the queue at `/mod`. Without the key pictures go up unchecked.
+
+Not covered yet: the phone app writes to storage directly
+(`mobile/src/postImages.ts`, `mobile/src/roomThumbnail.ts`,
+`mobile/app/edit-profile.tsx`, `mobile/app/welcome.tsx`). It should send
+the file to `POST /api/images?for=post|message|avatar|banner|thumbnail`
+with its bearer token, `&room=<id>` for a thumbnail, and use the `url` it
+gets back. Once it does, the upload rules on the three buckets can be
+dropped, and nobody can go round the check.
+
 ## Blocked words
 
 One list, `src/lib/blockedTerms.json`, with a severity per term: 3 hate
