@@ -18,6 +18,7 @@ import { readClipScript, readWindowScript } from "@/lib/clipVertical/read";
      n         people on stage (1 to 13)
      audience  people in the seats
      at        hold the picture at this many seconds in
+     film=1    drawn as the recorder is shown it (the amphitheater a picture)
    or, with `room`, a window of a real recording that has no clip yet:
      room      the discussion's id
      from, len the window, in the video's seconds (len 30 unless given) */
@@ -47,7 +48,7 @@ export default async function VerticalClipPage({
       if (!window) notFound();
       return <VerticalClipStage script={window} film={one("film") === "1"} />;
     }
-    return <VerticalClipStage script={sampleScript(num("n", 4), num("audience", 80))} at={one("at") !== "" ? num("at", 0) : null} />;
+    return <VerticalClipStage script={sampleScript(num("n", 4), num("audience", 80))} at={one("at") !== "" ? num("at", 0) : null} film={one("film") === "1"} />;
   }
 
   if (!UUID.test(id)) notFound();

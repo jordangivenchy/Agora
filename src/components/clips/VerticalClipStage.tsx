@@ -5,8 +5,8 @@
    share.
 
    Opened by LiveKit's recorder (`film`), it has no controls: it waits
-   until the page is what is on screen and the video can play from the
-   clip's first moment, logs START_RECORDING, plays the clip once, and
+   until the page is what is on screen, the amphitheater is drawn and the
+   video can play from the clip's first moment, logs START_RECORDING, plays the clip once, and
    logs END_RECORDING, which is where the file ends (the recorder's own
    signals, lib/filming). Opened by a person it is the same frame sized
    to their window, played by a click.
@@ -90,12 +90,18 @@ export default function VerticalClipStage({ script, film = false, at = null }: {
     }, TICK_MS);
     const playing = () => setRunning(true);
     const stopped = () => setRunning(false);
+    /* The recording ran out first. A clip's end is kept in whole seconds,
+       rounded up, so one cut at the very end of a recording ends a moment
+       after its video does: the clock above never gets there. */
+    const ranOut = () => setOver(true);
+    el.addEventListener("ended", ranOut);
     el.addEventListener("playing", playing);
     el.addEventListener("pause", stopped);
     el.addEventListener("waiting", stopped);
     return () => {
       window.clearInterval(timer);
       el.removeEventListener("loadedmetadata", place);
+      el.removeEventListener("ended", ranOut);
       el.removeEventListener("playing", playing);
       el.removeEventListener("pause", stopped);
       el.removeEventListener("waiting", stopped);
@@ -122,7 +128,9 @@ export default function VerticalClipStage({ script, film = false, at = null }: {
   useEffect(() => {
     const el = videoRef.current;
     if (!film || !el || !video) return;
-    const ready = () => stageInView() && el.readyState >= 3 && Math.abs(el.currentTime - video.start) < 0.5 && (document.fonts?.status ?? "loaded") === "loaded";
+    /* The amphitheater is a picture in a film, up once it is drawn. */
+    const bowlUp = () => !!document.querySelector(".vc-scene .ag-scene3d[data-drawn]");
+    const ready = () => stageInView() && bowlUp() && el.readyState >= 3 && Math.abs(el.currentTime - video.start) < 0.5 && (document.fonts?.status ?? "loaded") === "loaded";
     let lastResort = 0;
     const cancel = whenSettled(
       ready,
@@ -137,7 +145,7 @@ export default function VerticalClipStage({ script, film = false, at = null }: {
         void el.play().catch(endFilm);
         lastResort = window.setTimeout(endFilm, (script.length + PAST_THE_END) * 1000);
       },
-      { stableMs: 400, capMs: 20_000 }
+      { stableMs: 400, capMs: 25_000 }
     );
     return () => {
       cancel();
@@ -163,7 +171,7 @@ export default function VerticalClipStage({ script, film = false, at = null }: {
     <div className={`vc-stage${at !== null ? " vc-stage--still" : ""}${held ? " is-held" : ""}`} onClick={toggle}>
       <div style={{ width: FRAME_W * scale, height: FRAME_H * scale }}>
         <div style={{ width: FRAME_W, height: FRAME_H, transform: `scale(${scale})`, transformOrigin: "0 0" }}>
-          <VerticalClip script={script} t={t} running={running} crowdT={held?.crowd} />
+          <VerticalClip script={script} t={t} running={running} crowdT={held?.crowd} filmed={film} />
         </div>
       </div>
       {video && <video ref={videoRef} className="vc-sound" playsInline preload="auto" />}

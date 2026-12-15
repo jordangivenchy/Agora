@@ -10,6 +10,7 @@ import { useMemo } from "react";
 import RoomCamBowl, { type RoomCamBowlProps } from "@/components/agora/RoomCamBowl";
 import { presentAt } from "@/components/agora/roomCamPlan";
 import { sampleNotes } from "@/lib/clipVertical/script";
+import { FRAME_H, BOWL_SHARE } from "@/lib/clipVertical/grid";
 import { headInBand } from "./bowlBand";
 
 /** Chat lines stay below this many pixels from the frame's top: TikTok's
@@ -48,7 +49,7 @@ export default function ClipBowl({ width, height, data, ...cam }: RoomCamBowlPro
     return { ...data, notes: sampleNotes(notes), reactions };
   }, [data, width, height]);
   return (
-    <div className="vc-scene" style={{ width, height }}>
+    <div className={`vc-scene${height > FRAME_H * BOWL_SHARE + 1 ? " vc-scene--tall" : ""}`} style={{ width, height }}>
       <RoomCamBowl {...cam} data={shown} linesWithin={LINES_WITHIN} />
     </div>
   );

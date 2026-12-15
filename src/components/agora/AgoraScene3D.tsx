@@ -52,6 +52,14 @@ interface Props {
       floor — 1x buffer, no shadows, no MSAA — instead of discovering it
       through the adaptive step-down. */
   performanceMode?: boolean;
+  /** Drawn once, and again only when who is in the seats changes: a
+      picture of the amphitheater, for a page that is being filmed. The
+      recorder has no graphics card, and drawing this scene over and over
+      in software asked for thirteen of its processors where it may use
+      four: the first vertical video (2026-12-14) was stopped fifteen
+      seconds in, "CPU exhausted", before a frame of it was filmed.
+      `data-drawn` goes on the scene's element once the picture is up. */
+  asPicture?: boolean;
   /** Fires once the camera glide lands on a view's vantage — the page
       holds the DOM stage back until the speaker vantage has arrived. */
   onViewSettled?: (view: AgoraView) => void;
@@ -115,6 +123,13 @@ export const SEAT_DEPTH = 1.25;
 export const MIN_SEAT_SCALE = 0.2;
 const CROWD_FIELD_MAX = 3000;
 const CROWD_STEP_MS = 600;
+/** As a picture (`asPicture`), the least time between two drawings. One
+    takes a machine with no graphics card a second and a half, flat out;
+    LiveKit stops a recorder that is flat out for about ten seconds, and
+    starts counting afresh after five quiet ones. */
+const PICTURE_GAP_MS = 8000;
+/** How often a drawing under way is asked whether it is done. */
+const PICTURE_CHECK_MS = 40;
 
 const DEG = Math.PI / 180;
 
@@ -2037,6 +2052,7 @@ export default function AgoraScene3D({
   micHolder,
   micLive,
   performanceMode = false,
+  asPicture = false,
   onViewSettled,
   background = false,
   moving = false,
@@ -2175,6 +2191,8 @@ export default function AgoraScene3D({
   const seatOfRef = useRef<Map<string, Seat3D>>(new Map());
   const namelessSeatsRef = useRef<Seat3D[]>([]);
   const probeRef = useRef(probe);
+  /* Draws the scene again, where it is only a picture. */
+  const redrawRef = useRef<(() => void) | null>(null);
   /* The render loop and the effects read the latest props through these
      refs. They are written after every commit — before any effect or
      frame runs — never during render. */
@@ -2199,10 +2217,22 @@ export default function AgoraScene3D({
        Fill rate dominates on weak GPUs: cap the buffer at 1.5× and skip
        MSAA when the display is dense enough to hide jaggies on its own. */
     const dpr = performanceMode ? 1 : Math.min(window.devicePixelRatio, 1.5);
-    const renderer = new THREE.WebGLRenderer({
-      antialias: performanceMode ? false : dpr < 1.5,
-      powerPreference: "high-performance",
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: performanceMode ? false : dpr < 1.5,
+        powerPreference: "high-performance",
+        /* A picture is copied out a moment after it is drawn. */
+        preserveDrawingBuffer: asPicture,
+      });
+    } catch (e) {
+      /* No 3D in this browser at all. A film goes on without it: whoever
+         shows the scene as a picture has a still of it to put here. */
+      if (!asPicture) throw e;
+      console.warn("[scene] no WebGL here: showing a still of the amphitheater");
+      host.dataset.drawn = "still";
+      return;
+    }
     renderer.setPixelRatio(dpr);
     /* ACES filmic tone mapping is most of the difference between "render"
        and "photograph": without it every point light clips linearly to a
@@ -2215,12 +2245,16 @@ export default function AgoraScene3D({
     renderer.toneMappingExposure = 1.55;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    host.appendChild(renderer.domElement);
+    /* As a picture, what is on the page is a copy of each drawing: plain
+       pixels, which stay put and cost the page nothing to show again. */
+    const picture = asPicture ? document.createElement("canvas") : null;
+    const shown = picture ?? renderer.domElement;
+    host.appendChild(shown);
 
     /* Reduced motion is read once per world build: it stills the camera
        breathe, the star twinkle and the stage flicker, leaving the scene
-       composed but static. */
-    const stillMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+       composed but static. So does being a picture. */
+    const stillMotion = asPicture || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const scene = new THREE.Scene();
     /* The gradient dome paints the sky now; the background and fog just
@@ -2351,6 +2385,7 @@ export default function AgoraScene3D({
          stage), which makes this the identity transform. */
       camera.setViewOffset(virtualW, h, railW, 0, w, h);
       camera.updateProjectionMatrix();
+      redrawRef.current?.();
     };
     resize();
     /* Watch BOTH boxes. The canvas host is fixed to the viewport, so its
@@ -2474,7 +2509,7 @@ export default function AgoraScene3D({
     };
 
     const animate = () => {
-      raf = requestAnimationFrame(animate);
+      if (!asPicture) raf = requestAnimationFrame(animate);
       const now = performance.now();
       const tickDt = Math.min((now - lastFrame) / 1000, 0.1); // clamp tab-return spikes
       lastFrame = now;
@@ -2482,7 +2517,7 @@ export default function AgoraScene3D({
       /* Judged only after the first seconds: shaders compiling, video
          starting and the page settling hitch every machine once, and a
          step down is for good. */
-      if (quality >= 0 && now - t0 > 6000) {
+      if (!asPicture && quality >= 0 && now - t0 > 6000) {
         frameAcc += tickDt;
         frameN += 1;
         if (frameAcc >= 3) {
@@ -2646,12 +2681,57 @@ export default function AgoraScene3D({
       const ratio = small ? Math.min(pageRatio, 0.6) : pageRatio;
       if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
       renderer.render(scene, camera);
+      if (picture) copyWhenDrawn(picture);
     };
-    animate();
+    /* The drawing goes on after `render` has returned, and to copy it out
+       before it is done would hold the whole page up until it was: a
+       second and a half in software, the captions stuck. So it is asked
+       after, and copied once it is there. */
+    let copying = 0;
+    const copyWhenDrawn = (to: HTMLCanvasElement) => {
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const look = () => {
+        if (done && gl.clientWaitSync(done, 0, 0) === gl.TIMEOUT_EXPIRED) {
+          copying = window.setTimeout(look, PICTURE_CHECK_MS);
+          return;
+        }
+        gl.deleteSync(done);
+        to.width = renderer.domElement.width;
+        to.height = renderer.domElement.height;
+        to.getContext("2d")?.drawImage(renderer.domElement, 0, 0);
+        host.dataset.drawn = "scene";
+      };
+      window.clearTimeout(copying);
+      copying = window.setTimeout(look, PICTURE_CHECK_MS);
+    };
+    /* As a picture: drawn when something in it changes, and never twice
+       in a short while, however fast people come and go. The first waits
+       for the seats to be filled (the crowd effect below, this same
+       moment). */
+    let due = 0;
+    let drewAt = -Infinity;
+    if (asPicture) {
+      redrawRef.current = () => {
+        if (due) return;
+        due = window.setTimeout(() => {
+          due = 0;
+          drewAt = performance.now();
+          animate();
+        }, Math.max(0, drewAt + PICTURE_GAP_MS - performance.now()));
+      };
+      redrawRef.current();
+    } else {
+      animate();
+    }
 
     /* ── Teardown ── */
     return () => {
       cancelAnimationFrame(raf);
+      window.clearTimeout(due);
+      window.clearTimeout(copying);
+      redrawRef.current = null;
       if (probed?.locate === locate) probed.locate = probed.moving = probed.frame = null;
       observer.disconnect();
       queueGroupRef.current = null;
@@ -2666,7 +2746,8 @@ export default function AgoraScene3D({
         }
       });
       renderer.dispose();
-      host.removeChild(renderer.domElement);
+      host.removeChild(shown);
+      delete host.dataset.drawn;
     };
   }, [roomId]);
 
@@ -2721,14 +2802,14 @@ export default function AgoraScene3D({
        recorder's browser, a machine drawing in software), nor for anyone
        who asked for less motion, nor behind a gallery of windows. */
     const plain =
-      performanceMode || backgroundRef.current || softwareWebGL() || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      performanceMode || asPicture || backgroundRef.current || softwareWebGL() || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fresh = plain
       ? new Set<number>()
       : arrivals(occupancy, crowdPrevRef.current ? { ids: new Set(seatOfRef.current.keys()), nameless: namelessSeatsRef.current.length } : null);
     seatOfRef.current = seatOf;
     namelessSeatsRef.current = namelessSeats;
 
-    crowdTickRef.current = buildChairsAndCrowd(crowd, seats, occupancy, figureTimeRef.current, crowdPrevRef.current, fresh);
+    crowdTickRef.current = buildChairsAndCrowd(crowd, seats, occupancy, figureTimeRef.current, asPicture ? null : crowdPrevRef.current, fresh);
     crowdPrevRef.current = { seats, layout };
     /* Nobody is dropped at the door: past every seat, the rest stand. */
     const extra = count - seats.length;
@@ -2736,6 +2817,7 @@ export default function AgoraScene3D({
       buildCrowdField(crowd, extra, hashString(roomId));
       buildCountLabel(crowd, extra);
     }
+    redrawRef.current?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [crowdKey]);
 

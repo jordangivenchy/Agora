@@ -103,9 +103,12 @@ export interface VerticalClipProps {
       for the test page keeps its last few seconds of chat and emoji
       going round, so there is a crowd in it whenever it is taken. */
   crowdT?: number;
+  /** LiveKit's recorder is filming this: the amphitheater is a picture
+      (AgoraScene3D `asPicture`), not a scene drawn all the while. */
+  filmed?: boolean;
 }
 
-export default function VerticalClip({ script, t, running, crowdT }: VerticalClipProps) {
+export default function VerticalClip({ script, t, running, crowdT, filmed = false }: VerticalClipProps) {
   const people = script.speakers;
   const ids = useMemo(() => openingOrder(people, script.turns), [people, script.turns]);
   const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
@@ -144,7 +147,7 @@ export default function VerticalClip({ script, t, running, crowdT }: VerticalCli
   return (
     <div className="vc-frame" style={{ width: FRAME_W, height: FRAME_H }}>
       <div className="vc-bowl" style={{ height: plan.bowl.h }}>
-        <ClipBowl width={FRAME_W} height={plan.bowl.h} roomId={script.roomId} data={cam} now={now} running={running} stamp={stamp} onCount={setSeated} />
+        <ClipBowl width={FRAME_W} height={plan.bowl.h} roomId={script.roomId} data={cam} now={now} running={running} stamp={stamp} onCount={setSeated} filmed={filmed} />
         <div className="vc-shade" />
         {script.showAudience && <span className="vc-count"><Eye />{count.toLocaleString("en-US")}</span>}
         <div className="vc-floor">

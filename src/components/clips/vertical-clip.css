@@ -26,6 +26,15 @@
 }
 /* The scene's own layers fill the box it is drawn for. */
 .vc-scene > * { position: absolute; inset: 0; }
+/* A recorder whose browser has no 3D at all: the amphitheater from a
+   still of it (public/amphitheater, the same view drawn for the band's
+   two heights), with nobody in the seats. The clip is still made. */
+.vc-scene .ag-scene3d[data-drawn="still"] {
+  background: #000 url("/amphitheater/band.webp") center / 100% 100% no-repeat;
+}
+.vc-scene--tall .ag-scene3d[data-drawn="still"] {
+  background-image: url("/amphitheater/tall-band.webp");
+}
 /* A chat line in the frame's own type: small, one line, on a short stem. */
 .vc-scene .ag-say-box {
   bottom: calc(10px + var(--say-lift, 0px));

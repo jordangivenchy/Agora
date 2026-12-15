@@ -50,9 +50,13 @@ export interface RoomCamBowlProps {
   /** Words of the page lie over part of the picture (an upright clip):
       how far in from its edges a chat line stays (CrowdVoices `within`). */
   linesWithin?: LinesWithin;
+  /** The page is being filmed: the amphitheater is drawn as a picture,
+      again only when someone comes or goes (AgoraScene3D `asPicture`).
+      The chat and the emoji over it move as ever. */
+  filmed?: boolean;
 }
 
-export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount, linesWithin }: RoomCamBowlProps) {
+export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount, linesWithin, filmed = false }: RoomCamBowlProps) {
   const [bus] = useState(() => new VoiceBus());
   const [probe] = useState<CrowdProbe>(() => ({ locate: null, moving: null }));
   const [seated, setSeated] = useState(NOBODY);
@@ -102,7 +106,11 @@ export default function RoomCamBowl({ roomId, data, now, running, stamp, onCount
     <>
       {/* Not the scene's `background` mode, cheap as it is: in it nobody
           has a place in the picture, and a chat line needs its writer's. */}
-      <AgoraScene3D roomId={roomId} audience={seated.people} viewerCount={seated.people.length} view="audience" probe={probe} />
+      {/* Filmed, not before who is in is known: the first picture is the
+          one the film opens on. */}
+      {(!filmed || seated !== NOBODY) && (
+        <AgoraScene3D roomId={roomId} audience={seated.people} viewerCount={seated.people.length} view="audience" probe={probe} asPicture={filmed} />
+      )}
       <CrowdVoices bus={bus} probe={probe} most={SAY_AT_ONCE} within={linesWithin} />
     </>
   );
