@@ -9,6 +9,8 @@ const desk = vi.hoisted(() => ({
   clip: null as { room_id: string; start_seconds: number; end_seconds: number } | null,
   script: null as { video: { src: string } | null } | null,
   active: [] as unknown[],
+  /** What LiveKit says of one recorder, asked for by its id. */
+  recorder: null as object | null,
   started: [] as string[],
   stopped: [] as string[],
   put: [] as { key: string; body: string }[],
@@ -27,7 +29,7 @@ vi.mock("@/lib/clipVertical/read", () => ({ MOST_SECONDS: 180, readClipScript: a
 vi.mock("@/lib/recordingEgress", () => ({
   readHlsEnv: () => ({ endpoint: "acct.example", region: "auto", bucket: "recordings", accessKey: "AK", secret: "SK", publicBase: BASE }),
   egressClient: () => ({
-    listEgress: async () => desk.active,
+    listEgress: async (ask: { egressId?: string }) => (ask.egressId ? (desk.recorder ? [desk.recorder] : []) : desk.active),
     stopEgress: async (id: string) => void desk.stopped.push(id),
     startWebEgress: async (url: string) => {
       desk.started.push(url);
@@ -49,7 +51,7 @@ function bucket(file: boolean, note: object | null) {
     "fetch",
     vi.fn(async (url: string | URL, init?: RequestInit) => {
       const at = String(url);
-      if (init?.method === "HEAD") return new Response(null, { status: file && at.endsWith(".mp4") ? 200 : 404 });
+      if (init?.method === "HEAD") return new Response(null, { status: file && at.split("?")[0].endsWith(".mp4") ? 200 : 404 });
       if (at.includes(".json")) return note ? new Response(JSON.stringify(note), { status: 200 }) : new Response("", { status: 404 });
       return new Response("", { status: 404 });
     })
@@ -66,12 +68,14 @@ describe("a clip's upright video", () => {
     desk.clip = { room_id: ROOM, start_seconds: 100, end_seconds: 130 };
     desk.script = { video: { src: `${BASE}/${ROOM}/index.m3u8` } };
     desk.active = [];
+    desk.recorder = null;
     desk.started = [];
     desk.stopped = [];
     desk.put = [];
     bucket(false, null);
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
   });
   afterEach(() => {
     for (const [name, value] of [["BETA_INVITE_CODE", saved.code], ["NEXT_PUBLIC_SUPABASE_URL", saved.url], ["NEXT_PUBLIC_SUPABASE_ANON_KEY", saved.anon]] as const) {
@@ -136,7 +140,26 @@ describe("a clip's upright video", () => {
     const res = await POST(ask(), params);
     expect(res.status).toBe(202);
     expect(desk.started).toEqual([]);
-    expect(await (await GET(ask(), params)).json()).toEqual({ state: "making" });
+    expect(await (await GET(ask(), params)).json()).toMatchObject({ state: "making", progress: { stage: "starting", length: 30 } });
+  });
+
+  it("says how far along it is, from what its recorder says", async () => {
+    bucket(false, { egressId: "EG_1", startedAt: Date.now() - 30_000 });
+    desk.recorder = { status: 1, updatedAt: BigInt(0), endedAt: BigInt(0), fileResults: [{ startedAt: BigInt(Date.now() - 12_000) * BigInt(1_000_000) }] };
+    const now = await (await GET(ask(), params)).json();
+    expect(now).toMatchObject({ state: "making", progress: { stage: "filming", length: 30 } });
+    expect(now.progress.seconds).toBeCloseTo(12, 0);
+    expect(desk.put).toEqual([]);
+  });
+
+  it("one whose recorder gave up is failed at once, not when its time is up, and can be made again", async () => {
+    bucket(false, { egressId: "EG_1", startedAt: Date.now() - 16_000 });
+    desk.recorder = { status: 5, updatedAt: BigInt(0), endedAt: BigInt(0), fileResults: [], error: "Start signal not received", details: "End reason: CPU exhausted" };
+    expect(await (await GET(ask(), params)).json()).toEqual({ state: "failed" });
+    expect(JSON.parse(desk.put[desk.put.length - 1].body)).toMatchObject({ egressId: "EG_1", failed: true });
+    expect(desk.stopped).toEqual([]);
+    expect((await POST(ask(), params)).status).toBe(202);
+    expect(desk.started).toHaveLength(1);
   });
 
   it("nor does a press when it is already made", async () => {

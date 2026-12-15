@@ -17,9 +17,10 @@
    film still being made from one that never will be, and a recorder
    that never hears END_RECORDING is paid for until someone stops it. */
 
-import { EncodedFileOutput, EncodedFileType, EncodingOptions, S3Upload, type EgressClient, type EgressInfo } from "livekit-server-sdk";
+import { EgressStatus, EncodedFileOutput, EncodedFileType, EncodingOptions, S3Upload, type EgressClient, type EgressInfo } from "livekit-server-sdk";
 import type { HlsEnv } from "@/lib/recordingEgress";
 import { FRAME_H, FRAME_W } from "./grid";
+import type { FilmProgress } from "./progress";
 
 /** 1080 × 1920 at thirty frames: what TikTok, Reels and Shorts take. */
 export const CLIP_ENCODING = () => new EncodingOptions({ width: FRAME_W, height: FRAME_H, framerate: 30, videoBitrate: 6000, audioBitrate: 128 });
@@ -102,6 +103,41 @@ export function exportState(fileThere: boolean, mark: ExportMark | null, lengthS
   if (mark.failed) return { state: "failed", overdue: false };
   if (nowMs - mark.startedAt > filmingAllowance(lengthSeconds) * 1000) return { state: "failed", overdue: true };
   return { state: "making", overdue: false };
+}
+
+/** A recorder that says it has finished is given this long for its file
+    to be there, in seconds. */
+const FILE_WAIT = 20;
+
+/** What LiveKit says of the recorder making a film: how far along it is,
+    or that it has stopped without one. The first real one was stopped
+    fifteen seconds in, and its button went on saying "Making…" until the
+    two minutes it could have taken were up. With nothing known of it
+    (`info` null: just asked for, or LiveKit did not answer), it is
+    still getting ready. */
+export function filmStanding(info: Pick<EgressInfo, "status" | "updatedAt" | "endedAt" | "fileResults"> | null, mark: ExportMark, lengthSeconds: number, nowMs: number): FilmProgress | "stopped" {
+  /* LiveKit's times are in nanoseconds, 0 when there is none. */
+  const since = (...times: (bigint | undefined)[]) => {
+    const at = times.find((t) => !!t);
+    return Math.max(0, (nowMs - (at ? Number(at / BigInt(1_000_000)) : mark.startedAt)) / 1000);
+  };
+  const length = Math.max(1, lengthSeconds);
+  switch (info?.status) {
+    case EgressStatus.EGRESS_ACTIVE:
+      return { stage: "filming", seconds: since(info.fileResults?.[0]?.startedAt, info.updatedAt), length };
+    case EgressStatus.EGRESS_ENDING:
+      return { stage: "saving", seconds: since(info.updatedAt), length };
+    case EgressStatus.EGRESS_COMPLETE: {
+      const seconds = since(info.endedAt, info.updatedAt);
+      return seconds > FILE_WAIT ? "stopped" : { stage: "saving", seconds, length };
+    }
+    case EgressStatus.EGRESS_FAILED:
+    case EgressStatus.EGRESS_ABORTED:
+    case EgressStatus.EGRESS_LIMIT_REACHED:
+      return "stopped";
+    default:
+      return { stage: "starting", seconds: since(), length };
+  }
 }
 
 /** Have LiveKit film the clip's upright page into the bucket. */

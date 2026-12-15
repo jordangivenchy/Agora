@@ -12,11 +12,13 @@ import {
   clipMarkKey,
   clipMarkUrl,
   exportState,
+  filmStanding,
   readMark,
   startClipExport,
   type ExportMark,
   type ExportState,
 } from "@/lib/clipVertical/export";
+import type { FilmProgress } from "@/lib/clipVertical/progress";
 import { MOST_SECONDS, readClipScript } from "@/lib/clipVertical/read";
 
 /* The upright (1080 × 1920) video of a clip, for TikTok, Reels and
@@ -24,10 +26,11 @@ import { MOST_SECONDS, readClipScript } from "@/lib/clipVertical/read";
 
    GET  /api/clips/<clip id>/vertical   where it stands
      → 200 { state: "unavailable" }           it cannot be made here
-     → 200 { state: "none" | "making" | "failed" }
+     → 200 { state: "none" | "failed" }
+     → 200 { state: "making", progress }      how far along (lib/clipVertical/progress)
      → 200 { state: "ready", url }
    POST /api/clips/<clip id>/vertical   make it (signed in)
-     → 200 { state: "ready", url } | 202 { state: "making" }
+     → 200 { state: "ready", url } | 202 { state: "making", progress? }
      → 401 / 404 / 409 / 429 / 503 { error }
 
    LiveKit's recorder films the clip's upright page as a visitor with no
@@ -40,7 +43,8 @@ import { MOST_SECONDS, readClipScript } from "@/lib/clipVertical/read";
    the key page, and filmed that. */
 export const maxDuration = 30;
 
-type Standing = { state: "unavailable" } | { state: Exclude<ExportState, "ready"> } | { state: "ready"; url: string };
+type Standing = { state: "unavailable" } | { state: Exclude<ExportState, "ready">; progress?: FilmProgress } | { state: "ready"; url: string };
+type Egress = NonNullable<ReturnType<typeof egressClient>>;
 
 /** The database as a visitor with no account sees it: what the recorder will see. */
 function visitor(): SupabaseClient | null {
@@ -60,17 +64,24 @@ async function clipOf(anon: SupabaseClient, clipId: string): Promise<{ roomId: s
   return { roomId: data.room_id, length: Math.min(MOST_SECONDS, end - start) };
 }
 
-/** Where the film stands, from the bucket. Stops a recorder that has
-    been at it for longer than the film could take. */
-async function standing(publicBase: string, roomId: string, clipId: string, length: number): Promise<{ standing: Standing; mark: ExportMark | null; overdue: boolean }> {
+/** Where the film stands, from the bucket, and from LiveKit while it is
+    being made. `overdue`: its recorder has been at it for longer than
+    the film could take. `stopped`: its recorder has given up. */
+async function standing(egress: Egress, publicBase: string, roomId: string, clipId: string, length: number): Promise<{ standing: Standing; mark: ExportMark | null; overdue: boolean; stopped: boolean }> {
   const url = clipFileUrl(publicBase, roomId, clipId);
   const [file, note] = await Promise.all([
-    fetch(url, { method: "HEAD", cache: "no-store" }).then((r) => r.ok).catch(() => false),
+    fetch(`${url}?t=${Date.now()}`, { method: "HEAD", cache: "no-store" }).then((r) => r.ok).catch(() => false),
     fetch(`${clipMarkUrl(publicBase, roomId, clipId)}?t=${Date.now()}`, { cache: "no-store" }).then((r) => (r.ok ? r.text() : null)).catch(() => null),
   ]);
   const mark = readMark(note);
   const { state, overdue } = exportState(file, mark, length, Date.now());
-  return { standing: state === "ready" ? { state, url } : { state }, mark, overdue };
+  if (state === "ready") return { standing: { state, url }, mark, overdue, stopped: false };
+  if (state !== "making" || !mark) return { standing: { state }, mark, overdue, stopped: false };
+  const info = mark.egressId ? (await egress.listEgress({ egressId: mark.egressId }).catch(() => []))[0] ?? null : null;
+  const progress = filmStanding(info, mark, length, Date.now());
+  if (progress !== "stopped") return { standing: { state, progress }, mark, overdue, stopped: false };
+  console.warn(`[clip-export] ${clipId}: the recorder stopped (${info?.details || "no reason given"}; ${info?.error || "no error given"})`);
+  return { standing: { state: "failed" }, mark, overdue: false, stopped: true };
 }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -82,10 +93,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const clip = await clipOf(anon, id);
   if (!clip) return NextResponse.json({ state: "unavailable" } satisfies Standing);
 
-  const now = await standing(hls.publicBase, clip.roomId, id, clip.length);
-  if (now.overdue && now.mark) {
-    /* Given up on: the recorder is let go, and the note says so. */
-    if (now.mark.egressId) await egress.stopEgress(now.mark.egressId).catch(() => {});
+  const now = await standing(egress, hls.publicBase, clip.roomId, id, clip.length);
+  if ((now.overdue || now.stopped) && now.mark) {
+    /* Given up on: the recorder is let go if it is still at it, and the
+       note says so. */
+    if (now.overdue && now.mark.egressId) await egress.stopEgress(now.mark.egressId).catch(() => {});
     await putObject(hls, clipMarkKey(clip.roomId, id), JSON.stringify({ ...now.mark, failed: true }), "application/json").catch(() => {});
   }
   return NextResponse.json(now.standing);
@@ -107,7 +119,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const clip = await clipOf(anon, id);
   if (!clip) return NextResponse.json({ error: "That clip wasn't found." }, { status: 404 });
-  const now = await standing(hls.publicBase, clip.roomId, id, clip.length);
+  const now = await standing(egress, hls.publicBase, clip.roomId, id, clip.length);
   if (now.standing.state === "ready") return NextResponse.json(now.standing);
   if (now.standing.state === "making") return NextResponse.json(now.standing, { status: 202 });
 

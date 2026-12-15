@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { clipBeingFilmed, clipFileKey, clipFileUrl, clipMarkKey, clipMarkUrl, exportState, filmedClipUrl, filmingAllowance, readMark } from "./export";
+import { EgressStatus } from "livekit-server-sdk";
+import { clipBeingFilmed, clipFileKey, clipFileUrl, clipMarkKey, clipMarkUrl, exportState, filmStanding, filmedClipUrl, filmingAllowance, readMark } from "./export";
 
 const ROOM = "7f7b70ac-ee44-4180-94dd-d20cfa53187e";
 const CLIP = "0b1f6c1e-2a3b-4c5d-8e9f-a0b1c2d3e4f5";
@@ -81,5 +82,36 @@ describe("where a clip's upright film stands", () => {
 
   it("failed stays failed, without stopping anything twice", () => {
     expect(exportState(false, { ...mark, failed: true }, 30, t0 + 10 * 60_000)).toEqual({ state: "failed", overdue: false });
+  });
+});
+
+describe("what its recorder is doing", () => {
+  const t0 = 1_800_000_000_000;
+  const mark = { egressId: "EG_1", startedAt: t0 };
+  const ns = (ms: number) => BigInt(ms) * BigInt(1_000_000);
+  const info = (status: EgressStatus, over: object = {}) => ({ status, updatedAt: BigInt(0), endedAt: BigInt(0), fileResults: [], ...over }) as unknown as Parameters<typeof filmStanding>[0];
+
+  it("getting ready, until LiveKit says it is filming", () => {
+    expect(filmStanding(null, mark, 23, t0 + 4000)).toEqual({ stage: "starting", seconds: 4, length: 23 });
+    expect(filmStanding(info(EgressStatus.EGRESS_STARTING, { updatedAt: ns(t0 + 3000) }), mark, 23, t0 + 4000)).toEqual({ stage: "starting", seconds: 4, length: 23 });
+  });
+
+  it("filming, counted from the film's first moment", () => {
+    const film = info(EgressStatus.EGRESS_ACTIVE, { updatedAt: ns(t0 + 18_000), fileResults: [{ startedAt: ns(t0 + 20_000) }] });
+    expect(filmStanding(film, mark, 23, t0 + 30_000)).toEqual({ stage: "filming", seconds: 10, length: 23 });
+    expect(filmStanding(info(EgressStatus.EGRESS_ACTIVE, { updatedAt: ns(t0 + 18_000) }), mark, 23, t0 + 30_000)).toEqual({ stage: "filming", seconds: 12, length: 23 });
+  });
+
+  it("saving, for as long as the file could still be on its way", () => {
+    expect(filmStanding(info(EgressStatus.EGRESS_ENDING, { updatedAt: ns(t0 + 40_000) }), mark, 23, t0 + 42_000)).toEqual({ stage: "saving", seconds: 2, length: 23 });
+    const done = info(EgressStatus.EGRESS_COMPLETE, { endedAt: ns(t0 + 40_000) });
+    expect(filmStanding(done, mark, 23, t0 + 43_000)).toEqual({ stage: "saving", seconds: 3, length: 23 });
+    expect(filmStanding(done, mark, 23, t0 + 70_000)).toBe("stopped");
+  });
+
+  it("stopped, the moment it gives up (the first real one: \"CPU exhausted\" after fifteen seconds)", () => {
+    for (const status of [EgressStatus.EGRESS_ABORTED, EgressStatus.EGRESS_FAILED, EgressStatus.EGRESS_LIMIT_REACHED]) {
+      expect(filmStanding(info(status, { endedAt: ns(t0 + 15_000) }), mark, 23, t0 + 16_000)).toBe("stopped");
+    }
   });
 });
