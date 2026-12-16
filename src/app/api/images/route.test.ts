@@ -24,7 +24,7 @@ vi.mock("@/lib/supabase-admin", () => ({
 }));
 
 import { POST } from "./route";
-import { checkedPicture } from "@/lib/pictures/report";
+import { checked } from "@/lib/pictures/report";
 
 const blue = (w = 60, h = 40) => sharp({ create: { width: w, height: h, channels: 3, background: "#2f7fe0" } });
 const send = async (use: string, bytes: Buffer, room?: string) => {
@@ -77,9 +77,9 @@ describe("adding a picture", () => {
     expect(world.reports).toHaveLength(1);
     const report = world.reports[0] as { description: string; reporter_id: string; reported_user_id: string; reason: string };
     expect(report.reason).toBe("sexual_content");
-    expect(checkedPicture(report)).toBe(got.body.url);
-    expect(checkedPicture({ ...report, reporter_id: "somebody else" })).toBeNull();
-    expect(checkedPicture({ ...report, description: "Picture check: https://elsewhere.example/x" })).toBeNull();
+    expect(checked(report)).toEqual({ what: "picture", url: got.body.url });
+    expect(checked({ ...report, reporter_id: "somebody else" })).toBeNull();
+    expect(checked({ ...report, description: "Picture check: https://elsewhere.example/x" })).toBeNull();
   });
 
   it("never shows moderators a picture from a message", async () => {

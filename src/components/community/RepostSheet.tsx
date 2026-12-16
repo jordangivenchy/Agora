@@ -19,6 +19,7 @@ import { createClient } from "@/lib/supabase-browser";
 import useEscapeClose from "@/lib/useEscapeClose";
 import RichText from "./RichText";
 import { stripClipLink } from "@/lib/clipVertical/link";
+import { videoInBody } from "@/lib/videos/link";
 import { CommunityTile, type PostRow } from "./PostCard";
 import { POST_BODY_MAX } from "./PostComposer";
 import "./post-actions.css";
@@ -68,8 +69,8 @@ export default function RepostSheet({
 
   /* What's shared: the original when this is a repost of one. */
   const orig = p.is_repost
-    ? { title: p.orig_title ?? "", body: p.orig_body, image: p.orig_image_url, community: p.orig_community_name, author: p.orig_author_username }
-    : { title: p.title, body: p.body, image: p.image_url, community: p.community_name, author: p.author_username };
+    ? { title: p.orig_title ?? "", body: p.orig_body, image: p.orig_image_url ?? videoInBody(p.orig_body)?.poster ?? null, community: p.orig_community_name, author: p.orig_author_username }
+    : { title: p.title, body: p.body, image: p.image_url ?? videoInBody(p.body)?.poster ?? null, community: p.community_name, author: p.author_username };
 
   const { id: postId, is_repost: isRepost, community_id: postCommunity, orig_community_name: origCommunity } = p;
   useEffect(() => {

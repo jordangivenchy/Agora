@@ -9,6 +9,8 @@
    the same link as the clip it always was. No server code in here: the
    post's page loads this. */
 
+import { stripVideoLink } from "@/lib/videos/link";
+
 const CLIP = "/clips/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})";
 const UPRIGHT = new RegExp(`${CLIP}\\?(?:[^\\s#]*&)?vertical=1(?![^\\s&#])`, "i");
 const ANY = new RegExp(CLIP, "i");
@@ -21,13 +23,13 @@ export function clipIdInBody(body: string | null | undefined): string | null {
 
 const LINK = /\S*\/clips\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\S*/gi;
 
-/** The body without its clip link: the clip is shown as a player or a
-    chip wherever the post renders, so the bare URL would only repeat it
-    as a line of text. Empty string when the link was all there was. */
+/** The body without its clip link, or an uploaded video's: each is shown
+    as a player or a chip wherever the post renders, so the bare URL would
+    only repeat it as a line of text. Empty string when the link was all there was. */
 export function stripClipLink(body: string | null | undefined): string {
   if (!body) return "";
-  if (!clipIdInBody(body)) return body;
-  return body
+  if (!clipIdInBody(body)) return stripVideoLink(body);
+  return stripVideoLink(body)
     .replace(LINK, "")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")

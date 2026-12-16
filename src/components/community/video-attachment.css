@@ -1,0 +1,27 @@
+/* A video in the post window (VideoAttachment). */
+.va { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 2px; flex-shrink: 0; }
+.va-note { margin: 0; padding: 10px 0 2px; font-size: 12.5px; color: rgba(238, 238, 245, 0.6); flex-shrink: 0; }
+.va-row { display: flex; align-items: flex-start; gap: 10px; }
+.va-shot { position: relative; display: block; max-width: 80%; border-radius: 12px; overflow: hidden; border: var(--edge); background: #000; }
+.va-shot video,
+.va-shot img { display: block; height: 170px; max-width: 100%; min-width: 64px; object-fit: contain; }
+.va-shot.is-small video,
+.va-shot.is-small img { height: 120px; }
+.va-play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; }
+.va-play span { display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 50%; background: #000; border: var(--edge-strong); }
+.va-play svg { fill: currentColor; margin-left: 2px; }
+.va-play:focus-visible { outline: 2px solid #ffb700; outline-offset: -3px; border-radius: 12px; }
+.va-length { position: absolute; left: 8px; bottom: 8px; padding: 2px 6px; border-radius: 6px; background: #000; color: #fff; font: 600 11.5px/1.3 "DM Sans", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; }
+.va-cut { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 1.45; color: rgba(238, 238, 245, 0.7); }
+.va-cut b { color: #f5f5f0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.va-cut input { width: 100%; max-width: 420px; height: 28px; margin: 0; accent-color: #ffb700; cursor: pointer; }
+.va-stage { display: flex; flex-direction: column; gap: 7px; max-width: 420px; font-size: 13px; font-weight: 600; color: #f5f5f0; font-variant-numeric: tabular-nums; }
+.va-stage small { font-size: 11.5px; font-weight: 400; color: rgba(238, 238, 245, 0.55); }
+.va-bar { display: block; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, 0.18); }
+.va-bar i { display: block; height: 100%; border-radius: 2px; background: #ffb700; transition: width 0.2s linear; }
+.va-bar.is-waiting i { width: 30%; animation: va-wait 1.4s ease-in-out infinite alternate; }
+@keyframes va-wait { from { transform: translateX(0); } to { transform: translateX(233%); } }
+@media (prefers-reduced-motion: reduce) {
+  .va-bar i { transition: none; }
+  .va-bar.is-waiting i { width: 100%; animation: none; opacity: 0.6; }
+}

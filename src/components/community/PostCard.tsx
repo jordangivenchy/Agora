@@ -20,7 +20,7 @@ import type { ReactNode } from "react";
 import { Icon } from "@/components/icons";
 import RichText from "./RichText";
 import { clipIdInBody, stripClipLink } from "@/lib/clipVertical/link";
-import { FeedClip } from "./ClipEmbed";
+import { FeedClip, VideoStill } from "./ClipEmbed";
 import { openImage } from "@/lib/lightbox";
 import PostTopicQueue from "./PostTopicQueue";
 import VerifiedMark from "@/components/VerifiedMark";
@@ -249,6 +249,7 @@ export function RepostEmbed({ post: p, onOpenOriginal }: { post: PostRow; onOpen
           <RichText text={stripClipLink(p.orig_body)} />
         </div>
       )}
+      <VideoStill body={p.orig_body} />
       <ClipChip clipId={clipIdInBody(p.orig_body)} small />
       {p.orig_image_url && (
         <button type="button" onClick={(e) => { e.stopPropagation(); if (p.orig_image_url) openImage(p.orig_image_url); }} style={{ display: "block", padding: 0, border: "none", background: "none", cursor: "zoom-in", marginTop: 6, maxWidth: "100%" }}>
@@ -486,7 +487,7 @@ export default function PostCard<P extends PostRow>({
           </div>
         )}
         {compact
-          ? <ClipChip clipId={clipIdInBody(p.body)} small />
+          ? <><VideoStill body={p.body} /><ClipChip clipId={clipIdInBody(p.body)} small /></>
           : <FeedClip post={p} otherwise={<ClipChip clipId={clipIdInBody(p.body)} />} />}
         {p.image_url && (feed ? (
           /* In the feed's narrow column (Jordan, 2026-12-08: narrow, and

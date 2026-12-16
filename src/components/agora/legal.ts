@@ -267,9 +267,9 @@ export function privacySections(): LegalSection[] {
             "Supabase: the database, sign-in and stored pictures.",
             "Vercel: the website.",
             "LiveKit: live audio and video, and recording.",
-            "Cloudflare: storage of recordings.",
+            "Cloudflare: storage of recordings and of videos added to posts.",
             "Google: sign-in with Google, and the AI model that writes transcripts, checks the claims of fact made in recordings, and sorts what was argued for the anonymous totals.",
-            "OpenAI: an automatic check of pictures added on the website, for nudity, gore and self-harm. It is sent the picture, not who added it.",
+            "OpenAI: an automatic check of pictures and videos added on the website, for nudity, gore and self-harm. It is sent the picture, or stills from the video, not who added it.",
             "Discord: sign-in with Discord, and your beta key if you get it there.",
             "Anthropic: a second AI model for Agora's assistant, when that is switched on.",
             "Resend: email.",
@@ -302,7 +302,7 @@ export function privacySections(): LegalSection[] {
       title: "5. How long we keep it",
       body: [
         "We keep your account until you delete it. When you do, your profile, sign-in details, follows, blocks and settings are removed; discussions you took part in are kept for the other people in them, shown as from a deleted account.",
-        "Recordings are deleted 30 days after the room ends, and with them their transcripts, fact checks and clips. The notes that tell a transcript who was speaking are deleted after 35 days. Backups and server logs are kept for a limited time.",
+        "Recordings are deleted 30 days after the room ends, and with them their transcripts, fact checks and clips. A video you add to a post is deleted within about two days of the post. The notes that tell a transcript who was speaking are deleted after 35 days. Backups and server logs are kept for a limited time.",
       ],
     },
     {

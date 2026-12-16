@@ -22,6 +22,8 @@ import { sessionUser } from "@/lib/session";
 import { BODY_MIN, NAME_MIN, cleanTextError } from "@/lib/cleanText";
 import { navigateTo } from "@/lib/progress";
 import { clipLink } from "@/lib/clipVertical/link";
+import { LINK_ROOM } from "@/lib/videos/link";
+import { VideoStopped, usePostVideo } from "@/lib/videos/usePostVideo";
 
 export type ComposeClip = { id: string; title: string; duration: string | null };
 export type ComposeRequest = { to?: "profile" | string; clip?: ComposeClip };
@@ -48,6 +50,9 @@ export default function GlobalPostComposer() {
   const [image, setImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [gifUrl, setGifUrl] = useState<string | null>(null);
+  const video = usePostVideo(!!req);
+  const { reset: resetVideo, send: sendVideo } = video;
+  const hasVideo = !!video.picked || !!video.kept;
   const [topic, setTopic] = useState<TopicDraft>(EMPTY_TOPIC);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +91,8 @@ export default function GlobalPostComposer() {
     setTitle(""); setBody(""); setTagId(""); setGifUrl(null); setTopic(EMPTY_TOPIC); setError(null);
     setTallMade(null); setTall(false);
     pickImage(null);
-  }, [pickImage]);
+    resetVideo();
+  }, [pickImage, resetVideo]);
 
   /* Open: sign-in gate, then boards (mine first-class, others' u/ boards out), tags, verified. */
   const open = useCallback(async (r: ComposeRequest) => {
@@ -140,8 +146,9 @@ export default function GlobalPostComposer() {
     if (!req || !userId || busy) return;
     const t = title.trim();
     if (!composeCommunity || !t) return;
-    if (body.length > POST_BODY_MAX) {
-      setError(`Post body is too long (${body.length.toLocaleString()} / ${POST_BODY_MAX.toLocaleString()} characters).`);
+    const most = POST_BODY_MAX - (hasVideo ? LINK_ROOM : 0);
+    if (body.length > most) {
+      setError(`Post body is too long (${body.length.toLocaleString()} / ${most.toLocaleString()} characters).`);
       return;
     }
     const issue = cleanTextError(t, NAME_MIN) ?? cleanTextError(body, BODY_MIN);
@@ -161,8 +168,17 @@ export default function GlobalPostComposer() {
         return;
       }
     }
-    /* A clip rides as its link at the end of the body (ClipEmbed keys off it). */
-    const text = [body.trim(), req.clip ? clipLink(window.location.origin, req.clip.id, tall) : ""].filter(Boolean).join("\n\n");
+    let videoAt: string | null = null;
+    try {
+      videoAt = await sendVideo();
+    } catch (e) {
+      setBusy(false);
+      if (!(e instanceof VideoStopped)) setError((e as Error).message);
+      return;
+    }
+    /* A clip rides as its link at the end of the body, and so does a
+       video (ClipEmbed keys off them). */
+    const text = [body.trim(), videoAt, req.clip ? clipLink(window.location.origin, req.clip.id, tall) : ""].filter(Boolean).join("\n\n");
     const { data, error: err } = await supabase
       .from("community_posts")
       .insert({ community_id: composeCommunity, author_id: userId, title: t, body: text || null, tag_id: tagId || null, image_url: imageUrl ?? gifUrl })
@@ -191,7 +207,7 @@ export default function GlobalPostComposer() {
     close();
     window.dispatchEvent(new CustomEvent("agora:post-created", { detail: { id, communityId: composeCommunity, topicNote } }));
     if (!onProfile) navigateTo(router, pathFor.post(id));
-  }, [req, userId, busy, title, composeCommunity, body, image, gifUrl, tagId, topic, tall, supabase, close, router]);
+  }, [req, userId, busy, title, composeCommunity, body, image, gifUrl, hasVideo, sendVideo, tagId, topic, tall, supabase, close, router]);
 
   if (!req) return null;
   return (
@@ -210,6 +226,7 @@ export default function GlobalPostComposer() {
       gifUrl={gifUrl}
       onPickImage={pickImage}
       onGif={setGifUrl}
+      video={video}
       busy={busy}
       error={error}
       canSubmit={!busy && !!title.trim() && !!composeCommunity}

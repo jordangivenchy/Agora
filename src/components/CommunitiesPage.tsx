@@ -40,8 +40,10 @@ import PostCard, { InlineVotes, PinnedBadge, RoleBadge, TagChip, VoteBox, pictur
 import PostListSkeleton from "./community/PostListSkeleton";
 import InviteFriends from "./community/InviteFriends";
 import ReplayEmbed from "./community/ReplayEmbed";
-import ClipEmbed from "./community/ClipEmbed";
+import ClipEmbed, { VideoStill } from "./community/ClipEmbed";
 import { stripClipLink } from "@/lib/clipVertical/link";
+import { LINK_ROOM, stripVideoLink, videoInBody, videoLinkIn } from "@/lib/videos/link";
+import { VideoStopped, usePostVideo } from "@/lib/videos/usePostVideo";
 import useReelVotes from "@/lib/useReelVotes";
 import { openImage } from "@/lib/lightbox";
 import PostTopicQueue from "./community/PostTopicQueue";
@@ -116,13 +118,14 @@ type Post = PostRow;
 
 /* A post being edited, every field as it stands in the composer: the
    picture kept (`imageUrl`, a GIF's too) or a new one picked (`file`,
-   shown from `preview`). It starts as the post was written. */
+   shown from `preview`). It starts as the post was written, its video's
+   link aside: that is shown as the video (editVideo). */
 type EditDraft = {
   id: string; title: string; body: string; tagId: string;
   imageUrl: string | null; file: File | null; preview: string | null;
 };
 const draftFor = (p: Post): EditDraft => ({
-  id: p.id, title: p.title, body: p.body ?? "", tagId: p.tag_id ?? "",
+  id: p.id, title: p.title, body: stripVideoLink(p.body), tagId: p.tag_id ?? "",
   imageUrl: p.image_url ?? null, file: null, preview: null,
 });
 
@@ -309,6 +312,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   /* Editing a post's body, as on Reddit: the author only, in the post's
      own view (edit_post). */
   const [editing, setEditing] = useState<EditDraft | null>(null);
+  const editVideo = usePostVideo(!!editing);
+  const { reset: resetEditVideo, send: sendEditVideo } = editVideo;
+  const hasEditVideo = !!editVideo.picked || !!editVideo.kept;
   const close = onClose ?? (() => navigateTo(router, "/"));
   const onStartDiscussion = startDiscussion ?? ((communityId: string, communityName: string) => requestCreate({ motion: "", topic: "", communityId, communityName }));
   const { openUserMenu } = useUserMenu();
@@ -399,6 +405,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   const [newBody, setNewBody] = useState("");
   const [newTagId, setNewTagId] = useState<string>("");
   const [newImage, setNewImage] = useState<File | null>(null);
+  const newVideo = usePostVideo(composing);
+  const { reset: resetNewVideo, send: sendNewVideo } = newVideo;
+  const hasNewVideo = !!newVideo.picked;
   const [newImagePreview, setNewImagePreview] = useState<string | null>(null);
   /* GIPHY picks (mutually exclusive with a file attachment). */
   const [newGifUrl, setNewGifUrl] = useState<string | null>(null);
@@ -935,8 +944,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     const action = takePendingPostAction(openPost.id);
     if (action !== "edit" || openPost.author_id !== userId) return;
     const p = openPost;
-    queueMicrotask(() => setEditing(draftFor(p)));
-  }, [openPost, userId]);
+    queueMicrotask(() => { setEditing(draftFor(p)); resetEditVideo(videoLinkIn(p.body)); });
+  }, [openPost, userId, resetEditVideo]);
   const [pendingSlug, setPendingSlug] = useState<string | null>(null);
   const resolvingPostRef = useRef(false);
   /* The post being fetched by its id, for the placeholder while it comes. */
@@ -1177,7 +1186,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     const communityId = selected !== "all" ? selected : composeCommunity;
     const title = newTitle.trim();
     if (!communityId || !title) return;
-    if (newBody.length > BODY_MAX) { setError(`Post body is too long (${newBody.length.toLocaleString()} / ${BODY_MAX.toLocaleString()} characters).`); return; }
+    const most = BODY_MAX - (hasNewVideo ? LINK_ROOM : 0);
+    if (newBody.length > most) { setError(`Post body is too long (${newBody.length.toLocaleString()} / ${most.toLocaleString()} characters).`); return; }
     { const issue = cleanTextError(title, NAME_MIN) ?? cleanTextError(newBody, BODY_MIN); if (issue) { setError(issue); return; } }
     setBusy(true);
     let imageUrl: string | null = null;
@@ -1190,11 +1200,20 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         return;
       }
     }
+    let videoAt: string | null = null;
+    try {
+      setError(null);
+      videoAt = await sendNewVideo();
+    } catch (e) {
+      setBusy(false);
+      if (!(e instanceof VideoStopped)) setError((e as Error).message);
+      return;
+    }
     const { data: inserted, error: err } = await supabase.from("community_posts").insert({
       community_id: communityId,
       author_id: userId,
       title,
-      body: newBody.trim() || null,
+      body: [newBody.trim(), videoAt].filter(Boolean).join("\n\n") || null,
       tag_id: newTagId || null,
       image_url: imageUrl ?? newGifUrl,
     }).select("id").single();
@@ -1215,7 +1234,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         await attachPostTopic(supabase, (inserted as { id: string }).id, newTopic, title);
       } catch (e) {
         setBusy(false);
-        setNewTitle(""); setNewBody(""); setNewTagId(""); setNewGifUrl(null); pickImage(null);
+        setNewTitle(""); setNewBody(""); setNewTagId(""); setNewGifUrl(null); pickImage(null); resetNewVideo();
         setNewTopic(EMPTY_TOPIC);
         setError(`Posted, but the conversation wasn't attached: ${e instanceof Error ? e.message : "try again"}`);
         loadPosts();
@@ -1229,8 +1248,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     setNewTitle(""); setNewBody(""); setNewTagId("");
     setNewGifUrl(null);
     pickImage(null);
+    resetNewVideo();
     loadPosts();
-  }, [supabase, requireAuth, selected, composeCommunity, newTitle, newBody, newTagId, newImage, newGifUrl, newTopic, userId, loadPosts, pickImage]);
+  }, [supabase, requireAuth, selected, composeCommunity, newTitle, newBody, newTagId, newImage, newGifUrl, hasNewVideo, sendNewVideo, resetNewVideo, newTopic, userId, loadPosts, pickImage]);
 
   const submitComment = useCallback(async (parentId: string | null, body: string, image: File | null, gif: string | null = null) => {
     if (busy || !openPost || !requireAuth()) return; // busy: Enter can auto-repeat
@@ -1542,8 +1562,9 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   const startEdit = useCallback((post: Post) => {
     if (!requireAuth()) return;
     setEditing(draftFor(post));
+    resetEditVideo(videoLinkIn(post.body));
     if (openPost?.id !== post.id) navigateTo(router, pathFor.post(post.id));
-  }, [requireAuth, openPost, router]);
+  }, [requireAuth, openPost, router, resetEditVideo]);
   /* A new picture for the post being edited; picking a GIF or removing
      the picture comes through here with null. */
   const pickEditImage = useCallback((file: File | null) => {
@@ -1555,17 +1576,19 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
   }, []);
   const closeEdit = useCallback(() => {
     setEditing((x) => { if (x?.preview) URL.revokeObjectURL(x.preview); return null; });
+    resetEditVideo();
     setError(null);
-  }, []);
+  }, [resetEditVideo]);
   const saveEdit = useCallback(async () => {
     if (!editing || busy) return;
     const before = openPost?.id === editing.id ? openPost : posts.find((p) => p.id === editing.id);
     if (!before) return;
-    const body = editing.body.trim();
+    let body = editing.body.trim();
+    const most = BODY_MAX - (hasEditVideo ? LINK_ROOM : 0);
     /* A repost's title and picture are its original's: only the take is yours. */
     const title = before.is_repost ? before.title : editing.title.trim();
     if (!title) { setError("A post needs a title."); return; }
-    if (body.length > BODY_MAX) { setError(`Post is too long (${body.length.toLocaleString()} / ${BODY_MAX.toLocaleString()} characters).`); return; }
+    if (body.length > most) { setError(`Post is too long (${body.length.toLocaleString()} / ${most.toLocaleString()} characters).`); return; }
     { const issue = cleanTextError(title, NAME_MIN) ?? cleanTextError(body, BODY_MIN); if (issue) { setError(issue); return; } }
     setBusy(true);
     let imageUrl = editing.imageUrl;
@@ -1577,6 +1600,14 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         setError(e instanceof Error ? e.message : "Image upload failed.");
         return;
       }
+    }
+    try {
+      setError(null);
+      body = [body, await sendEditVideo()].filter(Boolean).join("\n\n");
+    } catch (e) {
+      setBusy(false);
+      if (!(e instanceof VideoStopped)) setError((e as Error).message);
+      return;
     }
     const titleChanged = !before.is_repost && title !== before.title;
     const imageChanged = !before.is_repost && (imageUrl ?? null) !== (before.image_url ?? null);
@@ -1608,7 +1639,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
     setOpenPost((p) => (p && p.id === editing.id ? { ...p, ...patch } : p));
     setPosts((ps) => ps.map((p) => (p.id === editing.id ? { ...p, ...patch } : p)));
     closeEdit();
-  }, [editing, busy, supabase, openPost, posts, userId, tagsByCommunity, closeEdit]);
+  }, [editing, busy, supabase, openPost, posts, userId, hasEditVideo, sendEditVideo, tagsByCommunity, closeEdit]);
 
   /* Mods pin/unpin root comments; pinned threads float to the top. */
   const togglePin = useCallback(async (comment: Comment) => {
@@ -1768,14 +1799,15 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         <p className="m-0 text-[12.5px] font-medium" style={{ color: "rgba(238,238,245,0.88)", marginTop: 5 }}>
           <RichText text={p.orig_title ?? ""} inline />
         </p>
-        {p.orig_body && (
+        {stripVideoLink(p.orig_body) && (
           <div className="text-[11.5px]" style={{
             color: "rgba(238,238,245,0.55)", marginTop: 4, lineHeight: 1.5,
             display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden",
           }}>
-            <RichText text={p.orig_body} />
+            <RichText text={stripVideoLink(p.orig_body)} />
           </div>
         )}
+        <VideoStill body={p.orig_body} />
         {p.orig_image_url && (
           <button type="button" onClick={(e) => { e.stopPropagation(); if (p.orig_image_url) openImage(p.orig_image_url); }} aria-label="Open image" style={{ display: "block", padding: 0, border: "none", background: "none", cursor: "zoom-in", marginTop: 6, maxWidth: "100%" }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -3703,6 +3735,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                     gifUrl={newGifUrl}
                     onPickImage={pickImage}
                     onGif={setNewGifUrl}
+                    video={newVideo}
                     busy={busy}
                     error={error}
                     canSubmit={!busy && !!newTitle.trim() && !(selected === "all" && !composeCommunity)}
@@ -3710,7 +3743,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
                     mentions={!!userId}
                     maxLength={BODY_MAX}
                     onSubmit={submitPost}
-                    onClose={() => { setComposing(false); setNewTagId(""); setNewTopic(EMPTY_TOPIC); pickImage(null); }}
+                    onClose={() => { setComposing(false); setNewTagId(""); setNewTopic(EMPTY_TOPIC); pickImage(null); resetNewVideo(); }}
                     canAttachTopic={meVerified}
                     topic={newTopic}
                     onTopic={setNewTopic}
@@ -3849,7 +3882,8 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
         if (!p) return null;
         const repost = !!p.is_repost;
         const unchanged = editing.title.trim() === p.title
-          && editing.body.trim() === (p.body ?? "").trim()
+          && editing.body.trim() === stripVideoLink(p.body).trim()
+          && !editVideo.picked && !editVideo.reading && (editVideo.kept?.id ?? null) === (videoInBody(p.body)?.id ?? null)
           && (editing.tagId || null) === (p.tag_id ?? null)
           && !editing.file && (editing.imageUrl ?? null) === (p.image_url ?? null);
         return (
@@ -3869,6 +3903,7 @@ export default function CommunitiesPage({ open = true, onClose, onStartDiscussio
             gifUrl={editing.imageUrl}
             onPickImage={pickEditImage}
             onGif={(u) => setEditing((x) => (x ? { ...x, imageUrl: u } : x))}
+            video={editVideo}
             busy={busy}
             error={error}
             canSubmit={!busy && !unchanged && (repost || !!editing.title.trim())}

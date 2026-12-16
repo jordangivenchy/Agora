@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { leftLabel, moreUpright, pickPlaying, uprightPosts, withVideos, type ReelPost } from "./clipReel";
+import { leftLabel, moreVideos, pickPlaying, videoPosts, withVideos, type ReelPost } from "./clipReel";
 
 const CLIP = "dced1f3d-6d6e-4774-92be-744c4b761a70";
 const ROOM = "ef202fa5-9e28-44a1-b110-7b630c509b20";
@@ -36,8 +36,8 @@ describe("which clip plays", () => {
 describe("what the reel shows", () => {
   it("is the posts with an upright clip of their own, once each", () => {
     const posts = [post("a", `${LINK}?vertical=1`), post("b", LINK), post("c", "words"), post("d", `${LINK}?vertical=1`, { is_repost: true }), post("a", `${LINK}?vertical=1`), post("e", `${LINK}?vertical=1`)];
-    expect(uprightPosts(posts).map((p) => p.id)).toEqual(["a", "e"]);
-    expect(uprightPosts(posts, new Set(["a"])).map((p) => p.id)).toEqual(["e"]);
+    expect(videoPosts(posts).map((p) => p.id)).toEqual(["a", "e"]);
+    expect(videoPosts(posts, new Set(["a"])).map((p) => p.id)).toEqual(["e"]);
   });
 
   it("leaves out a clip whose recording is gone or kept private", async () => {
@@ -48,12 +48,23 @@ describe("what the reel shows", () => {
     }
   });
 
+  it("has the videos people upload in it too, with no clip looked up for them", async () => {
+    const own = "https://agorasphere.net/videos/bbbbbbbbccccddddeeeeffffffffffff/kkkkkkkkllllmmmmnnnnoooooooooooo?s=1280x720";
+    const posts = videoPosts([post("v", `Words\n\n${own}`), post("r", own, { is_repost: true }), post("a", `${LINK}?vertical=1`)]);
+    expect(posts.map((p) => p.id)).toEqual(["v", "a"]);
+    const items = await withVideos(database([]).client, posts);
+    expect(items[0]).toMatchObject({ clip: null, width: 1280, height: 720, src: "/videos/bbbbbbbbccccddddeeeeffffffffffff/kkkkkkkkllllmmmmnnnnoooooooooooo.mp4" });
+    expect(items[1]).toMatchObject({ clip: { id: CLIP, room: { id: ROOM } }, width: 9, height: 16 });
+    const noClips = { from: () => { throw new Error("asked"); } } as unknown as SupabaseClient;
+    expect(await withVideos(noClips, [posts[0]])).toHaveLength(1);
+  });
+
   it("reads on through the feed until it ends", async () => {
     const full = Array.from({ length: 100 }, (_, i) => item(post(`t${i}`, "words"), `2026-12-14T00:00:${String(i % 60).padStart(2, "0")}Z`));
     const db = database([full, [item(post("z", `${LINK}?vertical=1`), "2026-12-13T00:00:00Z")]]);
-    const first = await moreUpright(db.client, true, null, new Set());
+    const first = await moreVideos(db.client, true, null, new Set());
     expect(first).toEqual({ items: [], next: "2026-12-14T00:00:00Z" });
-    const second = await moreUpright(db.client, true, first.next, new Set());
+    const second = await moreVideos(db.client, true, first.next, new Set());
     expect(second.items.map((i) => i.post.id)).toEqual(["z"]);
     expect(second.next).toBeNull();
     expect(db.rpc.mock.calls.map((c) => (c as unknown as [string, { p_filter: string; p_before: string | null }])[1])).toMatchObject([{ p_filter: "all", p_before: null }, { p_filter: "all", p_before: "2026-12-14T00:00:00Z" }]);
@@ -61,7 +72,7 @@ describe("what the reel shows", () => {
 
   it("is what is popular for somebody signed out", async () => {
     const db = database([[]]);
-    await moreUpright(db.client, false, null, new Set());
+    await moreVideos(db.client, false, null, new Set());
     expect(db.rpc).toHaveBeenCalledWith("get_home_feed", expect.objectContaining({ p_filter: "popular" }));
   });
 });

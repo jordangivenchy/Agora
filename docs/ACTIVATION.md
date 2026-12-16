@@ -132,6 +132,26 @@ with its bearer token, `&room=<id>` for a thumbnail, and use the `url` it
 gets back. Once it does, the upload rules on the three buckets can be
 dropped, and nobody can go round the check.
 
+### Videos in posts — `postVideos: true`
+
+On by themselves once the picture check and the recordings' storage (3) are.
+A post can carry a video of up to 2 minutes (`src/lib/videos`). The browser
+cuts it and makes it 720p, sends it in 4 MB pieces to
+`POST /api/videos/<id>/part/<n>`, and `POST /api/videos/<id>/finish` puts it
+together, looks at a still every 2 seconds and at every cut, and only then
+keeps it at `videos/<user>/<id>.mp4` in the bucket. Unlike pictures, no key
+means no videos. 20 a day a person. The daily maintenance run deletes videos
+that no post links to any more. Recordings of rooms are untouched by any of
+this: they have no 2 minute limit.
+
+OpenAI's free tier allows 250 checks a minute and 5,000 a day, which is about
+80 full-length videos a day; past a minute's worth a video waits its turn.
+
+The phone app shows such a post with the video's address as a plain link (it
+opens the video in the browser). To play it there, the app needs what
+`src/lib/videos/link.ts` does: `videoInBody` for the address, the picture and
+the shape, and `stripVideoLink` for the words.
+
 ## Blocked words
 
 One list, `src/lib/blockedTerms.json`, with a severity per term: 3 hate

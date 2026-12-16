@@ -27,7 +27,7 @@
    standing caveat and the brand. */
 
 import { displayName } from "@/lib/names";
-import { checkedPicture } from "@/lib/pictures/report";
+import { checked } from "@/lib/pictures/report";
 import { pathFor } from "@/lib/routes";
 import { replayPath, roomPath, userPath } from "@/lib/urls";
 
@@ -493,21 +493,21 @@ export function reportMessage(
   const when = timeChip(report.created_at, "R");
   const written = report.context === "post" ? "post" : report.context === "comment" ? "comment" : null;
   const writtenUrl = written && report.post_id ? `${origin}${pathFor.post(report.post_id, written === "comment" ? report.comment_id : null)}` : null;
-  const picture = checkedPicture(report);
-  if (picture) {
+  const about = checked(report);
+  if (about) {
     return card(origin, {
-      title: "A picture to look at",
+      title: `A ${about.what} to look at`,
       url: target,
       color: DISCORD_YELLOW,
       lines: [
-        `The automatic check wasn't sure about a picture **${person(reported, origin)}** added${when ? ` ${when}` : ""}. It is up on the site.`,
+        `The automatic check wasn't sure about a ${about.what} **${person(reported, origin)}** added${when ? ` ${when}` : ""}. It is up on the site.`,
         "",
         `${TREE}It may be: **${clip(reasonLabel(report.reason) || "something else", 120)}**`,
-        `${TREE}**[Open the picture](${picture})**`,
+        `${TREE}**[Open the ${about.what}](${about.what === "video" ? origin : ""}${about.url})**`,
         "",
         "*Handle it in the app, then say what was done in a thread here.*",
       ],
-      note: "Picture check",
+      note: "Automatic check",
     });
   }
   return card(origin, {

@@ -16,6 +16,10 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.join(__dirname),
   },
+  /* The server looks inside uploaded videos with ffmpeg, a program of its
+     own (lib/videos/look): it goes along with the one route that runs it. */
+  serverExternalPackages: ["ffmpeg-static"],
+  outputFileTracingIncludes: { "/api/videos/*/finish": ["./node_modules/ffmpeg-static/ffmpeg*"] },
   /* The phone app's web preview (mobile/, Metro on :8081) calls this
      server's API from another origin. Development only; phones have no
      origin and production answers agorasphere.net itself. */

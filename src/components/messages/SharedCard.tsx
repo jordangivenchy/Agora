@@ -24,6 +24,7 @@ import { progressOnClick } from "@/lib/progress";
 import { displayName } from "@/lib/names";
 import type { SharedThing } from "@/lib/postShare";
 import { stripClipLink } from "@/lib/clipVertical/link";
+import { videoInBody } from "@/lib/videos/link";
 import { formatClipDuration } from "@/components/clips/ClipTile";
 import type { PostRow } from "@/components/community/PostCard";
 import "@/components/community/post-list.css";
@@ -59,10 +60,11 @@ async function loadPost(postId: string, commentId: string | null): Promise<Card 
   const { data: who } = row.author_id
     ? await supabase.from("users").select("avatar_url").eq("id", row.author_id).maybeSingle()
     : { data: null };
+  const video = videoInBody(row.body);
   const body = stripClipLink(row.body).replace(/\s+/g, " ").trim();
   return {
     href: pathFor.post(row.id, commentId),
-    kicker: commentId ? { icon: "message-circle", text: "Comment on a post" } : null,
+    kicker: commentId ? { icon: "message-circle", text: "Comment on a post" } : video ? { icon: "video", text: "Video in a post" } : null,
     by: {
       id: row.author_id, username: row.author_username, display_name: row.author_display_name,
       avatar_url: (who as { avatar_url: string | null } | null)?.avatar_url ?? null,
@@ -70,7 +72,7 @@ async function loadPost(postId: string, commentId: string | null): Promise<Card 
     where: row.community_name.startsWith("@") ? null : row.community_name,
     title: row.title,
     body: body || null,
-    picture: row.image_url,
+    picture: row.image_url ?? video?.poster ?? null,
     video: false,
   };
 }

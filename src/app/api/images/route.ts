@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase-server";
 import { createAdminClient, hasAdminCredentials } from "@/lib/supabase-admin";
 import { isRoomUuid } from "@/lib/roomLifecycle";
-import { REFUSAL, checkStills, pictureCheckOn, type Concern } from "@/lib/pictures/check";
+import { checkStills, pictureCheckOn, refusal, type Concern } from "@/lib/pictures/check";
 import { readPicture } from "@/lib/pictures/read";
 import { MOST_UPLOAD_BYTES, PICTURE_USES, type PictureUse } from "@/lib/pictures/uses";
-import { PICTURE_CHECK } from "@/lib/pictures/report";
+import { tellModerators } from "@/lib/pictures/tell";
 
 /* The one way a picture gets onto the site: looked at first
    (lib/pictures/check), kept only if it passes.
@@ -36,26 +36,6 @@ function placeFor(use: PictureUse, uid: string, ext: string, room: string | null
   }
 }
 
-/* A picture the check wasn't sure of goes up, and into the moderators'
-   queue (/mod) with its address. The report is filed in the name of
-   whoever sent it, as the table wants a person; the queue says it was
-   the check. Never a picture from a message: those are between people. */
-async function tellModerators(uid: string, url: string, concern: Concern) {
-  if (!hasAdminCredentials()) return;
-  const admin = createAdminClient();
-  const { data } = await admin.from("users").select("username").eq("id", uid).maybeSingle();
-  const { error } = await admin.from("user_reports").insert({
-    reporter_id: uid,
-    reported_user_id: uid,
-    reported_username: (data as { username?: string } | null)?.username ?? "(unknown)",
-    reason: concern === "sexual" ? "sexual_content" : concern === "gore" ? "threats_violence" : "other",
-    context: "profile",
-    description: `${PICTURE_CHECK} ${url}`,
-    status: "open",
-  });
-  if (error) console.warn("[pictures] not put in the queue:", error.message);
-}
-
 export async function POST(request: Request) {
   const q = new URL(request.url).searchParams;
   const use = q.get("for") as PictureUse;
@@ -76,7 +56,7 @@ export async function POST(request: Request) {
   if (pictureCheckOn()) {
     const verdict = await checkStills(picture.stills);
     if (!verdict) return no(503, "Pictures can't be checked right now. Try again in a minute.");
-    if (verdict.is === "refused") return no(422, REFUSAL[verdict.concern], { refused: true });
+    if (verdict.is === "refused") return no(422, refusal(verdict.concern), { refused: true });
     if (verdict.is === "unsure") unsure = verdict.concern;
   }
 
@@ -91,7 +71,8 @@ export async function POST(request: Request) {
     return no(500, "The picture couldn't be saved. Try again.");
   }
   const { publicUrl } = store.from(bucket).getPublicUrl(path).data;
-  if (unsure && use !== "message") await tellModerators(user.id, publicUrl, unsure).catch(() => {});
+  /* Never a picture from a message: those are between people. */
+  if (unsure && use !== "message") await tellModerators(user.id, "picture", publicUrl, unsure).catch(() => {});
   /* One that is replaced in place is asked for anew, or the old one shows. */
   return NextResponse.json({ url: fixed && use === "banner" ? `${publicUrl}?v=${Date.now()}` : publicUrl });
 }

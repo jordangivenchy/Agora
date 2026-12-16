@@ -1,17 +1,27 @@
-/* Upright clips in posts, the way X plays video (Jordan, 2026-12-15):
+/* Upright clips and uploaded videos in posts, the way X plays video (Jordan, 2026-12-15):
    one plays by itself, without sound, as it is scrolled to
    (components/clips/FeedVideo); tapping it fills the screen, with sound,
    and a swipe up is the next one (components/clips/ClipReel). Nothing is
-   stored for it: the videos are the ones made on the clips' pages, and
+   stored for it: a clip's video is the one made on the clip's page, and
    what comes next is the home feed's own order, so the people and boards
    somebody has blocked stay out of it. */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PostRow } from "@/components/community/PostCard";
 import { clipIdInBody, verticalFileFor, verticalInBody } from "@/lib/clipVertical/link";
+import { videoInBody } from "@/lib/videos/link";
 
 export type ReelPost = PostRow & { author_avatar_url?: string | null };
-export type ReelItem = { post: ReelPost; clipId: string; src: string; room: { id: string; motion: string | null } };
+export type ReelItem = {
+  post: ReelPost;
+  src: string;
+  width: number;
+  height: number;
+  poster?: string;
+  /** The clip it is, and the discussion that was cut from; null for a
+      video somebody uploaded (lib/videos/link). */
+  clip: { id: string; room: { id: string; motion: string | null } } | null;
+};
 
 /* ── Opening it ── */
 
@@ -28,12 +38,12 @@ export type ReelVote = { id: string; score: number; my_vote: number | null };
 
 /* ── What is in it ── */
 
-/** The posts that show an upright clip of their own: one each per clip
-    and post, in the order given. */
-export function uprightPosts(posts: ReelPost[], seen: ReadonlySet<string> = new Set()): ReelPost[] {
+/** The posts with a video of their own to play, an upright clip or one
+    that was uploaded: once each, in the order given. */
+export function videoPosts(posts: ReelPost[], seen: ReadonlySet<string> = new Set()): ReelPost[] {
   const had = new Set(seen);
   return posts.filter((p) => {
-    if (p.is_repost || !verticalInBody(p.body) || had.has(p.id)) return false;
+    if (p.is_repost || (!verticalInBody(p.body) && !videoInBody(p.body)) || had.has(p.id)) return false;
     had.add(p.id);
     return true;
   });
@@ -42,31 +52,32 @@ export function uprightPosts(posts: ReelPost[], seen: ReadonlySet<string> = new 
 /** Those posts with their videos. A clip whose recording has gone, or
     is kept private by its host, has nothing to show and is left out. */
 export async function withVideos(supabase: SupabaseClient, posts: ReelPost[]): Promise<ReelItem[]> {
-  const ids = [...new Set(posts.map((p) => clipIdInBody(p.body)).filter((x): x is string => !!x))];
-  if (ids.length === 0) return [];
-  const { data } = await supabase.from("clips").select("id, room:debate_rooms(id, motion, recording_url, recording_visibility)").in("id", ids);
+  const ids = [...new Set(posts.map((p) => (videoInBody(p.body) ? null : clipIdInBody(p.body))).filter((x): x is string => !!x))];
+  const { data } = ids.length === 0 ? { data: [] } : await supabase.from("clips").select("id, room:debate_rooms(id, motion, recording_url, recording_visibility)").in("id", ids);
   type Row = { id: string; room: { id: string; motion: string | null; recording_url: string | null; recording_visibility: string | null } | null };
   const rows = new Map(((data ?? []) as unknown as Row[]).map((r) => [r.id, r]));
-  return posts.flatMap((post) => {
+  return posts.flatMap((post): ReelItem[] => {
+    const own = videoInBody(post.body);
+    if (own) return [{ post, src: own.src, poster: own.poster, width: own.width, height: own.height, clip: null }];
     const clipId = clipIdInBody(post.body);
     const room = clipId ? rows.get(clipId)?.room : null;
     if (!clipId || !room || (room.recording_visibility ?? "posted") !== "posted") return [];
     const src = verticalFileFor(room.recording_url, room.id, clipId);
-    return src ? [{ post, clipId, src, room: { id: room.id, motion: room.motion } }] : [];
+    return src ? [{ post, src, width: 9, height: 16, clip: { id: clipId, room: { id: room.id, motion: room.motion } } }] : [];
   });
 }
 
 const PAGE = 100;
 
-/** The next stretch of the home feed with upright clips in it. `before`
+/** The next stretch of the home feed with videos in it. `before`
     is null for the first, and the answer's `next` after that; `next` is
     null at the end. Signed out, the feed has only what is popular. */
-export async function moreUpright(supabase: SupabaseClient, signedIn: boolean, before: string | null, seen: ReadonlySet<string>): Promise<{ items: ReelItem[]; next: string | null }> {
+export async function moreVideos(supabase: SupabaseClient, signedIn: boolean, before: string | null, seen: ReadonlySet<string>): Promise<{ items: ReelItem[]; next: string | null }> {
   const { data, error } = await supabase.rpc("get_home_feed", { p_filter: signedIn ? "all" : "popular", p_limit: PAGE, p_before: before });
   if (error) return { items: [], next: null };
   const rows = (data ?? []) as { kind: string; created_at: string; payload: unknown }[];
   const dated = rows.filter((r) => r.kind !== "live" && r.kind !== "scheduled");
-  const posts = uprightPosts(rows.filter((r) => r.kind === "post").map((r) => r.payload as ReelPost), seen);
+  const posts = videoPosts(rows.filter((r) => r.kind === "post").map((r) => r.payload as ReelPost), seen);
   const oldest = dated.reduce<string | null>((min, r) => (min === null || r.created_at < min ? r.created_at : min), null);
   return { items: await withVideos(supabase, posts), next: dated.length >= PAGE * 0.8 && oldest !== before ? oldest : null };
 }

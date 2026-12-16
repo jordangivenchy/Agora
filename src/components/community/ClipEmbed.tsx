@@ -8,14 +8,19 @@
 
    A link marked as the clip's upright video (lib/clipVertical/link)
    plays that instead, here and in the feed's card (FeedClip). If the
-   video isn't there, the post shows the clip as any other. */
+   video isn't there, the post shows the clip as any other.
+
+   A video somebody uploaded (lib/videos/link) plays the same way, in
+   its own shape. */
 
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase-browser";
 import ReplayPlayer from "@/components/agora/ReplayPlayer";
-import FeedVideo from "@/components/clips/FeedVideo";
+import FeedVideo, { videoBox } from "@/components/clips/FeedVideo";
+import { Icon } from "@/components/icons";
 import type { ReelPost } from "@/lib/clipReel";
 import { clipIdInBody, verticalFileFor, verticalInBody } from "@/lib/clipVertical/link";
+import { videoInBody, type UploadedVideo } from "@/lib/videos/link";
 
 type PostClip = {
   id: string;
@@ -68,16 +73,10 @@ function usePostClip(clipId: string | null): PostClip | null {
   return clipId && loaded?.id === clipId ? loaded : null;
 }
 
-/** The feed's card: an upright clip plays right there, as a picture
-    would show; any other clip is what the card shows for one
-    (`otherwise`). Looked up only as it comes near the screen. */
-export function FeedClip({ post, otherwise }: { post: ReelPost; otherwise: React.ReactNode }) {
-  const tall = verticalInBody(post.body);
+/** Whether something has come near the screen yet. */
+function useNear() {
   const spot = useRef<HTMLDivElement | null>(null);
   const [near, setNear] = useState(false);
-  const [gone, setGone] = useState(false);
-  const clip = usePostClip(tall && near ? clipIdInBody(post.body) : null);
-
   useEffect(() => {
     const el = spot.current;
     if (!el || near) return;
@@ -85,17 +84,78 @@ export function FeedClip({ post, otherwise }: { post: ReelPost; otherwise: React
     seen.observe(el);
     return () => seen.disconnect();
   }, [near]);
+  return [spot, near] as const;
+}
+
+/** An uploaded video, playing where a picture would show. */
+function OwnVideo({ post, video, height }: { post: ReelPost; video: UploadedVideo; height: string }) {
+  const [spot, near] = useNear();
+  const [gone, setGone] = useState<string | null>(null);
+  if (gone === video.src) return <p className="fv-gone">This video couldn&apos;t be loaded.</p>;
+  return (
+    /* Its own presses: the rest of the card opens the post. */
+    <div ref={spot} onClick={(e) => e.stopPropagation()} style={{ marginTop: 8, cursor: "default" }}>
+      {near
+        ? <FeedVideo key={video.src} src={video.src} own={video} post={post} height={height} onGone={() => setGone(video.src)} />
+        : <div className="fv" style={videoBox(height, video)} />}
+    </div>
+  );
+}
+
+/** The picture of a post's uploaded video, with a play mark, where there
+    is no room to play it: a press is the card's. Nothing for other posts. */
+export function VideoStill({ body }: { body: string | null | undefined }) {
+  const video = videoInBody(body);
+  if (!video) return null;
+  return (
+    <span className="fv-still">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={video.poster} alt="A video" loading="lazy" />
+      <span className="fv-play" aria-hidden><Icon name="play" size={15} /></span>
+    </span>
+  );
+}
+
+/** The feed's card: an uploaded video or an upright clip plays right
+    there, as a picture would show; any other clip is what the card shows
+    for one (`otherwise`). */
+export function FeedClip({ post, otherwise }: { post: ReelPost; otherwise: React.ReactNode }) {
+  const video = videoInBody(post.body);
+  return (
+    <>
+      {video && <OwnVideo post={post} video={video} height="520px" />}
+      <TallClip post={post} otherwise={otherwise} />
+    </>
+  );
+}
+
+/* Looked up only as it comes near the screen. */
+function TallClip({ post, otherwise }: { post: ReelPost; otherwise: React.ReactNode }) {
+  const tall = verticalInBody(post.body);
+  const [spot, near] = useNear();
+  const [gone, setGone] = useState(false);
+  const clip = usePostClip(tall && near ? clipIdInBody(post.body) : null);
 
   if (!tall || gone) return <>{otherwise}</>;
   return (
-    /* Its own presses: the rest of the card opens the post. */
     <div ref={spot} onClick={(e) => e.stopPropagation()} style={{ marginTop: 8, cursor: "default" }}>
       {clip?.tall ? <FeedVideo src={clip.tall} post={post} height="520px" onGone={() => setGone(true)} /> : otherwise}
     </div>
   );
 }
 
+/** What the opened post shows of its video or clip. */
 export default function ClipEmbed({ post }: { post: ReelPost }) {
+  const video = videoInBody(post.body);
+  return (
+    <>
+      {video && <OwnVideo post={post} video={video} height="min(620px, 74vh)" />}
+      <ClipPlayer post={post} />
+    </>
+  );
+}
+
+function ClipPlayer({ post }: { post: ReelPost }) {
   const { body } = post;
   const clip = usePostClip(clipIdInBody(body));
   /* The upright video that could not be loaded, if one could not. */

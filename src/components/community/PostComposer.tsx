@@ -17,10 +17,12 @@ import EmojiPicker from "@/components/EmojiPicker";
 import GifPicker from "@/components/community/GifPicker";
 import CommunityPicker from "@/components/community/CommunityPicker";
 import { TagChip } from "@/components/community/PostCard";
+import VideoAttachment from "@/components/community/VideoAttachment";
 import RichEditor, { type RichEditorHandle } from "@/components/community/RichEditor";
 import useEscapeClose from "@/lib/useEscapeClose";
 import { useVisualViewport } from "@/lib/media";
 import { errorNote, fieldStyle, modalCard, modalClose, modalOverlay, modalTitle, pillDark, pillYellow } from "@/components/messages/groups";
+import type { PostVideo } from "@/lib/videos/usePostVideo";
 import { TOPICS } from "@/types/database";
 import { EMPTY_TOPIC, TOPIC_QUEUE_KEYS, type TopicDraft } from "@/lib/postTopics";
 
@@ -58,6 +60,7 @@ export default function PostComposer({
   mode = "new",
   lockedTitle = false,
   attachments = true,
+  video = null,
 }: {
   /** "edit": the post is being changed, not written — Save, not Post. */
   mode?: "new" | "edit";
@@ -65,6 +68,8 @@ export default function PostComposer({
   lockedTitle?: boolean;
   /** False where the post can't carry a picture of its own (a repost). */
   attachments?: boolean;
+  /** The post's own video (lib/videos/usePostVideo), where one can be added. */
+  video?: PostVideo | null;
   /** Verified accounts: the post can carry a conversation people queue into. */
   canAttachTopic?: boolean;
   topic?: TopicDraft;
@@ -99,13 +104,18 @@ export default function PostComposer({
 }) {
   const editorRef = useRef<RichEditorHandle | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const videoRef = useRef<HTMLInputElement | null>(null);
   const [picker, setPicker] = useState<null | "emoji" | "gif">(null);
   const [phone, setPhone] = useState(false);
   /* Phones: the sheet tracks the visual viewport so the keyboard never
      covers the bottom of it. */
   const viewport = useVisualViewport();
   const vv = phone ? viewport : null;
-  useEscapeClose(true, onClose);
+  /* A video on its way: the window stays, and Cancel calls off the video. */
+  const working = !!video?.stage;
+  const back = working ? () => video?.stop() : onClose;
+  const away = working ? () => {} : onClose;
+  useEscapeClose(true, away);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 639px)");
@@ -127,12 +137,19 @@ export default function PostComposer({
   const attachment = imagePreview ?? gifUrl;
 
   /* A picture comes by the Photo button, by paste, or dropped anywhere on
-     the window. */
+     the window; a video by its button, or dropped. One or the other. */
   const [dropping, setDropping] = useState(false);
-  const addPhoto = (file: File | null) => { onPickImage(file); onGif(null); };
+  const addPhoto = (file: File | null) => { onPickImage(file); onGif(null); video?.pick(null); };
+  const takesVideo = !!video?.on && !clip;
+  const addVideo = (file: File) => {
+    if (!video || video.cant()) return;
+    onPickImage(null);
+    onGif(null);
+    video.pick(file);
+  };
   const photoIn = (data: DataTransfer | null) => Array.from(data?.files ?? []).find((f) => f.type.startsWith("image/")) ?? null;
   const onPaste = (e: React.ClipboardEvent) => {
-    const file = attachments ? photoIn(e.clipboardData) : null;
+    const file = attachments && !working ? photoIn(e.clipboardData) : null;
     /* Text copied with its own picture (from a document, a web page) is
        still text. */
     if (!file || e.clipboardData.getData("text/plain")) return;
@@ -143,7 +160,7 @@ export default function PostComposer({
   const onDrag = (e: React.DragEvent) => {
     if (!attachments || !Array.from(e.dataTransfer.types).includes("Files")) return;
     e.preventDefault();
-    setDropping(true);
+    if (!working) setDropping(true);
   };
   const onDrop = (e: React.DragEvent) => {
     setDropping(false);
@@ -151,8 +168,11 @@ export default function PostComposer({
     /* Any file: let go of, it would open in place of the page. */
     e.preventDefault();
     e.stopPropagation();
+    if (working) return;
     const file = photoIn(e.dataTransfer);
+    const film = takesVideo && !file ? Array.from(e.dataTransfer.files).find((f) => f.type.startsWith("video/")) : null;
     if (file) addPhoto(file);
+    else if (film) addVideo(film);
   };
 
   const mediaBtn: CSSProperties = {
@@ -160,10 +180,15 @@ export default function PostComposer({
     background: "#000", border: "var(--edge-strong)", color: "#f5f5f0", fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer",
   };
   const media = attachments ? (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+    <span inert={working} style={{ display: "inline-flex", alignItems: "center", gap: 8, opacity: working ? 0.45 : 1 }}>
       <button type="button" onClick={() => fileRef.current?.click()} style={mediaBtn}>
         <Icon name="image" size={16} /> {imagePreview ? "Change photo" : "Photo"}
       </button>
+      {takesVideo && (
+        <button type="button" onClick={() => { if (!video.cant()) videoRef.current?.click(); }} style={mediaBtn}>
+          <Icon name="video" size={16} /> {video.picked || video.kept ? "Change video" : "Video"}
+        </button>
+      )}
       {giphyEnabled && (
         <span className="relative inline-block cm-popover-host">
           <button type="button" onClick={() => setPicker(picker === "gif" ? null : "gif")} aria-expanded={picker === "gif"} style={mediaBtn}>GIF</button>
@@ -173,6 +198,7 @@ export default function PostComposer({
               onPick={(u) => {
                 onGif(u);
                 onPickImage(null);
+                video?.pick(null);
                 setPicker(null);
               }}
               onClose={() => setPicker(null)}
@@ -183,17 +209,18 @@ export default function PostComposer({
     </span>
   ) : null;
 
+  const ready = canSubmit && !video?.reading;
   const submitBtn = (compact: boolean) => (
     <button
       type="button"
       onClick={onSubmit}
-      disabled={!canSubmit}
+      disabled={!ready}
       style={{
         ...pillYellow,
         height: compact ? 32 : 36,
         padding: compact ? "0 14px" : "0 18px",
-        opacity: canSubmit ? 1 : 0.45,
-        cursor: canSubmit ? "pointer" : "default",
+        opacity: ready ? 1 : 0.45,
+        cursor: ready ? "pointer" : "default",
       }}
     >
       {busy ? (editing ? "Saving…" : "Posting…") : editing ? "Save" : "Post"}
@@ -215,7 +242,7 @@ export default function PostComposer({
     <div
       className="fixed inset-0 z-[1200] flex items-center justify-center p-5 crm-overlay"
       style={modalOverlay}
-      onClick={onClose}
+      onClick={away}
     >
       <div
         role="dialog"
@@ -233,7 +260,7 @@ export default function PostComposer({
           <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 56, flexShrink: 0 }}>
             <button
               type="button"
-              onClick={onClose}
+              onClick={back}
               className="cursor-pointer"
               style={{ background: "none", border: "none", padding: "6px 0", color: "rgba(238,238,245,0.7)", fontSize: 15, fontFamily: "inherit" }}
             >
@@ -245,12 +272,14 @@ export default function PostComposer({
         ) : (
           <div className="flex items-center justify-between" style={{ marginBottom: 12, flexShrink: 0 }}>
             <h2 style={modalTitle}>{heading}</h2>
-            <button type="button" onClick={onClose} aria-label="Close" style={modalClose}>
+            <button type="button" onClick={back} aria-label={working ? "Stop the video" : "Close"} style={modalClose}>
               <Icon name="x" size={14} />
             </button>
           </div>
         )}
 
+        {/* What has been written holds still while its video goes up. */}
+        <div inert={working} style={{ display: "contents" }}>
         {pickCommunity && (
           <div style={{ marginBottom: 10, flexShrink: 0 }}>
             <CommunityPicker
@@ -332,6 +361,16 @@ export default function PostComposer({
               e.target.value = "";
             }}
           />
+          <input
+            ref={videoRef}
+            type="file"
+            accept="video/*"
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.[0]) addVideo(e.target.files[0]);
+              e.target.value = "";
+            }}
+          />
         </div>
 
         {canAttachTopic && onTopic && (() => {
@@ -398,6 +437,8 @@ export default function PostComposer({
           </div>
         )}
 
+        </div>
+
         {clip && (
           <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px 10px", padding: "8px 0 2px", flexShrink: 0, minWidth: 0 }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 9, padding: "6px 12px 6px 7px", borderRadius: 10, background: "#000", border: "var(--edge-strong)", maxWidth: "100%", minWidth: 0 }}>
@@ -462,7 +503,9 @@ export default function PostComposer({
           </div>
         )}
 
-        {error && <p style={{ ...errorNote, marginTop: 8, flexShrink: 0 }}>{error}</p>}
+        {video && <VideoAttachment video={video} small={phone} />}
+
+        {(error ?? video?.problem) && <p role="alert" style={{ ...errorNote, marginTop: 8, flexShrink: 0 }}>{error ?? video?.problem}</p>}
 
         {/* Desktop footer. Phones post from the header. */}
         {!phone && (
@@ -474,7 +517,7 @@ export default function PostComposer({
               </span>
             )}
             <span style={{ flex: 1 }} />
-            <button type="button" onClick={onClose} style={{ ...pillDark, height: 36 }}>
+            <button type="button" onClick={back} style={{ ...pillDark, height: 36 }}>
               Cancel
             </button>
             {submitBtn(false)}

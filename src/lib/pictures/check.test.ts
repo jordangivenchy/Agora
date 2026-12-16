@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkStills, pictureCheckOn, verdictOn } from "./check";
+import { VIDEO, checkStills, pictureCheckOn, verdictOn } from "./check";
 
 const still = Buffer.from("a picture");
 const answer = (scores: object) => new Response(JSON.stringify({ results: [{ category_scores: { sexual: 0, "violence/graphic": 0, ...scores } }] }), { status: 200 });
@@ -54,5 +54,22 @@ describe("asking", () => {
       expect(await checkStills([still])).toBeNull();
     }
     expect(await checkStills([])).toBeNull();
+  });
+  it("waits its turn with a video's many stills, and stops waiting in the end", async () => {
+    vi.useFakeTimers();
+    try {
+      let asked = 0;
+      vi.stubGlobal("fetch", vi.fn(async () => (++asked % 3 ? new Response("too many", { status: 429, headers: { "retry-after": "2" } }) : answer({}))));
+      const passed = checkStills(Array(20).fill(still), VIDEO);
+      await vi.advanceTimersByTimeAsync(140_000);
+      expect(await passed).toEqual({ is: "fine" });
+
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("too many", { status: 429 })));
+      const never = checkStills(Array(20).fill(still), VIDEO);
+      await vi.advanceTimersByTimeAsync(260_000);
+      expect(await never).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

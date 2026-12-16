@@ -20,7 +20,7 @@ import type { ModInitial, ModReport } from "@/lib/modData";
 import { sessionUser } from "@/lib/session";
 import { progressOnClick } from "@/lib/progress";
 import { pathFor } from "@/lib/routes";
-import { checkedPicture } from "@/lib/pictures/report";
+import { checked as byTheCheck } from "@/lib/pictures/report";
 
 type Report = ModReport;
 
@@ -237,7 +237,9 @@ export default function ModPage({ initial }: {
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            {visible.map((r) => (
+            {visible.map((r) => {
+              const about = byTheCheck(r);
+              return (
               <div key={r.id} className="p-4" style={card}>
                 <div className="flex items-center gap-2.5 flex-wrap mb-2">
                   <span className="text-[10px] px-2 py-0.5 rounded-full"
@@ -245,7 +247,7 @@ export default function ModPage({ initial }: {
                     {REASON_LABEL[r.reason] ?? r.reason}
                   </span>
                   <span className="text-[11px]" style={{ color: "#8b8b94" }}>
-                    {checkedPicture(r) ? "a picture" : where(r)} · {timeAgo(r.created_at)}
+                    {about ? `a ${about.what}` : where(r)} · {timeAgo(r.created_at)}
                   </span>
                 </div>
 
@@ -253,20 +255,20 @@ export default function ModPage({ initial }: {
                   <a href={`/users/${r.reported_username}`} style={{ color: "#9cc4f0", textDecoration: "none" }}>
                     @{r.reported_username}
                   </a>
-                  {checkedPicture(r)
-                    ? <span style={{ color: "#8b8b94" }}> added a picture the automatic check wasn&apos;t sure about</span>
+                  {about
+                    ? <span style={{ color: "#8b8b94" }}> added a {about.what} the automatic check wasn&apos;t sure about</span>
                     : <><span style={{ color: "#8b8b94" }}> reported by </span>@{r.reporter_username}</>}
                 </p>
 
-                {checkedPicture(r) && (
+                {about && (
                   /* A link, not the picture: it may be one nobody wants to
                      see without choosing to. */
-                  <a href={checkedPicture(r)!} target="_blank" rel="noopener noreferrer" className="inline-block mt-1.5 text-[12px]" style={{ color: "#9cc4f0" }}>
-                    Open the picture
+                  <a href={about.url} target="_blank" rel="noopener noreferrer" className="inline-block mt-1.5 text-[12px]" style={{ color: "#9cc4f0" }}>
+                    Open the {about.what}
                   </a>
                 )}
 
-                {r.description && !checkedPicture(r) && (
+                {r.description && !about && (
                   <p className="m-0 mt-1.5 text-[12px] leading-relaxed" style={{ color: "#c0c0c8" }}>
                     &ldquo;{r.description}&rdquo;
                   </p>
@@ -329,7 +331,8 @@ export default function ModPage({ initial }: {
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

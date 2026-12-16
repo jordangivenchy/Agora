@@ -1,9 +1,10 @@
 "use client";
 
-/* Upright clips, full screen, one after another (lib/clipReel): opened
+/* The videos in posts, upright clips and uploaded ones, full screen, one
+   after another (lib/clipReel): opened
    by tapping one in a post, and a swipe up, the wheel or the down arrow
    is the next from the feed. Whose it is, its votes, its comments and
-   the discussion it was cut from sit under the video, never on it: the
+   the discussion a clip was cut from sit under the video, never on it: a clip's
    captions and the amphitheater are in its lower part. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -14,7 +15,7 @@ import VerifiedMark from "@/components/VerifiedMark";
 import { InlineVotes, timeAgo } from "@/components/community/PostCard";
 import ShareSheet from "@/components/community/ShareSheet";
 import { createClient } from "@/lib/supabase-browser";
-import { REEL_VOTE_EVENT, holdPage, moreUpright, playWithSound, withVideos, type ReelItem, type ReelPost, type ReelRequest, type ReelVote } from "@/lib/clipReel";
+import { REEL_VOTE_EVENT, holdPage, moreVideos, playWithSound, withVideos, type ReelItem, type ReelPost, type ReelRequest, type ReelVote } from "@/lib/clipReel";
 import { displayName } from "@/lib/names";
 import { pathFor } from "@/lib/routes";
 import { sessionUser } from "@/lib/session";
@@ -22,9 +23,9 @@ import { replayPath, userPath } from "@/lib/urls";
 import useEscapeClose from "@/lib/useEscapeClose";
 import "./clip-reel.css";
 
-/** Pages of the feed looked through at once for another clip. */
+/** Pages of the feed looked through at once for another video. */
 const PAGES = 4;
-/** Watched this long, it counts as a view of the clip (once a visit, as on the clip's page). */
+/** Watched this long, a clip counts as viewed (once a visit, as on its own page). */
 const VIEW_AFTER = 2000;
 
 export default function ClipReel({ start, onClose, onLeave }: {
@@ -64,7 +65,7 @@ export default function ClipReel({ start, onClose, onLeave }: {
     if (f.busy || f.done) return;
     f.busy = true;
     for (let i = 0; i < PAGES && !f.done; i++) {
-      const got = await moreUpright(supabase, !!uid, f.before, f.seen).catch(() => ({ items: [] as ReelItem[], next: null }));
+      const got = await moreVideos(supabase, !!uid, f.before, f.seen).catch(() => ({ items: [] as ReelItem[], next: null }));
       f.before = got.next;
       f.done = got.next === null;
       got.items.forEach((it) => f.seen.add(it.post.id));
@@ -132,7 +133,7 @@ export default function ClipReel({ start, onClose, onLeave }: {
   };
 
   return createPortal(
-    <div className="reel" role="dialog" aria-modal="true" aria-label="Clips">
+    <div className="reel" role="dialog" aria-modal="true" aria-label="Videos">
       <div className="reel-track" ref={track} onScroll={onScroll} tabIndex={-1}>
         {items?.map((it, i) => (
           <Slide
@@ -148,13 +149,13 @@ export default function ClipReel({ start, onClose, onLeave }: {
             onShare={() => setSharing(it.post)}
           />
         ))}
-        {items?.length === 0 && <p className="reel-none">This clip isn&apos;t available any more.</p>}
+        {items?.length === 0 && <p className="reel-none">This video isn&apos;t available any more.</p>}
       </div>
       <button type="button" className="reel-round reel-close" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
       {count > 1 && (
         <div className="reel-steps">
-          <button type="button" className="reel-round" onClick={() => go(active - 1)} disabled={active === 0} aria-label="Previous clip"><Icon name="chevron-up" size={20} /></button>
-          <button type="button" className="reel-round" onClick={() => go(active + 1)} disabled={active >= count - 1} aria-label="Next clip"><Icon name="chevron-down" size={20} /></button>
+          <button type="button" className="reel-round" onClick={() => go(active - 1)} disabled={active === 0} aria-label="Previous video"><Icon name="chevron-up" size={20} /></button>
+          <button type="button" className="reel-round" onClick={() => go(active + 1)} disabled={active >= count - 1} aria-label="Next video"><Icon name="chevron-down" size={20} /></button>
         </div>
       )}
       {sharing && <ShareSheet path={pathFor.post(sharing.id)} title={sharing.title} userId={userId} onClose={() => setSharing(null)} />}
@@ -175,7 +176,8 @@ function Slide({ item, active, near, from, sound, onSound, onLeave, onVote, onSh
   onVote: (post: ReelPost, value: number) => void;
   onShare: () => void;
 }) {
-  const { post, clipId, src, room } = item;
+  const { post, src, clip } = item;
+  const clipId = clip?.id ?? null;
   const [supabase] = useState(() => createClient());
   const video = useRef<HTMLVideoElement | null>(null);
   const bar = useRef<HTMLInputElement | null>(null);
@@ -205,6 +207,7 @@ function Slide({ item, active, near, from, sound, onSound, onLeave, onVote, onSh
     };
     follow();
     const viewed = window.setTimeout(() => {
+      if (!clipId) return;
       try {
         const key = `agora:clipViewed:${clipId}`;
         if (sessionStorage.getItem(key)) return;
@@ -240,14 +243,15 @@ function Slide({ item, active, near, from, sound, onSound, onLeave, onVote, onSh
   const comments = `${post.comment_count} comment${post.comment_count === 1 ? "" : "s"}`;
 
   return (
-    <section className={`reel-slide${active ? " is-active" : ""}`} aria-label={post.title} aria-hidden={!active} inert={!active}>
+    <section className={`reel-slide${active ? " is-active" : ""}`} aria-label={post.title} aria-hidden={!active} inert={!active} style={{ "--ar": item.width / item.height } as React.CSSProperties}>
       <div className="reel-stage">
         {gone ? (
-          <p className="reel-none">This clip couldn&apos;t be loaded.</p>
+          <p className="reel-none">This video couldn&apos;t be loaded.</p>
         ) : near && (
           <video
             ref={video}
             src={src}
+            poster={item.poster}
             loop
             playsInline
             preload="auto"
@@ -266,7 +270,7 @@ function Slide({ item, active, near, from, sound, onSound, onLeave, onVote, onSh
           ref={bar}
           className="reel-bar"
           type="range" min={0} max={1} step={0.001} defaultValue={0}
-          aria-label="Position in the clip"
+          aria-label="Position in the video"
           onChange={(e) => { const el = video.current; if (el && el.duration > 0) el.currentTime = Number(e.target.value) * el.duration; }}
         />
         <div className="reel-who">
@@ -286,7 +290,7 @@ function Slide({ item, active, near, from, sound, onSound, onLeave, onVote, onSh
           <button type="button" className="reel-act" onClick={() => onSound(!sound)} aria-label={sound ? "Turn sound off" : "Turn sound on"} title={sound ? "Sound off (m)" : "Sound on (m)"}>
             <Icon name={sound ? "volume-2" : "volume-x"} size={19} />
           </button>
-          <a className="reel-full" {...leave(replayPath({ id: room.id, motion: room.motion }))}>Full discussion</a>
+          {clip && <a className="reel-full" {...leave(replayPath({ id: clip.room.id, motion: clip.room.motion }))}>Full discussion</a>}
         </div>
       </div>
     </section>

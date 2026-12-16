@@ -53,6 +53,14 @@ export const UPDATES: Update[] = [
     text: "A vertical clip in a post plays by itself, without sound, when you reach it. Tap it to fill the screen, and swipe up for the next one. Its comments, its votes and the whole discussion it came from are right under it.",
   },
   {
+    id: "videos-in-posts",
+    state: "shipped",
+    date: "2026-12-15",
+    title: "Videos in your posts",
+    text: "The post window has a Video button. Add one from your phone or computer, up to 2 minutes; if yours is longer, you choose which 2 minutes to keep. It plays by itself, without sound, as people scroll to it, and a tap fills the screen. Every video is checked before it goes up, like photos are.",
+    milestone: true,
+  },
+  {
     id: "photo-button",
     state: "shipped",
     date: "2026-12-15",

@@ -1,17 +1,24 @@
-/* Upright clips in posts, and the reel they open into (FeedVideo,
-   ClipReel). Plain black, hairlines, nothing laid over the picture but
+/* Videos in posts, upright clips and uploaded ones, and the reel they
+   open into (FeedVideo, ClipReel). Plain black, hairlines, nothing laid over the picture but
    what is needed to run it. */
 
 /* ── In a post ── */
 .fv {
   position: relative;
-  aspect-ratio: 9 / 16;
   border-radius: 14px;
   overflow: hidden;
   background: #000;
   border: var(--edge-strong);
 }
 .fv video { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Somebody's own: all of it, whatever shape its link says it is. */
+.fv.is-own video { object-fit: contain; }
+.fv-gone { margin: 8px 0 0; font-size: 12.5px; color: #9a9aa6; }
+/* The picture of one, where there is no room to play it. */
+.fv-still { position: relative; display: table; max-width: 100%; margin-top: 8px; border-radius: 10px; overflow: hidden; border: var(--edge); background: #000; }
+.fv-still img { display: block; height: 150px; min-width: 70px; max-width: 100%; object-fit: cover; }
+.fv-still .fv-play { position: absolute; left: 50%; top: 50%; width: 38px; height: 38px; transform: translate(-50%, -50%); }
+.fv-still .fv-play svg { margin-left: 2px; }
 .fv-open {
   position: absolute;
   inset: 0;
@@ -101,7 +108,7 @@
   flex: 1;
   min-height: 0;
   max-width: 100%;
-  aspect-ratio: 9 / 16;
+  aspect-ratio: var(--ar, 0.5625);
 }
 .reel-stage video { display: block; width: 100%; height: 100%; object-fit: contain; }
 .reel-tap {
@@ -133,7 +140,7 @@
   box-sizing: border-box;
   height: var(--reel-foot);
   /* As wide as the video over it, where there is room for the words. */
-  width: min(100%, max(380px, calc((100dvh - var(--reel-foot)) * 9 / 16)));
+  width: min(100%, max(380px, min(760px, calc((100dvh - var(--reel-foot)) * var(--ar, 0.5625)))));
   padding: 0 14px 10px;
   display: flex;
   flex-direction: column;

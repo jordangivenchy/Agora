@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { EgressClient } from "livekit-server-sdk";
 import { createAdminClient, hasAdminCredentials } from "@/lib/supabase-admin";
 import { readHlsEnv, writeReplayPlaylist } from "@/lib/recordingEgress";
+import { sweepVideos } from "@/lib/videos/store";
 import { configuredProviders, generateAnswer } from "@/lib/ai/provider";
 import { runReadings } from "@/lib/totals/readRun";
 import { deleteExpiredRecordings } from "@/lib/recordingRetention";
@@ -195,6 +196,14 @@ export async function GET(req: Request) {
     report.overflowSwept = hls ? await sweepOverflowFiles(admin, hls, { budgetMs: 20_000 }) : "storage_not_configured";
   } catch (e) {
     report.overflowSwept = `error: ${e instanceof Error ? e.message : "unknown"}`;
+  }
+
+  // 8. Uploaded videos whose post has gone, and pieces that never became one
+  try {
+    const hls = readHlsEnv();
+    report.videosSwept = hls ? await sweepVideos(admin, hls, { budgetMs: 15_000 }) : "storage_not_configured";
+  } catch (e) {
+    report.videosSwept = `error: ${e instanceof Error ? e.message : "unknown"}`;
   }
 
   return NextResponse.json({ ok: true, ...report });
